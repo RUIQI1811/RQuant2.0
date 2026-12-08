@@ -1,9 +1,10 @@
 # 迁移到新的 Windows 计算机
 
 盘点时间：2026-12-08（美西时间），旧机器是 ROG Zephyrus G16（16 GB 内存）。
-新机器上**仍然把项目放在 `D:\自己瞎搞\RQuant2.0`**：实盘说明、`docs/rdagent.md`、`docs/adding-factor-sets.md` 和
-Claude 的项目记忆（`C:\Users\<用户>\.claude\projects\D-------RQuant2-0\memory`，目录名由项目路径生成）都按这个路径写。
-如果新机没有 D 盘，可以用 `subst D: <某个目录>` 或者分区时留一个 D 盘。
+新机器上项目放在 **`F:\项目\RQuant2.0`**（新机的 D 盘是 U 盘）。`config/default.yaml` 的数据和结果路径是相对项目目录的，
+换路径不影响运行；文档里写的 `D:\自己瞎搞\RQuant2.0` 在新机上都换成 `F:\项目\RQuant2.0`。
+Claude 的项目记忆目录名由项目路径生成（每个非字母数字字符换成 `-`），新机上是
+`C:\Users\<用户>\.claude\projects\F-----RQuant2-0\memory`（旧机是 `D-------RQuant2-0`）。
 
 ## 1. 离开旧机器之前
 
@@ -31,7 +32,7 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
 | `runs/walk-forward` | 32 GB | 回测结果，`PROJECT_STATUS.md` 引用的 run id 都在这里，**拷贝** |
 | `runs/` 其他、`reports/` | < 1 GB | 拷贝 |
 | 主 checkout 根目录的 `ptrade_*.py`、`qmt_*.py`、`qmt_model_2026.json` | < 5 MB | 交给用户的实盘文件和对账脚本，没有进仓库，**拷贝**（可以先只拷不带 `.before-*`、`.dryrun` 后缀的） |
-| `C:\Users\<用户>\.claude\projects\D-------RQuant2-0\memory` | < 1 MB | Claude 的项目记忆，**拷贝**到新机同一位置 |
+| `C:\Users\<用户>\.claude\projects\D-------RQuant2-0\memory` | < 1 MB | Claude 的项目记忆，**拷贝**到新机的 `...\projects\F-----RQuant2-0\memory` |
 
 不用拷：`data/qlib.previous.*`（旧的 qlib provider 备份，1.3 GB）、`.pytest_cache`、`.ruff_cache`、`mlruns`（几乎为空）、
 `.claude/worktrees/*`（都是干净的、已推送的 worktree）、conda 环境（新机重建）。
@@ -46,14 +47,15 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
      [Environment]::SetEnvironmentVariable('PYTHONUTF8','1','User')
      ```
    - NVIDIA 驱动（新机有显卡时；只有 GRU/ALSTM 等神经网络模型用得上）。
-2. 代码
+2. 代码：2026-12-08 整个项目目录（含 `.git`）已用 U 盘拷到 `F:\项目\RQuant2.0`，只需更新：
    ```powershell
-   New-Item -ItemType Directory -Force D:\自己瞎搞
-   git clone https://github.com/RUIQI1811/RQuant2.0.git D:\自己瞎搞\RQuant2.0
+   cd F:\项目\RQuant2.0
+   git worktree prune
+   git pull
    ```
 3. 环境（只用 conda-forge，旧机器没有接受 defaults 频道的条款）
    ```powershell
-   cd D:\自己瞎搞\RQuant2.0
+   cd F:\项目\RQuant2.0
    conda create -n rquant --override-channels -c conda-forge python=3.11 pip llvm-openmp
    conda activate rquant
    pip install torch --index-url https://download.pytorch.org/whl/cu128

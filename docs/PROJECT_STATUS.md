@@ -16,7 +16,8 @@
   删掉没推送的 `local/jkp153`、`codex/rquant-subagent-rules` 本地 WIP 提交、旧 stash 和未跟踪的 china_anomalies/jkp406 代码（用户说都不要了）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
   `.claude\worktrees` 和 `reports\*\worktree`，送进回收站）；它们独有的未提交文件保存在 `runs\_worktree-leftovers\<名字>\`。
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root D:\自己瞎搞\RQuant2.0`。
-- **2026-12-08 起准备换到一台新的 Windows 计算机**（项目路径不变，仍是 `D:\自己瞎搞\RQuant2.0`）。
+- **2026-12-08 起换到一台新的 Windows 计算机**，项目在新机的 `F:\项目\RQuant2.0`（新机 D 盘是 U 盘）；
+  本文件和其他文档里的 `D:\自己瞎搞\RQuant2.0` 指旧机器。
   要拷贝的数据、可以不拷的东西和新机搭建步骤见 `docs/new-windows-machine.md`。换好之后更新本节的机器描述和内存限制。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
