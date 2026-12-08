@@ -84,5 +84,5 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
 
 ## 5. 新机器的内存
 
-旧机器 16 GB 是瓶颈（walk-forward、神经网络和 NN 的 pytest 都要至少 6 GB 空闲）。新机器内存够了以后，
-更新 `PROJECT_STATUS.md` 第 1 节的机器描述和内存限制。
+旧机器 16 GB 是瓶颈（walk-forward、神经网络和 NN 的 pytest 都要至少 6 GB 空闲）。新机器是 64 GB 内存
+（Ryzen 9 9950X3D，RTX 5070 Ti 16 GB），`PROJECT_STATUS.md` 第 1 节已在 2026-12-08 更新，不再要求每次运行前查空闲内存。

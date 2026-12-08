@@ -9,16 +9,16 @@
 
 - 基于 qlib 的 A 股日频量化系统。流程：`doctor` → `data sync`（Tushare）→ `data build-qlib` →
   `factors build/validate` → `walk-forward` → `report`。
-- Windows 笔记本（`D:\自己瞎搞\RQuant2.0`）常开在家，是唯一的计算机器：ROG Zephyrus G16，24 线程，16 GB 内存（焊死，不能加）。
-  内存是瓶颈，用户开游戏或桌面应用时空闲常不足 1 GB。**任何运行前先看空闲内存**；神经网络、walk-forward、
-  甚至 NN 的 pytest 都要至少 6 GB 空闲，否则会卡死。
-- Windows 主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。2026-12-08 按用户要求清理：`git gc`（.git 从 72 GB 降到 3 MB）、
+- **计算机器（2026-12-08 起）**：家里的 Windows 台式机，项目在 `F:\项目\RQuant2.0`（新机 D 盘是 U 盘）。
+  AMD Ryzen 9 9950X3D（16 核 32 线程），64 GB 内存（2 × 32 GB DDR5，空闲时约 43 GB），NVIDIA RTX 5070 Ti 16 GB 显存，
+  F 盘约 1.9 TB（剩 1.8 TB）。内存不再是瓶颈，跑 walk-forward、神经网络或多个任务并行前不必再专门查空闲内存；
+  同时开多个大任务时仍看一眼。本文件和其他文档里的 `D:\自己瞎搞\RQuant2.0` 指旧机器，在新机上换成 `F:\项目\RQuant2.0`。
+  搭建步骤见 `docs/new-windows-machine.md`。
+- 旧机器：ROG Zephyrus G16 笔记本（24 线程，16 GB 内存，空闲常不足 1 GB，walk-forward 和 NN 要至少 6 GB 空闲），已不再使用。
+- 旧机器的主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。2026-12-08 按用户要求清理：`git gc`（.git 从 72 GB 降到 3 MB）、
   删掉没推送的 `local/jkp153`、`codex/rquant-subagent-rules` 本地 WIP 提交、旧 stash 和未跟踪的 china_anomalies/jkp406 代码（用户说都不要了）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
   `.claude\worktrees` 和 `reports\*\worktree`，送进回收站）；它们独有的未提交文件保存在 `runs\_worktree-leftovers\<名字>\`。
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root D:\自己瞎搞\RQuant2.0`。
-- **2026-12-08 起换到一台新的 Windows 计算机**，项目在新机的 `F:\项目\RQuant2.0`（新机 D 盘是 U 盘）；
-  本文件和其他文档里的 `D:\自己瞎搞\RQuant2.0` 指旧机器。
-  要拷贝的数据、可以不拷的东西和新机搭建步骤见 `docs/new-windows-machine.md`。换好之后更新本节的机器描述和内存限制。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
 - 用户用中文交流。
