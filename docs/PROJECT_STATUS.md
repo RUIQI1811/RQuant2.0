@@ -12,8 +12,8 @@
 - Windows 笔记本（`D:\自己瞎搞\RQuant2.0`）常开在家，是唯一的计算机器：ROG Zephyrus G16，24 线程，16 GB 内存（焊死，不能加）。
   内存是瓶颈，用户开游戏或桌面应用时空闲常不足 1 GB。**任何运行前先看空闲内存**；神经网络、walk-forward、
   甚至 NN 的 pytest 都要至少 6 GB 空闲，否则会卡死。
-- Windows 主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。原来 `codex/rquant-subagent-rules` 上的未提交改动
-  已存成那个分支上的本地提交 `f0891dd`（没有推送）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
+- Windows 主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。2026-12-08 按用户要求清理：`git gc`（.git 从 72 GB 降到 3 MB）、
+  删掉没推送的 `local/jkp153`、`codex/rquant-subagent-rules` 本地 WIP 提交、旧 stash 和未跟踪的 china_anomalies/jkp406 代码（用户说都不要了）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
   `.claude\worktrees` 和 `reports\*\worktree`，送进回收站）；它们独有的未提交文件保存在 `runs\_worktree-leftovers\<名字>\`。
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root D:\自己瞎搞\RQuant2.0`。
 - **2026-12-08 起准备换到一台新的 Windows 计算机**（项目路径不变，仍是 `D:\自己瞎搞\RQuant2.0`）。

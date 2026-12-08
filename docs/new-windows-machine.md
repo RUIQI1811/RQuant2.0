@@ -7,12 +7,8 @@ Claude 的项目记忆（`C:\Users\<用户>\.claude\projects\D-------RQuant2-0\m
 
 ## 1. 离开旧机器之前
 
-1. 代码：所有分支都已在 GitHub 上，除了下面三处（等用户确认后推到一个备份分支）：
-   - `local/jkp153`（2026-10-24，5 个提交，内容已经以别的形式合并进 main）；
-   - `codex/rquant-subagent-rules` 上的 WIP 提交 `f0891dd`（2026-11-08 从主 checkout 存下的未提交改动）；
-   - `stash@{0}`（2026-10-28 Codex 合 PR 前的备份）和主 checkout 里未跟踪的 china_anomalies / jkp406 文件。
-2. **不要拷 `.git`**：新机器直接 `git clone`。旧机器 `.git` 有约 71 GB 是 2026-11-05 留下的无引用对象（没有任何分支、
-   reflog 指向它们），`git gc --prune=now` 可以清掉。
+1. 代码：2026-12-08 已确认所有要保留的代码都在 GitHub 上；只在本地的旧分支、WIP 提交和 stash 按用户要求删掉了。
+2. **不要拷 `.git`**：新机器直接 `git clone`。旧机器 `.git` 里 2026-11-05 留下的 71 GB 无引用对象已在 2026-12-08 用 `git gc` 清掉。
 3. 不要从 WSL 里对 Windows 仓库跑 git（路径不同，会把所有 worktree 当成失效的清掉）；删 worktree 只用 Windows 的 git。
 
 ## 2. 要拷到新机器的东西
