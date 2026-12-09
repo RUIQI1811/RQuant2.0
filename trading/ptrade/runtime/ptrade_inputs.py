@@ -3,7 +3,7 @@
 # research notebook or a strategy, where get_price, get_fundamentals, get_trade_days, get_Ashares, get_stock_status
 # and get_stock_info are globals. PTrade research rejects code that touches the system modules, so none are used.
 #
-# RQuant conventions reproduced here (same as qmt/runtime/qmt_inputs.py):
+# RQuant conventions reproduced here (same as trading/qmt/runtime/qmt_inputs.py):
 # * canonical prices are the raw price times factor = adj / (adj x close at the first quote), the first quote being
 #   the first traded bar on or after the data start (2008-05-12); adj is chained from the raw close and preclose,
 #   which is how Tushare's adj_factor moves; volume is raw shares / factor and amount is raw yuan;

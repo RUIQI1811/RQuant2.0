@@ -1,5 +1,6 @@
-"""The PTrade live strategy (ptrade/runtime/ptrade_live.py, bundled as ptrade/generated/jq240_ptrade_live.py) against
-a fake PTrade trading module: the synthetic market of the QMT tests, a fake account, snapshots and order capture."""
+"""The PTrade live strategy (trading/ptrade/runtime/ptrade_live.py, bundled as
+trading/ptrade/generated/jq240_ptrade_live.py) against a fake PTrade trading module: the synthetic market of the QMT
+tests, a fake account, snapshots and order capture."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "qmt"))
+sys.path.insert(0, str(ROOT / "trading" / "qmt"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import build_jq240  # noqa: E402

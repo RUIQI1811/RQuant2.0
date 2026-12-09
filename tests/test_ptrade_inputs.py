@@ -1,5 +1,5 @@
-"""The PTrade data adapter (ptrade/runtime/ptrade_inputs.py) against a fake PTrade API built from the same synthetic
-market as the QMT adapter's tests, so both adapters must produce the same jq240 inputs."""
+"""The PTrade data adapter (trading/ptrade/runtime/ptrade_inputs.py) against a fake PTrade API built from the same
+synthetic market as the QMT adapter's tests, so both adapters must produce the same jq240 inputs."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "qmt"))
+sys.path.insert(0, str(ROOT / "trading" / "qmt"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import build_jq240  # noqa: E402
@@ -108,7 +108,7 @@ API = ("get_trade_days", "get_Ashares", "get_price", "get_fundamentals", "get_st
 @lru_cache(None)
 def build_namespace() -> dict:
     names: dict = {}
-    source = build_jq240.build() + "\n" + (ROOT / "ptrade" / "runtime" / "ptrade_inputs.py").read_text()
+    source = build_jq240.build() + "\n" + (ROOT / "trading" / "ptrade" / "runtime" / "ptrade_inputs.py").read_text()
     exec(compile(source, "ptrade_inputs", "exec"), names)  # noqa: S102 - our own sources
     names["MARKET_MIN_STOCKS"] = 1
     return names

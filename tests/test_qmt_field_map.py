@@ -5,7 +5,7 @@ import re
 import runpy
 from pathlib import Path
 
-FIELD_MAP = Path(__file__).resolve().parents[1] / "qmt" / "jq240_field_map.py"
+FIELD_MAP = Path(__file__).resolve().parents[1] / "trading" / "qmt" / "jq240_field_map.py"
 CONTRACTS = Path(__file__).resolve().parents[1] / "src" / "rquant" / "data" / "contracts.py"
 KEY_FIELDS = {"ts_code", "ann_date", "f_ann_date", "end_date", "report_type", "comp_type", "update_flag"}
 
@@ -43,7 +43,7 @@ def test_mapped_names_use_known_qmt_tables() -> None:
 
 
 def test_field_probe_matches_the_map() -> None:
-    probe = Path(__file__).resolve().parents[1] / "qmt" / "probe_fields.py"
+    probe = Path(__file__).resolve().parents[1] / "trading" / "qmt" / "probe_fields.py"
     source = probe.read_bytes().decode("ascii")
     ast.parse(source, feature_version=(3, 6))
     mapping = runpy.run_path(str(FIELD_MAP))["STATEMENT_FIELDS"]

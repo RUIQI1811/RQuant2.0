@@ -43,10 +43,10 @@
 QMT 里没有 lightgbm，所以把 walk-forward 某一年窗口的 LightGBM 导出成 JSON，在 QMT 里用 numpy 打分。
 
 - 在 Windows 上，从仓库根目录运行（需要 rquant 环境）：
-  `python qmt/export_model.py --run runs/walk-forward/<run> --year 2026 --store data/factors-sh_main/jq240 --out qmt_model_2026.json`
+  `python trading/qmt/export_model.py --run runs/walk-forward/<run> --year 2026 --store data/factors-sh_main/jq240 --out qmt_model_2026.json`
 - 导出文件包含因子名顺序、该窗口训练期的 ZScoreNorm 均值和标准差（按训练方式从因子库重新计算，每次 16 列，峰值约 1.1 GB），以及展平后的树。
 - 导出后会自检：用 numpy 给最后一天打分，再和 booster 以及回测保存的预测对比，两项都必须完全相同才打印 OK。
-- 把导出的 JSON 放到 `qmt/models/lgb_jq240_sh_main.json`，然后运行 `python qmt/build_jq240.py`，模型就会写进生成的策略。
+- 把导出的 JSON 放到 `trading/qmt/models/lgb_jq240_sh_main.json`，然后运行 `python trading/qmt/build_jq240.py`，模型就会写进生成的策略。
 - 2026 年窗口（run `20261101T210410Z-aada1bdd`，训练期 2023-01-03..2025-12-30）只有 8 棵树，所以很多股票分数相同。
 
 ## 一致性核对（`generated/jq240_parity.py`）

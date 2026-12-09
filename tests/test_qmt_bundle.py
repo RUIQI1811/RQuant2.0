@@ -11,7 +11,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
-sys.path.insert(0, str(ROOT / "qmt"))
+sys.path.insert(0, str(ROOT / "trading" / "qmt"))
 
 import build_jq240  # noqa: E402
 from panel_reference.jq240 import JQ240_NAMES  # noqa: E402

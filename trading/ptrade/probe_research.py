@@ -1,6 +1,6 @@
 # RQuant2.0 PTrade probe, run in PTrade's research (Jupyter) module. READ-ONLY: it never places or queries orders.
 # It prints what the PTrade Python environment and data API offer, so the jq240 + LightGBM strategy can be ported
-# from QMT (qmt/) to PTrade.
+# from QMT (trading/qmt/) to PTrade.
 #
 # How to run: PTrade -> research -> new notebook -> paste this whole file into one cell -> run. It takes a few
 # minutes (it imports only numeric libraries; PTrade research rejects some standard modules). Copy everything it

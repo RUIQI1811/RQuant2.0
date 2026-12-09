@@ -1,6 +1,6 @@
 # Score a walk-forward LightGBM window inside QMT, where lightgbm is not installed: the window's inference steps
 # (ProcessInf, ZScoreNorm with the fit-period statistics, Fillna 0) and the booster's trees, in numpy 1.19.
-# The model dict comes from qmt/export_model.py; it holds no code.
+# The model dict comes from trading/qmt/export_model.py; it holds no code.
 import numpy as np
 
 

@@ -5,14 +5,14 @@ The export holds what the window's inference needs and nothing else:
 * the factor names, in the order the booster's columns follow (the factor store's column order);
 * the ZScoreNorm statistics of the window's fit period, recomputed from the factor store exactly as training computed
   them (float32 panel, ProcessInf, then ``ZScoreNorm.fit``); the run keeps the model but not the processors;
-* the booster's trees as flat arrays (``qmt/runtime/lgb_numpy.py`` walks them).
+* the booster's trees as flat arrays (``trading/qmt/runtime/lgb_numpy.py`` walks them).
 
 It then checks itself: the exported model scores the factor store's rows of one day with ``lgb_numpy`` and the result
 is compared with the booster's own prediction and with the run's saved predictions for that day.
 
 Usage (Windows, from the repository root)::
 
-    python qmt/export_model.py --run runs/walk-forward/<run id> --year 2026 \
+    python trading/qmt/export_model.py --run runs/walk-forward/<run id> --year 2026 \
         --store data/factors-sh_main/jq240 --out qmt_model_2026.json
 """
 
@@ -29,8 +29,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
-LGB_NUMPY = runpy.run_path(str(ROOT / "qmt" / "runtime" / "lgb_numpy.py"))
+ROOT = Path(__file__).resolve().parents[2]
+LGB_NUMPY = runpy.run_path(str(ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py"))
 FORMAT = 1
 
 

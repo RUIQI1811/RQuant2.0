@@ -9,12 +9,12 @@ which the test suite keeps equal to the KunQuant production library) and the qua
 * drops the RQuant library wrapper class (manifests, hashing, file IO) and keeps the calculator;
 * empties the Chinese factor descriptions and docstrings, and escapes what is left, so the file is ASCII.
 
-``qmt/runtime/compat.py`` is prepended; it back-fills the few newer numpy/pandas calls the reference makes
-(``to_numpy``, ``sliding_window_view``). The result is written to ``qmt/generated/jq240_core.py``, whose
+``trading/qmt/runtime/compat.py`` is prepended; it back-fills the few newer numpy/pandas calls the reference makes
+(``to_numpy``, ``sliding_window_view``). The result is written to ``trading/qmt/generated/jq240_core.py``, whose
 ``JQFactors`` takes the same input dict as the reference. ``tests/test_qmt_bundle.py`` runs the bundle against the
 reference.
 
-Usage: ``python qmt/build_jq240.py``.
+Usage: ``python trading/qmt/build_jq240.py``.
 """
 
 from __future__ import annotations
@@ -23,49 +23,49 @@ import ast
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SOURCES = (
     ROOT / "src" / "rquant" / "factors" / "statements.py",
     ROOT / "tests" / "panel_reference" / "jq240.py",
 )
-COMPAT = ROOT / "qmt" / "runtime" / "compat.py"
-OUTPUT = ROOT / "qmt" / "generated" / "jq240_core.py"
+COMPAT = ROOT / "trading" / "qmt" / "runtime" / "compat.py"
+OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_core.py"
 # The parity strategy: the core, the QMT field map, the QMT data adapter and a strategy shell, in one pasteable file.
 STRATEGY_PARTS = (
-    ROOT / "qmt" / "jq240_field_map.py",
-    ROOT / "qmt" / "runtime" / "qmt_inputs.py",
-    ROOT / "qmt" / "runtime" / "lgb_numpy.py",
-    ROOT / "qmt" / "runtime" / "parity_shell.py",
+    ROOT / "trading" / "qmt" / "jq240_field_map.py",
+    ROOT / "trading" / "qmt" / "runtime" / "qmt_inputs.py",
+    ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py",
+    ROOT / "trading" / "qmt" / "runtime" / "parity_shell.py",
 )
-# The LightGBM window the strategy scores with, as qmt/export_model.py wrote it on Windows; absent -> no scoring.
-MODEL_PATH = ROOT / "qmt" / "models" / "lgb_jq240_sh_main.json"
+# The LightGBM window the strategy scores with, as trading/qmt/export_model.py wrote it on Windows; absent -> no scoring.
+MODEL_PATH = ROOT / "trading" / "qmt" / "models" / "lgb_jq240_sh_main.json"
 MODEL_KEYS = ("run", "prediction_year", "fit_period", "features", "mean", "std", "trees")
-PARITY_OUTPUT = ROOT / "qmt" / "generated" / "jq240_parity.py"
+PARITY_OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_parity.py"
 # The daily paper-trading strategy: the same core, adapter and model, with the paper book and its shell.
 PAPER_PARTS = (
-    ROOT / "qmt" / "jq240_field_map.py",
-    ROOT / "qmt" / "runtime" / "qmt_inputs.py",
-    ROOT / "qmt" / "runtime" / "lgb_numpy.py",
-    ROOT / "qmt" / "runtime" / "paper.py",
-    ROOT / "qmt" / "runtime" / "paper_shell.py",
+    ROOT / "trading" / "qmt" / "jq240_field_map.py",
+    ROOT / "trading" / "qmt" / "runtime" / "qmt_inputs.py",
+    ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py",
+    ROOT / "trading" / "qmt" / "runtime" / "paper.py",
+    ROOT / "trading" / "qmt" / "runtime" / "paper_shell.py",
 )
-PAPER_OUTPUT = ROOT / "qmt" / "generated" / "jq240_paper.py"
+PAPER_OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_paper.py"
 # The live strategy: the paper strategy's parts plus the live shell, whose init/handlebar replace the paper ones.
-LIVE_PARTS = PAPER_PARTS + (ROOT / "qmt" / "runtime" / "live_shell.py",)
-LIVE_OUTPUT = ROOT / "qmt" / "generated" / "jq240_live.py"
+LIVE_PARTS = PAPER_PARTS + (ROOT / "trading" / "qmt" / "runtime" / "live_shell.py",)
+LIVE_OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_live.py"
 # PTrade (Python 3.11, research notebook): the same core and model with the PTrade data adapter and a parity shell.
 PTRADE_PARITY_PARTS = (
-    ROOT / "ptrade" / "runtime" / "ptrade_inputs.py",
-    ROOT / "qmt" / "runtime" / "lgb_numpy.py",
-    ROOT / "ptrade" / "runtime" / "research_parity.py",
+    ROOT / "trading" / "ptrade" / "runtime" / "ptrade_inputs.py",
+    ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py",
+    ROOT / "trading" / "ptrade" / "runtime" / "research_parity.py",
 )
-PTRADE_PARITY_OUTPUT = ROOT / "ptrade" / "generated" / "jq240_research_parity.py"
+PTRADE_PARITY_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "jq240_research_parity.py"
 # The PTrade live strategy (trading module): the adapter and model, the paper book, the QMT live strategy's sizing
 # (taken function by function, so both brokers size orders with the same code) and the PTrade shell.
-PTRADE_LIVE_OUTPUT = ROOT / "ptrade" / "generated" / "jq240_ptrade_live.py"
+PTRADE_LIVE_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "jq240_ptrade_live.py"
 PTRADE_LIVE_PICKS = (
-    (ROOT / "qmt" / "runtime" / "paper_shell.py", ("COMPLETE_SHARE", "complete_days", "limit_price", "daily_scores")),
-    (ROOT / "qmt" / "runtime" / "live_shell.py", ("masked", "live_sell", "_lots", "live_buy")),
+    (ROOT / "trading" / "qmt" / "runtime" / "paper_shell.py", ("COMPLETE_SHARE", "complete_days", "limit_price", "daily_scores")),
+    (ROOT / "trading" / "qmt" / "runtime" / "live_shell.py", ("masked", "live_sell", "_lots", "live_buy")),
 )
 # Words PTrade's research notebook rejects anywhere in a cell; the live strategy also avoids the traceback module.
 PTRADE_BANNED = ("import os", "import sys", "from os", "from sys", "os.", "sys.")
@@ -152,7 +152,7 @@ def _ascii(source: str) -> str:
 
 def build() -> str:
     parts = [
-        "# Generated by qmt/build_jq240.py from rquant.factors.statements and tests/panel_reference/jq240.py.",
+        "# Generated by trading/qmt/build_jq240.py from rquant.factors.statements and tests/panel_reference/jq240.py.",
         "# Do not edit; rebuild instead.",
         COMPAT.read_text(encoding="utf-8"),
         "class DataContractError(Exception):\n    pass",
@@ -166,7 +166,7 @@ def build() -> str:
 
 def build_strategy(parts_paths: tuple[Path, ...] = STRATEGY_PARTS) -> str:
     """The core plus ``parts_paths`` (default ``STRATEGY_PARTS``), headed by the encoding line QMT's editor expects."""
-    parts = ["#encoding:gbk", "# Generated by qmt/build_jq240.py; paste the whole file into a QMT strategy.", build()]
+    parts = ["#encoding:gbk", "# Generated by trading/qmt/build_jq240.py; paste the whole file into a QMT strategy.", build()]
     parts.append("MODEL = %r" % (model_literal(),))
     for path in parts_paths:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -178,7 +178,7 @@ def build_strategy(parts_paths: tuple[Path, ...] = STRATEGY_PARTS) -> str:
 
 def build_ptrade(parts_paths: tuple[Path, ...] = PTRADE_PARITY_PARTS) -> str:
     """The core, the model and ``parts_paths`` as one file to paste into a PTrade research notebook cell."""
-    parts = ["# Generated by qmt/build_jq240.py; paste the whole file into one PTrade research notebook cell.",
+    parts = ["# Generated by trading/qmt/build_jq240.py; paste the whole file into one PTrade research notebook cell.",
              build(), "MODEL = %r" % (model_literal(),)]
     parts.extend(path.read_text(encoding="utf-8") for path in parts_paths)
     source = _ascii("\n\n".join(parts)) + "\n"
@@ -222,13 +222,13 @@ def _check_ptrade(source: str, banned: tuple[str, ...]) -> None:
 
 def build_ptrade_live() -> str:
     """The PTrade live strategy as one file to paste into a PTrade trading strategy."""
-    parts = ["# Generated by qmt/build_jq240.py; paste the whole file into a PTrade strategy (daily frequency).",
+    parts = ["# Generated by trading/qmt/build_jq240.py; paste the whole file into a PTrade strategy (daily frequency).",
              build(), "MODEL = %r" % (model_literal(),),
-             (ROOT / "ptrade" / "runtime" / "ptrade_inputs.py").read_text(encoding="utf-8"),
-             (ROOT / "qmt" / "runtime" / "lgb_numpy.py").read_text(encoding="utf-8"),
-             (ROOT / "qmt" / "runtime" / "paper.py").read_text(encoding="utf-8")]
+             (ROOT / "trading" / "ptrade" / "runtime" / "ptrade_inputs.py").read_text(encoding="utf-8"),
+             (ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py").read_text(encoding="utf-8"),
+             (ROOT / "trading" / "qmt" / "runtime" / "paper.py").read_text(encoding="utf-8")]
     parts.extend(pick(path, names) for path, names in PTRADE_LIVE_PICKS)
-    parts.append((ROOT / "ptrade" / "runtime" / "ptrade_live.py").read_text(encoding="utf-8"))
+    parts.append((ROOT / "trading" / "ptrade" / "runtime" / "ptrade_live.py").read_text(encoding="utf-8"))
     source = _ascii("\n\n".join(parts)) + "\n"
     ast.parse(source)
     _check_ptrade(source, PTRADE_LIVE_BANNED)

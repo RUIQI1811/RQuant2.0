@@ -3,7 +3,7 @@
 # files or the network. It only prints what the built-in Python environment offers, so we can decide how much of the
 # research pipeline (jq240 factors + LightGBM) can run inside QMT.
 #
-# How to run (see qmt/README.md):
+# How to run (see trading/qmt/README.md):
 #   1. In QMT, download daily history for all Shanghai/Shenzhen A shares (data management, supplement data).
 #   2. Create a new Python strategy, paste this whole file, main chart 000300.SH, period 1d.
 #   3. Press run (not live trading). Copy every log line that starts with [RQ] and send it back.

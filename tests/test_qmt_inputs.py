@@ -1,4 +1,4 @@
-"""The QMT data adapter (qmt/runtime/qmt_inputs.py) against a fake QMT context with known answers."""
+"""The QMT data adapter (trading/qmt/runtime/qmt_inputs.py) against a fake QMT context with known answers."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "qmt"))
+sys.path.insert(0, str(ROOT / "trading" / "qmt"))
 
 import build_jq240  # noqa: E402
 

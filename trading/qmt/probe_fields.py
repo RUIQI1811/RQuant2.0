@@ -1,7 +1,7 @@
 #encoding:gbk
 # RQuant2.0 QMT field-coverage probe. READ-ONLY: no orders, no files, no network.
-# Checks that every QMT financial field jq240 needs (qmt/jq240_field_map.py) has data for the Shanghai main board.
-# Generated from qmt/jq240_field_map.py; regenerate when the map changes.
+# Checks that every QMT financial field jq240 needs (trading/qmt/jq240_field_map.py) has data for the Shanghai main board.
+# Generated from trading/qmt/jq240_field_map.py; regenerate when the map changes.
 import time
 
 TAG = "[RQ]"

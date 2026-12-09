@@ -1,5 +1,5 @@
 # jq240 + LightGBM live trading in Guojin PTrade (the trading module: 量化 -> 交易). Paste the whole generated file
-# (ptrade/generated/jq240_ptrade_live.py) into a new PTrade strategy, daily frequency, and start a trade with it.
+# (trading/ptrade/generated/jq240_ptrade_live.py) into a new PTrade strategy, daily frequency, and start a trade with it.
 #
 # PTrade runs the strategy on the broker's servers and leaves it running from day to day. Each trading day:
 # * LIVE_PLAN_AT (21:00 the evening before, then from 08:00 to 09:42 Beijing) builds the jq240 inputs from PTrade's

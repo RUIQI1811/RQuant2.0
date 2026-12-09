@@ -12,12 +12,12 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "qmt"))
+sys.path.insert(0, str(ROOT / "trading" / "qmt"))
 
 import export_model  # noqa: E402
 
 lgb = pytest.importorskip("lightgbm")
-LGB_NUMPY = runpy.run_path(str(ROOT / "qmt" / "runtime" / "lgb_numpy.py"))
+LGB_NUMPY = runpy.run_path(str(ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py"))
 NAMES = [f"jq_{number:03d}" for number in range(1, 7)]
 
 
@@ -122,7 +122,7 @@ def test_normalise_matches_the_training_processors() -> None:
 
 
 def test_lgb_numpy_is_python36_ascii() -> None:
-    source = (ROOT / "qmt" / "runtime" / "lgb_numpy.py").read_bytes().decode("ascii")
+    source = (ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py").read_bytes().decode("ascii")
     tree = ast.parse(source, feature_version=(3, 6))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     assert imported == {"numpy"}
