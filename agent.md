@@ -86,7 +86,8 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
 - `runs/factors-evaluate/<run-id>/`：因子评估运行清单、日志和评估产物；
 - `runs/walk-forward/<run-id>/`：滚动训练运行清单、日志、预测、回测与报告产物；
 - `runs/report/<run-id>/`：报告命令的运行清单与日志（回测产物写回对应的 walk-forward 目录）；
-- `runs/<run-id>/`：其他命令和旧版运行的清单、日志与产物；
+- `runs/data/<run-id>/`、`runs/factors-build/<run-id>/`、`runs/factors-validate/<run-id>/`、`runs/rdagent-export/<run-id>/`：
+  数据同步与构建、因子构建与验证、RD-Agent 导出的运行清单和日志；
 - `THIRD_PARTY_NOTICES.md` 与 `licenses/`：迁入公式的来源、修改说明和第三方许可证；
 - Qlib 上游源码不属于本工程；需要查阅时使用独立于项目根目录的临时或同级 checkout。
 

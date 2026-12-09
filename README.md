@@ -205,7 +205,7 @@ rquant data sync --through 2026-08-04 --force
 
 ```bash
 python -m json.tool data/raw/sync_manifest.json
-ls -td runs/* | head
+ls -td runs/data/* | head
 ```
 
 必须确认：
@@ -213,7 +213,7 @@ ls -td runs/* | head
 - `data/raw/sync_manifest.json` 的 `status` 为 `complete`；
 - `through` 等于期望的截止日期；
 - `artifacts = cached_artifacts + fetched_artifacts`；
-- 对应 `runs/<run-id>/run.json` 的 `status` 为 `complete`。
+- 对应 `runs/data/<run-id>/run.json` 的 `status` 为 `complete`。
 
 原始分区位于 `data/raw/<endpoint>/...`。不要手工修改这些文件；需要修复时应重新执行正式同步流程。
 
@@ -1155,14 +1155,17 @@ python scripts/analysis/window_metrics.py runs 2019-01-01 2026-10-21 \
 
 ## 9. 运行清单与状态判断
 
-所有会改变数据或产生研究结果的主流程命令都会创建 `run.json` 和 `run.log`。三个研究命令使用分类目录，
-其他命令和旧版运行仍使用根目录：
+所有会改变数据或产生研究结果的主流程命令都会创建 `run.json` 和 `run.log`，按命令放在分类目录里：
+`data` 的四个子命令在 `runs/data/`，`factors build`、`factors validate`、`factors evaluate` 分别在
+`runs/factors-build/`、`runs/factors-validate/`、`runs/factors-evaluate/`，`rdagent export` 在 `runs/rdagent-export/`。
 
 ```text
+runs/data/<run-id>/run.json
+runs/factors-build/<run-id>/run.json
+runs/factors-validate/<run-id>/run.json
 runs/factors-evaluate/<run-id>/run.json
 runs/walk-forward/<run-id>/run.json
 runs/report/<run-id>/run.json
-runs/<run-id>/run.json
 ```
 
 查看最近运行：
@@ -1178,7 +1181,7 @@ python -m json.tool runs/walk-forward/RUN_ID/run.json
 tail -n 100 runs/walk-forward/RUN_ID/run.log
 ```
 
-因子评估和报告分别把上述 `walk-forward` 换成 `factors-evaluate`、`report`；其他命令和旧版运行省略该分类层级。
+其他命令把上述 `walk-forward` 换成对应的分类目录。`report` 仍能找到旧版放在 `runs/<run-id>/` 的 walk-forward 运行。
 
 `run.json` 的关键字段：
 
