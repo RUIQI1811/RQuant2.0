@@ -206,13 +206,13 @@ class ScoreRulesTests(unittest.TestCase):
         none = self._line_strategy(scores, {"A": 500.0}, cash=10.0, min_score_z=5.0).generate_trade_decision()
         self.assertEqual([("A", 0, 500.0)], self._orders(none))
 
-    # Break caught: the live strategy's rank exit (qmt/runtime/paper.py decide, used by the PTrade strategy) choosing
-    # different stocks to sell or buy than the backtest's ScoreRulesMixin it was validated on.
+    # Break caught: the live strategy's rank exit (trading/qmt/runtime/paper.py decide, used by the PTrade strategy)
+    # choosing different stocks to sell or buy than the backtest's ScoreRulesMixin it was validated on.
     def test_live_decide_sells_and_buys_the_same_stocks_as_the_backtest_rank_exit(self) -> None:
         import runpy
         from pathlib import Path
 
-        paper = runpy.run_path(str(Path(__file__).resolve().parents[1] / "qmt" / "runtime" / "paper.py"))
+        paper = runpy.run_path(str(Path(__file__).resolve().parents[1] / "trading" / "qmt" / "runtime" / "paper.py"))
         binding = 0
         for seed in range(40):
             with self.subTest(seed=seed):

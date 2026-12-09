@@ -1,6 +1,6 @@
 # size_value_china and the main-board blend for PTrade (Python 3.11 / numpy 1.23 / pandas 1.5).
 # Runs after the jq240 core, the size_value_china reference (SizeValueChina), CH4FactorBuilder, ptrade_inputs.py and
-# lgb_numpy.py in the bundled file (ptrade/build_main_blend.py). PTrade research rejects the system modules, so none
+# lgb_numpy.py in the bundled file (trading/ptrade/build_main_blend.py). PTrade research rejects the system modules, so none
 # are used.
 #
 # RQuant conventions reproduced here:

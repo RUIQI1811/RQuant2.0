@@ -71,22 +71,22 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
     sync.add_argument("--force", action="store_true", help="Refetch validated partitions")
     sync.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
-    sync.set_defaults(handler=_data_sync)
+    sync.set_defaults(handler=_data_sync, run_category="data")
     sync_fundamentals = data_commands.add_parser(
         "sync-fundamentals", help="Fetch per-stock Tushare financial statements for the research universe"
     )
     sync_fundamentals.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
     sync_fundamentals.add_argument("--force", action="store_true", help="Refetch validated partitions")
     sync_fundamentals.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
-    sync_fundamentals.set_defaults(handler=_data_sync_fundamentals)
+    sync_fundamentals.set_defaults(handler=_data_sync_fundamentals, run_category="data")
     build_qlib = data_commands.add_parser(
         "build-qlib", help="Build canonical Parquet, reference data and Qlib provider"
     )
-    build_qlib.set_defaults(handler=_data_build_qlib)
+    build_qlib.set_defaults(handler=_data_build_qlib, run_category="data")
     build_reference = data_commands.add_parser(
         "build-reference", help="Rebuild only the point-in-time reference data next to the canonical bars"
     )
-    build_reference.set_defaults(handler=_data_build_reference)
+    build_reference.set_defaults(handler=_data_build_reference, run_category="data")
 
     factors = commands.add_parser("factors", help="Inspect, build and validate factor stores")
     factor_commands = factors.add_subparsers(dest="factor_command", required=True)
@@ -106,10 +106,10 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME=PATH",
         help="Register a project-local external factor input, for example style_factors=data/reference/style.parquet",
     )
-    factor_build.set_defaults(handler=_factor_build)
+    factor_build.set_defaults(handler=_factor_build, run_category="factors-build")
     factor_validate = factor_commands.add_parser("validate", help="Validate stored factor columns and ordering")
     factor_validate.add_argument("--factor-set", choices=_factor_sets(), required=True)
-    factor_validate.set_defaults(handler=_factor_validate)
+    factor_validate.set_defaults(handler=_factor_validate, run_category="factors-validate")
     factor_evaluate = factor_commands.add_parser(
         "evaluate", help="Compute IC and benchmark-adjusted long/short-side effectiveness"
     )

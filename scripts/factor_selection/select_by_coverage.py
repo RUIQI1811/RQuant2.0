@@ -92,13 +92,13 @@ def main() -> None:
         f"- the absolute mean daily cross-sectional Spearman correlation of every pair was measured on the ``sh_main`` "
         f"stores on every {sampled['correlation_date_step']}th trading date from {sampled['correlation_start']} to "
         f"{sampled['correlation_end']} ({sampled['sampled_dates']} dates; the full matrix of "
-        "``scripts/remove_duplicates/select_remove_duplicates.py``);",
+        "``scripts/factor_selection/select_remove_duplicates.py``);",
         "- factors are ordered by coverage (rounded to two decimals, higher first) and then by registry order "
         f"(library in the order {', '.join(sources)}, then ordinal);",
         "- ``prune_correlated`` drops a factor when its correlation with an already kept factor reaches "
         f"``max_abs_rank_correlation`` ({limit}). ``DEDUPLICATED`` maps each dropped factor to the kept one it "
         "duplicates.",
-        f"Kept per source: {counts}. Built with ``scripts/remove_duplicates/select_by_coverage.py``.",
+        f"Kept per source: {counts}. Built with ``scripts/factor_selection/select_by_coverage.py``.",
         "Members keep their source canonical names and values. ``direction`` is the sign of the sh_main 2020+ Rank IC "
         "and is metadata only: it plays no part in membership and the stored column is not negated. Membership is "
         "meant for the ``sh_main`` universe, where the correlations were measured.",

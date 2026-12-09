@@ -1,8 +1,8 @@
 # PTrade 实盘（国金证券，jq240 + LightGBM）
 
 2026-11-11 起实盘从 QMT 迁到国金 PTrade。PTrade 的策略跑在券商服务器上，电脑关机也照常运行。
-服务器上是 Python 3.11、numpy 1.23、pandas 1.5，没有 lightgbm，所以和 QMT 一样用 `qmt/runtime/lgb_numpy.py` 打分。
-本目录的文件都由 `python qmt/build_jq240.py` 生成或打包，不属于 `rquant` 包。
+服务器上是 Python 3.11、numpy 1.23、pandas 1.5，没有 lightgbm，所以和 QMT 一样用 `trading/qmt/runtime/lgb_numpy.py` 打分。
+本目录的文件都由 `python trading/qmt/build_jq240.py` 生成或打包，不属于 `rquant` 包。
 
 ## 规则
 
@@ -19,7 +19,7 @@
 | `runtime/research_parity.py` → `generated/jq240_research_parity.py` | 研究模块里的对账：给定日期的 top30 |
 | `runtime/ptrade_live.py` → `generated/jq240_ptrade_live.py` | 实盘策略（交易模块） |
 
-实盘策略的下单规模和 QMT 完全是同一份代码：构建时从 `qmt/runtime/live_shell.py` 取出 `live_sell`、`live_buy`，
+实盘策略的下单规模和 QMT 完全是同一份代码：构建时从 `trading/qmt/runtime/live_shell.py` 取出 `live_sell`、`live_buy`，
 只把账户、行情快照、下单这几个接口换成 PTrade 的（`context.portfolio`、`get_snapshot`、`order`）。
 
 ## 对账结果（2026-11-12）
@@ -61,7 +61,7 @@
 
 用户 2026-11-19 选择把实盘换成沪深主板（`main`：沪市 60 + 深市 00）上 jq240 和 size_value_china 两个模型的合并版，
 持 50 只、每天最多换 5 只，不用跌出前 70% 就卖（回测 `main-blend-jq240-size_value_china`，20 万从 2020 年起
-年化 28.9%、Sharpe 1.01）。由 `python ptrade/build_main_blend.py` 生成：
+年化 28.9%、Sharpe 1.01）。由 `python trading/ptrade/build_main_blend.py` 生成：
 
 | 文件 | 用途 |
 | --- | --- |
@@ -69,7 +69,7 @@
 | `runtime/main_parity.py` → `generated/main_blend_research_parity.py` | 研究模块对账：AS_OF 2026-10-21 的两个模型和合并分数，和回测逐只比 |
 | `runtime/main_live.py` → `generated/main_blend_ptrade_live.py` | 实盘策略：`ptrade_live.py` 设成 `LIVE_UNIVERSE = "main"`、top50、换 5，打分换成合并分数 |
 
-- 模型：`qmt/models/lgb_jq240_main.json`（32 棵树）和 `qmt/models/lgb_size_value_china_main.json`（13 棵树），都是 2026 年窗口
+- 模型：`trading/qmt/models/lgb_jq240_main.json`（32 棵树）和 `trading/qmt/models/lgb_size_value_china_main.json`（13 棵树），都是 2026 年窗口
   （训练 2023-01-03 至 2025-12-30），导出时和回测预测逐位相同。合并：两个模型的分数每天各自标准化（ddof 1）后等权平均，只用两个都打了分的股票。
 - size_value_china 读 Tushare daily_basic 的单位：`total_mv` 是万元（PTrade 市值 / 1e4），`pe_ttm` 用和 jq240 一样的
   市值 / 归母净利润 TTM，`turnover_total` 是成交股数 / 总股本。CH-4 因子收益用全 A 股（60、00、30 开头，含创业板，和论文一致）

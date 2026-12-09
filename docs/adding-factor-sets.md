@@ -111,7 +111,8 @@ cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_`，新前缀不能和它们冲突。
 5. **文档**：
    - `agent.md` 第 5 节加一条新因子集说明（列名范围、来源、读哪些数据、截面口径、回归测试文件），更新第 5、6 节
      的计数列表，第 6 节长任务命令列表里加上 build/validate；
-   - `README.md`：doctor 一节的因子总数和列表、因子集列表、目录树注释，并仿照“JKP 因子集 jkp153”加一节；
+   - `README.md`：doctor 一节的因子总数和列表、因子集列表、目录树注释，以及第 6 节「各因子集的说明」里的名单；
+   - `docs/factor-sets.md`：仿照“JKP 因子集 jkp153”加一节；
    - `THIRD_PARTY_NOTICES.md`：加一节写来源和“只用了定义、未使用其代码或数据”；若确实迁入了带许可证的代码，
      把许可证全文放进 `licenses/` 并写明修改边界。
 
@@ -217,7 +218,7 @@ jq240 是当前默认、也是表现最好的基础因子集，sh_main、LGB 1d�
 
 - [ ] 新模块、注册、扩展（如有）全部是 KunQuant 实现，来源和日频改造写在 docstring 里；
 - [ ] 实现 + 跳过 = 来源全集，跳过的每条都有原因；
-- [ ] 目录计数、`factor_sets()` 元组、`agent.md`、`README.md`、`THIRD_PARTY_NOTICES.md` 已同步；
+- [ ] 目录计数、`factor_sets()` 元组、`agent.md`、`README.md`、`docs/factor-sets.md`、`THIRD_PARTY_NOTICES.md` 已同步；
 - [ ] `tests/test_<name>.py` 含目录、计算、无前视、直接公式测试；
 - [ ] `python -m ruff check src tests` 和 `python -m pytest -q` 在 Python 3.11 下全部通过（写明通过数和跳过数）；
 - [ ] draft PR 已开，描述包含第 1 节列出的内容和第 7 节的 Windows 命令；没有推送 `main`、没有合并。

@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-11-26（美西时间）。
+最后更新：2026-12-08（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -24,10 +24,10 @@
 
 | 项 | 实际在用 | `config/default.yaml` 当前值 |
 | --- | --- | --- |
-| 因子集 | `jq240`（233 列） | `jq240` |
-| 股票池 | `sh_main`（沪市主板 60 开头，逐日剔除 ST 和上市不满 60 个交易日） | `csi300`，运行时加 `--universe sh_main` |
+| 因子集 | 研究用 `jq240`（233 列）；实盘是 jq240 和 size_value_china 两个 LightGBM 的合并分 | `jq240` |
+| 股票池 | `main`（沪深主板 60/000/001/002/003，逐日剔除 ST 和上市不满 60 个交易日；2026-11-19 以前是沪市主板 `sh_main`） | `csi300`，运行时加 `--universe main` |
 | 模型 | LightGBM，1 日标签（下一开盘到再下一开盘） | 同 |
-| 组合 | 每天调仓 TopkDropout：研究用 top50 每天最多换 5 只；实盘 top30 每天最多换 3 只 | top50、每 5 天全部重置（`n_drop 50`、`rebalance_days 5`） |
+| 组合 | 每天调仓 TopkDropout：研究和实盘都是 top50 每天最多换 5 只（2026-11-23 以前实盘是 top30 换 3） | top50、每 5 天全部重置（`n_drop 50`、`rebalance_days 5`） |
 
 LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8）：只改浮点求和顺序，结果会有零点零几的差别，不是系统性变化；之前的回测都是 8 线程。实盘模型是导出的固定树，不受影响。
 
@@ -90,27 +90,30 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   20 万实盘口径加持股：`sh_main` jq240 top40 换 4 1.09、top50 换 5 1.02（对 top30 的 1.12）；`main` jq240 top50 0.92。
   两版在 top50 时接近，说明实盘 1.12 有运气成分，合理预期约 Sharpe 1.0、对 `main` 等权基准超额约 20%（基准 2022 年以后年化 5.8%）。实盘仍用 top30 换 3。
   jq240 + size_value_china（都在 `main`）合并版，20 万 top50 换 5 从 2020 年起 28.9%/1.01/-39.8%（top30 只有 0.83），
-  用户 2026-11-19 选择把它做成 PTrade 实盘文件（`ptrade/build_main_blend.py`，见 `ptrade/README.md`），研究模块对账已通过（2026-11-20：jq240 0.9996、50/50；svc 0.9967、49/50；合并 0.9986、49/50），2026-11-23 起实盘。
+  用户 2026-11-19 选择把它做成 PTrade 实盘文件（`trading/ptrade/build_main_blend.py`，见 `trading/ptrade/README.md`），研究模块对账已通过（2026-11-20：jq240 0.9996、50/50；svc 0.9967、49/50；合并 0.9986、49/50），2026-11-23 起实盘。
 - LGB jq240 sh_main walk-forward 的实测内存峰值：工作集约 3.9 GB、提交内存约 5.9 GB，空闲 5 GB 就能跑（用户 2026-11-08 选了 5 GB 门槛）。
 
-## 5. 实盘（国金证券，PR #28 已于 2026-11-17 合并；2026-11-13 起用 PTrade）
+## 5. 实盘（国金证券，2026-11-13 起用 PTrade，2026-11-23 起是沪深主板合并版）
 
-- **2026-11-11 起迁到 PTrade**（策略跑在券商服务器上，不用开电脑）。说明在 `ptrade/README.md`。
+- 代码在 `trading/`（见 `trading/README.md`）：`trading/ptrade/` 是在用的 PTrade 策略，`trading/qmt/` 是停用的 QMT 策略，但 PTrade 的构建脚本、模型和打分代码也在里面。
+- 交给用户实盘的文件（`LIVE_DRY_RUN = False`）放在新机本地 `F:\项目\RQuant2.0\live\current\`，旧版本在 `liverchive\`，说明在 `live\README.md`（不进 git）。现在实盘的是 `live\current\ptrade_main_blend_live.py`（与提交 `ec38e66` 的生成文件只差 `LIVE_DRY_RUN`）。
+
+- **2026-11-11 起迁到 PTrade**（策略跑在券商服务器上，不用开电脑）。说明在 `trading/ptrade/README.md`。
   研究模块对账已通过（2026-11-12）：用 2026-11-10 数据打分，top30 与 QMT 11-11 实盘的 `live.top30` 同一组股票。
-  实盘策略 `ptrade/generated/jq240_ptrade_live.py`：08:00 打分，09:21 竞价卖出和买入，下单规模与 QMT 同一份代码，
+  实盘策略 `trading/ptrade/generated/jq240_ptrade_live.py`：08:00 打分，09:21 竞价卖出和买入，下单规模与 QMT 同一份代码，
   默认 `LIVE_DRY_RUN = True`。固定资产在三季报里取 `total_fixed_asset`（`fixed_assets` 为空）。
   **2026-11-13（周五）起由 PTrade 真实下单，QMT 不再启动。** 第一天 08:00 打分时前一天日线还没到，09:10 重试才成功，
   09:21 竞价卖 3 买 4；之后加了 21:00 和 08:00–09:00 多次重试。
   2026-11-16（周一）没有下单（原因未确认）。11-17 09:21 竞价卖 3 买 3，09:25 全部成交；PTrade 前一天日线 09:10 后才到，打分 09:18 才完成。之后改成：打分存进 `g`（重启不丢）、早上先抽查日线再打分（约 4 分钟）、09:00 起每两三分钟重试、09:23 补一次竞价、开盘后补单到 09:50。用户 11-17 起换用新交易 JQ2.0。
   2026-11-18 起 PTrade 策略另加 `LIVE_EXIT_RANK_PCT = 0.7`（持仓排名跌出 sh_main 前 70% 就卖，PR #32），需要用户重新粘贴文件才生效。
-  **2026-11-23 起实盘换成沪深主板合并版**（jq240 + size_value_china，top50 换 5，`ptrade/generated/main_blend_ptrade_live.py`，研究模块对账已通过，用户跳过只打印直接上线，JQ2.0 停掉）。PTrade 前一天日线 09:10 才到、早上打分约 16 分钟，赶不上 09:21 竞价（11-25、11-26 都在 09:31 开盘后补单）；用户要开盘价同时买卖，2026-11-26 改成当天 15:10 用收盘快照拼当天日线、下午就打好分，第二天 09:21 竞价（`LIVE_SNAPSHOT_AT`，见 `ptrade/README.md`），需要用户重新粘贴文件。以下是 QMT 的记录。
+  **2026-11-23 起实盘换成沪深主板合并版**（jq240 + size_value_china，top50 换 5，`trading/ptrade/generated/main_blend_ptrade_live.py`，研究模块对账已通过，用户跳过只打印直接上线，JQ2.0 停掉）。PTrade 前一天日线 09:10 才到、早上打分约 16 分钟，赶不上 09:21 竞价（11-25、11-26 都在 09:31 开盘后补单）；用户要开盘价同时买卖，2026-11-26 改成当天 15:10 用收盘快照拼当天日线、下午就打好分，第二天 09:21 竞价（`LIVE_SNAPSHOT_AT`，见 `trading/ptrade/README.md`），需要用户重新粘贴文件。以下是 QMT 的记录。
 
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
-  打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `qmt/`，说明在 `qmt/README.md`（PR #28，已合并）。
-- 模型：2026 年窗口（训练 2023-01-03 至 2025-12-30）导出到 `qmt/models/lgb_jq240_sh_main.json`，只有 8 棵树，很多股票同分，同分按代码排序。
+  打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
+- 模型：2026 年窗口（训练 2023-01-03 至 2025-12-30）导出到 `trading/qmt/models/lgb_jq240_sh_main.json`，只有 8 棵树，很多股票同分，同分按代码排序。
 - 一致性核对已通过（2026-11-05）：2026-10-21 的 top30/top50 和回测完全相同，排序相关系数 0.997。
   QMT 没有折旧摊销数据（EBITDA 实际是 EBIT），这两个因子重要性约 0.1%，可以接受。
-- 实盘脚本：Windows 上 `D:\自己瞎搞\RQuant2.0\qmt_jq240_live.py`（由 `qmt/generated/jq240_live.py` 复制）。
+- 实盘脚本：Windows 上 `D:\自己瞎搞\RQuant2.0\qmt_jq240_live.py`（由 `trading/qmt/generated/jq240_live.py` 复制）。
   `LIVE_DRY_RUN = True` 只打印，`False` 真实下单。账号只在 QMT 编辑器里填，不进仓库。
 - **2026-11-06 第一次实盘**：北京时间 13:00:27 下了 28 笔买单，全部成交，成本 113,388 元，剩约 3.6 万现金；
   603124、603986 一手超过单只额度，没买。当天是临时把下单时间改成 13:00 跑的。
@@ -120,18 +123,20 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 - 每天第一次运行会先补最近 10 天日线；最新一天不到约 90% 的股票有日线就报 `live.error`、不下单。
 - QMT 日志：`D:\国金证券QMT交易端\userdata\log\XtClient_FormulaOutput_YYYYMMDD.log`（GBK 编码）。
 - 硬规则：没有用户明确确认，任何 agent 都不能下真实订单或改 `LIVE_DRY_RUN`。
-- 2026-11-17 用户要求：交给他的 PTrade 实盘文件（Windows 的 `ptrade_jq240_live.py`）直接改好 `LIVE_DRY_RUN = False`，不用他自己改；仓库里的生成文件仍保持 `True`。
+- 2026-11-17 用户要求：交给他的 PTrade 实盘文件直接改好 `LIVE_DRY_RUN = False`，不用他自己改；仓库里的生成文件仍保持 `True`。
 
 ## 6. 打开的 PR
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #32 | jq240 LightGBM 调参：IC 早停、排名标签、`--seed`、多 run 平均脚本、6 个候选配置；季度重训（`rolling.retrain_months`）和近期加权（`rolling.sample_half_life_years`）及 3 个配置 | 草稿，调参 3 步都跑完：2022 年以后没有提升，实盘不换；季度重训 + 近期加权、6 年窗口降权也跑完（2022 年以后都没有提升，不换）；另含拥挤诊断脚本 `scripts/analysis/crowding_diagnostics.py`；2026-11-17/18 加了买入分数线、跌出百分位卖出和 `--strategy score-line`（`docs/score-rules.md`）；PTrade 实盘加了跌出前 70% 就卖（`LIVE_EXIT_RANK_PCT = 0.7`）；2026-11-19 加了低内存建库（逐年读、内存映射、pyarrow 系统内存池）、建库内存分析脚本、`oap_jq_cnc_ic`、LightGBM 16 线程，以及沪深主板 9 个因子集的结果（`docs/main-universe-jq240.md`） |
+| #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
+| #35 | 日内择时下单回测（Tushare 1 分钟线 + qlib NestedExecutor） | 草稿 |
+| #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿 |
 | #25 / #27 | GPT 做的 jkp406 / china469_pit | 草稿 |
 | #26 | Codex 子智能体分工规则（文档） | 草稿 |
 | #15 | RD-Agent 修复 | 用户要求先不合并 |
 
-已合并的重要 PR：#28（2026-11-17，QMT 和 PTrade 实盘：`qmt/`、`ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
+已合并的重要 PR：#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
 #24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）。

@@ -238,7 +238,7 @@ python D:\自己瞎搞\RQuant2.0-tuning\scripts\analysis\window_metrics.py $R\ru
 
 ## 实盘（QMT）影响
 
-- 换参数和排名标签：只需要用新的 2026 年窗口模型重新导出 `qmt/models/*.json`（PR #28 的 `qmt/export_model.py`），
+- 换参数和排名标签：只需要用新的 2026 年窗口模型重新导出 `trading/qmt/models/*.json`（PR #28 的 `trading/qmt/export_model.py`），
   numpy 打分代码不用改。行采样不影响打分。
 - 多种子：要导出 5 个模型，QMT 里把 5 个模型的分数按天 z-score 后平均，需要在 PR #28 的打分代码里加一小段，
   并重新做一次一致性核对。

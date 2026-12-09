@@ -1,4 +1,5 @@
-"""The main-board blend bundles (ptrade/build_main_blend.py): jq240 + size_value_china on RQuant's ``main`` universe.
+"""The main-board blend bundles (trading/ptrade/build_main_blend.py): jq240 + size_value_china on RQuant's ``main``
+universe.
 
 The CH-4 adapter is checked against rquant.data.ch4_factors fed the same synthetic all-A market directly, the bundled
 size_value_china reference against the test suite's one, the blend against scripts/analysis/blend_runs.py, and the
@@ -15,8 +16,8 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "qmt"))
-sys.path.insert(0, str(ROOT / "ptrade"))
+sys.path.insert(0, str(ROOT / "trading" / "qmt"))
+sys.path.insert(0, str(ROOT / "trading" / "ptrade"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import build_main_blend  # noqa: E402

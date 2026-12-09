@@ -173,7 +173,7 @@ def main() -> None:
         "- factors are ordered by |Rank IC| (higher first, then registry order) and ``prune_correlated`` drops a "
         f"factor whose correlation with an already kept factor reaches {limit}; "
         + (f"the first {top_n} kept factors are members." if top_n > 0 else "every kept factor is a member."),
-        f"Members per source: {counts}. Built with ``scripts/remove_duplicates/select_by_rank_ic.py``.",
+        f"Members per source: {counts}. Built with ``scripts/factor_selection/select_by_rank_ic.py``.",
         f"The selection window overlaps every backtest from {start.date()} on, so those backtests are in sample and "
         "overstate what the set can do out of sample. ``direction`` is the sign of the Rank IC and is metadata only.",
     ]
