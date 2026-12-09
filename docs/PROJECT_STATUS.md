@@ -130,11 +130,9 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 | PR | 内容 | 状态 |
 | --- | --- | --- |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
-| #35 | 日内择时下单回测（Tushare 1 分钟线 + qlib NestedExecutor） | 草稿 |
-| #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿 |
-| #25 / #27 | GPT 做的 jkp406 / china469_pit | 草稿 |
-| #26 | Codex 子智能体分工规则（文档） | 草稿 |
-| #15 | RD-Agent 修复 | 用户要求先不合并 |
+| #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿，回测已跑完（结果在 PR #36 的说明和本地 `runs/rules/r1/summary.md`） |
+
+2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
 已合并的重要 PR：#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
