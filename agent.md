@@ -81,12 +81,17 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
   使用的 CH-3/CH-4 日收益 `ch4_factors.parquet`（由 `ReferenceBuilder` 生成，
   自带 `manifest.json`，不改变标准数据指纹）；
 - `data/qlib/`：Qlib provider；
-- `data/factors/`：按因子集和年份分区的因子结果；
+- `data/factors/`：按因子集和年份分区的因子结果（csi300）；其他股票池在 `data/factors-<universe>/`；
 - `data/cache/`：因子执行缓存（当前主要为 KunQuant 编译缓存）；
+- `trading/`：粘贴进券商客户端的实盘策略和生成脚本（`trading/ptrade/` 在用，`trading/qmt/` 含 PTrade 共用的构建脚本、
+  模型和打分代码），见 `trading/README.md`；不属于 `rquant` 包；
+- `scripts/analysis/`：从已保存的 run 做分析的脚本；`scripts/factor_selection/`：生成选择型因子集成员的脚本；
+- `live/`（本地，不进 git）：交给用户实盘的文件（`LIVE_DRY_RUN = False`）；`reports/`（本地，不进 git）：零散笔记；
 - `runs/factors-evaluate/<run-id>/`：因子评估运行清单、日志和评估产物；
 - `runs/walk-forward/<run-id>/`：滚动训练运行清单、日志、预测、回测与报告产物；
 - `runs/report/<run-id>/`：报告命令的运行清单与日志（回测产物写回对应的 walk-forward 目录）；
-- `runs/<run-id>/`：其他命令和旧版运行的清单、日志与产物；
+- `runs/data/<run-id>/`、`runs/factors-build/<run-id>/`、`runs/factors-validate/<run-id>/`、`runs/rdagent-export/<run-id>/`：
+  数据同步与构建、因子构建与验证、RD-Agent 导出的运行清单和日志；
 - `THIRD_PARTY_NOTICES.md` 与 `licenses/`：迁入公式的来源、修改说明和第三方许可证；
 - Qlib 上游源码不属于本工程；需要查阅时使用独立于项目根目录的临时或同级 checkout。
 
@@ -150,7 +155,7 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
   应注册一个新的、名称稳定的因子集；
 - `oap_jq_cnc` 是唯一的选择型因子集，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（当前 254 列）：oap、jq240、
   china_chars 的 484 个因子用同一个 sh_main 全期秩相关矩阵按 0.8 去重，同类里按覆盖率、再按因子库顺序留，不用收益信息；
-  由 `scripts/remove_duplicates/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
+  由 `scripts/factor_selection/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
   代码构建；成员保留源规范列名和原值，`direction` 只是元数据，存储值不取负。Hquality、recent、recent_sh_main、
   remove_duplicates 等按单因子效果或收益挑选的因子集已按用户要求删除，需要时从 git 历史找回；
 - `china_chars` 列名为 `cnc_001` 至 `cnc_109`，来源名为特征简称；它是按 Quantactix/ChinaAShareEquityCharacteristics

@@ -1,4 +1,4 @@
-"""The QMT paper book (qmt/runtime/paper.py): Qlib TopkDropoutStrategy decisions and SimulatorExecutor fills.
+"""The QMT paper book (trading/qmt/runtime/paper.py): Qlib TopkDropoutStrategy decisions and SimulatorExecutor fills.
 
 The book was also checked against RQuant's own backtest of sh_main jq240 (top 30, drop 3, 200k, 2026): started each
 day from the backtest's book, its fills and account value matched on every day without tied scores among the
@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-PAPER = runpy.run_path(str(ROOT / "qmt" / "runtime" / "paper.py"))
+PAPER = runpy.run_path(str(ROOT / "trading" / "qmt" / "runtime" / "paper.py"))
 Book, Day = PAPER["Book"], PAPER["Day"]
 
 
@@ -99,7 +99,7 @@ def test_equal_scores_are_ranked_by_code() -> None:
 
 def test_paper_modules_are_python36_ascii() -> None:
     for name in ("paper.py", "paper_shell.py"):
-        source = (ROOT / "qmt" / "runtime" / name).read_bytes().decode("ascii")
+        source = (ROOT / "trading" / "qmt" / "runtime" / name).read_bytes().decode("ascii")
         tree = ast.parse(source, feature_version=(3, 6))
         imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
         assert imported <= {"numpy", "pandas", "time", "traceback"}
@@ -107,7 +107,7 @@ def test_paper_modules_are_python36_ascii() -> None:
 
 
 def test_live_shell_is_python36_ascii_and_dry_by_default() -> None:
-    source = (ROOT / "qmt" / "runtime" / "live_shell.py").read_bytes().decode("ascii")
+    source = (ROOT / "trading" / "qmt" / "runtime" / "live_shell.py").read_bytes().decode("ascii")
     tree = ast.parse(source, feature_version=(3, 6))
     assert not [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
     assert "\nLIVE_DRY_RUN = True\n" in source and '\nLIVE_ACCOUNT = ""' in source

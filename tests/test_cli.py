@@ -37,6 +37,11 @@ class CliTests(unittest.TestCase):
             with self.subTest(argv=argv):
                 self.assertTrue(callable(parser.parse_args(argv).handler))
 
+    def test_walk_forward_seed_overrides_the_configured_seed(self) -> None:
+        parser = build_parser()
+        self.assertEqual(43, parser.parse_args(["walk-forward", "--model", "lgb", "--seed", "43"]).seed)
+        self.assertIsNone(parser.parse_args(["walk-forward", "--model", "lgb"]).seed)
+
     def test_walk_forward_takes_exactly_one_workflow(self) -> None:
         parser = build_parser()
         for argv in (
@@ -61,6 +66,20 @@ class CliTests(unittest.TestCase):
         self.assertEqual("walk-forward", walk_args.run_category)
         self.assertEqual("report", report_args.run_category)
         self.assertFalse(hasattr(doctor_args, "run_category"))
+
+    def test_data_and_factor_store_commands_have_run_categories(self) -> None:
+        parser = build_parser()
+        expected = {
+            ("data", "sync"): "data",
+            ("data", "sync-fundamentals"): "data",
+            ("data", "build-qlib"): "data",
+            ("data", "build-reference"): "data",
+            ("factors", "build", "--factor-set", "jq240"): "factors-build",
+            ("factors", "validate", "--factor-set", "jq240"): "factors-validate",
+        }
+        for argv, category in expected.items():
+            with self.subTest(argv=argv):
+                self.assertEqual(category, parser.parse_args(list(argv)).run_category)
 
     def test_run_uses_category_beneath_configured_runs_root(self) -> None:
         with TemporaryDirectory() as temporary:

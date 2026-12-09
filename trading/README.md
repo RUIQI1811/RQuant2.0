@@ -1,0 +1,32 @@
+# 实盘交易代码（国金证券）
+
+本目录放要粘贴进券商客户端运行的策略文件和生成它们的脚本。它们不属于 `rquant` 包。
+
+| 目录 | 内容 | 状态 |
+| --- | --- | --- |
+| `ptrade/` | PTrade 策略（跑在券商服务器上）。现在实盘用的是 `ptrade/generated/main_blend_ptrade_live.py`：主板 jq240 + size_value_china 混合，top50 每天最多换 5 只。说明见 `ptrade/README.md`。 | **在用** |
+| `qmt/` | QMT 内置 Python 策略，以及 PTrade 也要用的公共部分。说明见 `qmt/README.md`。 | QMT 本身从 2026-11-13 起不再使用 |
+
+## `qmt/` 里 PTrade 也在用的部分
+
+PTrade 策略不是单独写的，而是和 QMT 共用同一套代码拼出来的，所以 `qmt/` 不能删：
+
+- `qmt/build_jq240.py`：生成 jq240 的全部文件，包括 `ptrade/generated/jq240_*`；`ptrade/build_main_blend.py` 也调用它。
+- `qmt/export_model.py` 和 `qmt/models/`：从 walk-forward run 导出 LightGBM 模型，PTrade 打分用的模型就在这里。
+- `qmt/runtime/lgb_numpy.py`（numpy 版 LightGBM 打分）、`compat.py`、`paper.py`（TopkDropout 决策）、
+  `paper_shell.py` 和 `live_shell.py` 里的下单规模函数（构建时逐个函数取出，两边下单规模是同一份代码）。
+
+只给 QMT 用的是 `qmt/jq240_field_map.py`、`qmt/runtime/qmt_inputs.py`、`parity_shell.py`、`qmt/probe_*.py` 和 `qmt/generated/`。
+
+## 规则
+
+- `generated/` 下的文件由构建脚本生成，不要手改；改 `runtime/` 后重新运行构建脚本：
+
+  ```powershell
+  python trading/qmt/build_jq240.py
+  python trading/ptrade/build_main_blend.py
+  ```
+
+- 仓库里的生成文件一律 `LIVE_DRY_RUN = True`。交给用户实盘用的文件（`False`）放在本地 `live/current/`，不进 git。
+- 没有用户明确确认，任何 agent 都不能下真实订单或改实盘文件的 `LIVE_DRY_RUN`。
+- 账号、密码、资金账号只在券商客户端里填，不写进本仓库。

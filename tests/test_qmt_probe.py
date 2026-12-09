@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-PROBE = Path(__file__).resolve().parents[1] / "qmt" / "probe_env.py"
+PROBE = Path(__file__).resolve().parents[1] / "trading" / "qmt" / "probe_env.py"
 TRADING_OR_IO_NAMES = {
     "passorder",
     "order_shares",

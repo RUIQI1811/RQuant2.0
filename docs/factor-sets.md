@@ -1,0 +1,292 @@
+# 各因子集的说明
+
+每个因子集的来源、所需数据、构建命令和回测结果。通用的构建、验证和评估命令见根目录 `README.md` 第 6 节；
+接入新因子集的步骤见 `docs/adding-factor-sets.md`。
+
+## 构建 GTJA191
+
+GTJA191 当前构建 190 条公式：186 条只依赖标准 OHLCV、成交额和 VWAP，另外 4 条需要指数序列：
+
+- `gtja_075`、`gtja_149`、`gtja_181`、`gtja_182` 使用标准数据中的沪深 300 日线；构建器自动从
+  `data/canonical/reference/index_daily.parquet` 选择 `000300.SH`，缺失时兼容 `399300.SZ`；
+- `gtja_030` 的公式只保留在 Pandas 参考实现 `tests/panel_reference/gtja191.py` 中，因当前缺少可审计的逐日
+  `mkt`、`smb`、`hml` 风格收益，暂时不注册到构建目录。
+
+构建命令：
+
+```bash
+rquant factors build --factor-set gtja191
+rquant factors validate --factor-set gtja191
+```
+
+结果写到 `data/factors/gtja191/year=YYYY/factors.parquet` 和
+`data/factors/gtja191/manifest.json`；清单会记录沪深 300 文件哈希。
+
+公式以国泰君安[《数量化专题之九：基于短周期价量特征的多因子选股体系》](https://guorn.com/static/upload/file/3/134065454575605.pdf)
+附录为基准。原报告中
+`Alpha159` 的 `HGIH` 按 `HIGH` 修正并保留其原始加权式；`Alpha181` 的分母 `SUM` 缺少窗口参数，
+实现采用与分子一致的 20 日窗口，并在源码 `GTJA191_FORMULA_NOTES` 中固定这些解释。
+
+GTJA191 由 KunQuant 编译执行，首次构建需要本机 C++ 编译器，编译耗时取决于平台与图规模。原 Pandas
+实现保留在 `tests/panel_reference/gtja191.py`，测试逐格比对全部 190 条公式。为保证跨编译器、跨 CPU 结果一致：
+截面 `rank` 和时序 `ts_rank` 先把输入保留 40 位有效二进制位并把绝对值小于 1e-12 的值置 0，使理论上相等的值
+严格并列；该库编译时关闭 FMA 合并（GCC/Clang 的 `-ffp-contract=off`，MSVC 默认不合并）。
+
+## 合并去重因子集 oap_jq_cnc
+
+`oap_jq_cnc` 是唯一的选择型因子集：不重算公式，从已构建的 `oap`、`jq240`、`china_chars` 复制所选列，因此必须先在
+`sh_main` 上构建这三个库。候选是这三个 2020 年以后表现最好的基础库的全部 484 个因子（oap 142、jq240 233、
+china_chars 109），只去掉重复：
+
+- 相似度：两两因子的截面 Spearman 相关系数绝对值，在 sh_main 因子库上从 2008-05-12 到 2026-10-20 每 5 个交易日取
+  一天（897 天）求平均（`scripts/factor_selection/select_remove_duplicates.py`，用
+  `rquant.factors.selection.RankCorrelationAccumulator` 的矩阵乘法计算，与 pandas 的逐对 Spearman 一致）；
+- 同类里留哪个：先留覆盖率高的（保留两位小数），再按因子库顺序，不用任何收益、IC 或做多端信息，所以 2020 年及
+  以后对它仍是样本外；
+- 阈值 0.8：与已保留因子的相关系数绝对值达到 0.8 就剔除，剩 254 个：oap 103、jq240 107、china_chars 44（0.7 时
+  214 个，0.9 时 332 个）。
+
+成员锁定在 `oap_jq_cnc.py`，由 `scripts/factor_selection/select_by_coverage.py` 生成。
+
+```bash
+rquant --universe sh_main factors build --factor-set oap_jq_cnc
+rquant --universe sh_main factors validate --factor-set oap_jq_cnc
+rquant --universe sh_main walk-forward --model lgb --horizon 1d --factor-set oap_jq_cnc
+```
+
+sh_main 上的 LGB 1d walk-forward（top 50 每 5 天调仓；年化 / 夏普 / 最大回撤）：
+
+| 因子集 | run | 2013-2026 | 2020-2026 | 2022 年以后 | 2022 年以后去掉 2025 年的夏普 | 2020 年以来 / 2022 年以来累计 |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| oap_jq_cnc（254） | `20261028T191159Z-0a324a7c` | 30.5% / 1.06 / -42.6% | 19.3% / 0.79 / -39.5% | 15.3% / 0.65 / -39.5% | 0.33 | +217% / +92% |
+| jq240 | `20261027T202921Z-41fb3dde` | 29.1% / 1.02 / -44.1% | 22.5% / 0.88 / -33.0% | 19.1% / 0.76 / -33.0% | 0.43 | +277% / +123% |
+| oap | `20261027T185453Z-39c99759` | 23.2% / 0.87 / -50.0% | 22.5% / 0.89 / -42.6% | 18.9% / 0.76 / -42.6% | 0.42 | +277% / +122% |
+| china_chars | `20261027T183236Z-2e1c2526` | 23.4% / 0.88 / -45.4% | 19.0% / 0.80 / -40.3% | 12.4% / 0.57 / -40.3% | 0.29 | +212% / +71% |
+
+全期是做过的所有因子集里最好的（2018 年 +6.0%，另外三个都亏），但提升集中在 2013-2019 年；2020 年以后不如单独的 jq240。
+
+成员保留源规范列名与原值，`direction` 是 sh_main 2020 年以后 RankIC 的符号，只作元数据，存储值不取负；树模型不受符号影响。
+此前的 Hquality、recent、recent_sh_main、remove_duplicates 等按单因子效果或收益挑选的因子集已删除，需要时可从 git 历史找回。
+
+## 中国 A 股股票特征 china_chars
+
+`china_chars` 按 [Quantactix/ChinaAShareEquityCharacteristics](https://github.com/Quantactix/ChinaAShareEquityCharacteristics)
+公布的特征定义（月频、基于 CSMAR，源自 Hou-Xue-Zhang 异象列表）用 Tushare 数据独立重写，没有使用其代码；
+每个特征都改成在可知当天的日频 point-in-time 值。它依赖上节的参考数据和财报：
+
+```bash
+rquant data sync-fundamentals --through 2026-08-04
+rquant data build-reference
+rquant factors build --factor-set china_chars
+rquant factors validate --factor-set china_chars
+rquant walk-forward --model lgb --horizon 1d --factor-set china_chars
+```
+
+口径：
+
+- 一个月按 21 个交易日、一个季度 63 个、一年 252 个；滚动回归、波动和偏度默认 120 日窗口、至少 40 个观测；
+- 市场模型和三因子模型使用参考数据中的市场收益、SMB、HML，不扣无风险利率（只影响截距）；
+- Dimson beta 的领先项只用到当日已知的市场收益，即窗口截至前一日；
+- 财报取首次披露值；一个报告期在公告日（非交易日顺延到下一交易日）起可用，而且必须等所有更早的已披露报告期
+  都已公告，因此滞后报告期不会比锚定报告期更新；利润表和现金流量表由累计值换算为单季值，估值比率用滚动四季；
+- 停牌日不输出特征。
+
+原始 118 个特征中，Tushare 当前权限拿不到或原实现未完成的 10 个未纳入：员工数（hn、lfe）、广告费（adm、gad）、
+CH-4 因子载荷（mkt_beta、vmg_beta、smb_beta、pmo_beta）、q 因子残差矩（idvq、idsq）；原项目的 tail 未完成，也未纳入。
+因子清单的 `reference_inputs` 记录所读参考文件的哈希。
+
+## Size and Value in China 因子集 size_value_china
+
+`size_value_china` 按 Liu、Stambaugh、Yuan（2019，JFE）“Size and Value in China”公布的 CH-3/CH-4 定义用 Tushare
+独立实现。`rquant data build-reference` 先从全 A 股截面构建日度因子收益 `reference/ch4_factors.parquet`
+（`src/rquant/data/ch4_factors.py`）：
+
+- 每月第一个交易日用截至上一交易日（上月最后交易日）的数据分组，持有一个月；日收益按前一日总市值加权；
+- 样本为代码以 60、00、30 开头的沪深主板和创业板股票，上市满 6 个月，过去 250 个交易日至少 120 天有交易、
+  上个月至少 15 天有交易（春节所在月份全市场不足 20 个交易日时，改为至少该月交易日的 75%）；按总市值剔除最小的 30%（壳价值污染），剔除在交易过滤之前排序；
+- 规模为总市值（含非流通股）；EP 为 `1 / pe_ttm`。论文用最近披露的年化扣非净利润，Tushare 全市场日频只有
+  滚动四季净利润，所以用它代替；`pe_ttm` 对亏损公司为空，这些股票按论文对负 EP 的处理放入成长组；
+- 异常换手率为近 20 日平均日换手（成交股数 / 总股本）除以近 250 日平均；
+- 规模按中位数两分，EP 与异常换手率按剩余样本的 30%/70% 分位三分；`smb`、`vmg` 来自规模 x EP，`pmo` 在规模组内
+  做多低异常换手（悲观）、做空高异常换手（乐观），`smb4` 是 EP 中性与换手中性 SMB 的平均（CH-4 的规模因子）；
+  `mkt` 是剩余样本的市值加权收益，不扣一年期存款利率（只影响截距）。
+
+个股列（日频、停牌日为空）：
+
+- `size`、`ep`、`abturn`：上述三个分组变量本身；
+- `ch3_*`：对 `mkt`、`smb`、`vmg` 的 120 日滚动回归载荷与残差波动；
+- `ch4_*`：对 `mkt`、`smb4`、`vmg`、`pmo` 的 120 日载荷、残差波动、R²；`*_y` 为 250 日载荷、残差波动与截距；
+- `ch4_resrev`：120 日拟合中最近 21 日残差的均值 / 标准差（残差反转）；`ch4_resmom`：250 日拟合中 t-249..t-21
+  日残差的均值 / 标准差（残差动量）。
+
+沪深 300 成分股基本都不在最小 30% 中，所以剔除只影响因子收益的构建，不影响个股样本。
+
+```bash
+rquant data build-reference
+rquant factors build --factor-set size_value_china
+rquant factors validate --factor-set size_value_china
+rquant walk-forward --model lgb --horizon 1d --factor-set size_value_china
+```
+
+## TA-Lib 因子集 talib
+
+`talib` 将仓库内的 TA-Lib 0.8.1 C 函数编译到 KunQuant 图中，逐只股票计算；
+`TA-Lib==0.8.2` Python 包用于独立对照测试。定义锁定在 `src/rquant/factors/libraries/talib_indicators.py`：
+
+- 只用 OHLCV，不需要参考数据；每只股票先去掉停牌和上市前的空行，再按自身连续交易日计算，所以 EMA、Wilder 平滑、
+  希尔伯特变换等递归指标不会被停牌缺口重置；每只股票最初 `lookback` 个交易日（TA-Lib 无值，K 线形态会给占位 0）为空；
+- 范围是经典 TA-Lib 0.4 的函数表，不含数学运算与数学变换；TA-Lib 0.6 以后新增的指标未纳入；
+- 后复权价格的水平对每只股票是任意的，所以价格单位的输出都做了无量纲化：均线类（SMA、EMA、KAMA、MAMA、SAR、
+  线性回归等）为 `指标 / close - 1`，价差类（MACD、DM、TRANGE、STDDEV、斜率、HT_PHASOR）为 `指标 / close`，
+  布林带改为 %B 与带宽，OBV、AD 为 20 日累计线变化除以这 20 日成交量，ADOSC 除以 10 日均量；
+  `tests/test_talib_indicators.py` 用价格乘 7、成交量除 7 的数据验证全部输出不变；
+- 去掉了与另一个已发布输出成精确仿射关系的列（ROCP/ROCR/ROCR100、CMO = 2·RSI − 100、MA、TYPPRICE、WCLPRICE、VAR、
+  ATR）和近似重复的列（MACDFIX、MACDEXT、SAREXT、MAVP、MOM、APO）；LINEARREG_ANGLE 依赖价格尺度、BETA 缺少市场输入，
+  也未纳入；
+- 61 个 K 线形态输出为 TA-Lib 原值：形态完成当天看涨 +100 / 看跌 -100（少数形态为 ±200），否则为 0。
+
+因子清单的实现指纹包含公式模块和仓库内的 TA-Lib C 源码，修改这些实现会使旧的 `data/factors/talib` 失效。
+
+```bash
+rquant factors build --factor-set talib
+rquant factors validate --factor-set talib
+rquant walk-forward --model lgb --horizon 1d --factor-set talib
+```
+
+## 聚宽因子集 jq240
+
+`jq240` 按聚宽（JoinQuant）因子库 `jqfactor` 公开的因子名称与定义独立重写，不使用聚宽代码或数据，只用 Tushare，
+定义锁定在 `src/rquant/factors/libraries/jq240.py`，来源名就是聚宽因子名（如 `roe_ttm`、`VOL20`、`BIAS10`、`size`）。
+九个类别：质量 66、基础科目及衍生 36、情绪 36、动量 34、每股 15、技术 15、风险 12、风格 10、成长 9。
+
+- 财报取 `fundamentals.parquet` 的首次披露值，沿用 `china_chars` 的季度网格：报告期在公告日之后、且更早报告期都已
+  公告后才可用；`_ttm` 为最近四个单季之和，聚宽按报告期给出的非 TTM 流量项取最近单季，资产负债项取最近报告期，
+  “平均”余额为本期与上年同期的均值，同比增长除以基期绝对值；
+- 价量指标在每只股票自己的交易日上计算（停牌行先剔除再写回为空），窗口数的是有行情的天数；
+  均线、EMA、布林带、MACD 按聚宽口径除以收盘价，ATR 与多空力道也除以收盘价，`price_no_fq` 是 daily_basic 的不复权收盘价；
+  成交量是标准数据的复权成交量，成交额为元，换手率为 daily_basic 的流通股换手率（%）；
+- 风格因子按聚宽文档的 Barra CNE5 描述子计算（beta 半衰期 63、RSTR 504 日滞后 21 日、DASTD/CMRA/HSIGMA 等），
+  截面标准化、排序和正交化只用当日的研究股票池成员（默认沪深 300），市场收益为参考数据中的全 A 市值加权收益；缺失的描述子按权重比例分摊；
+- 未实现：`non_recurring_gain_loss` 与 `adjusted_profit_to_total_profit`（需要 `fina_indicator` 的扣非净利润），
+  以及风格因子中依赖分析师预期的 EPIBS、EGRLF、EGRSF（其权重按比例分给其余描述子）。
+
+`jq240` 需要的财报字段比 `china_chars` 多，`FUNDAMENTAL_ENDPOINT_FIELDS` 增加字段后旧的财报分区查询指纹会失效，需要
+重新同步（`csi300` 股票池约一万个分区，按默认限流约一小时）并重建参考数据；`fundamentals.parquet` 的哈希随之改变，
+已构建的 `china_chars` 也要重建。`tests/test_jq240.py` 用截断数据重算、停牌窗口与直接公式回归验证。
+
+```bash
+rquant data sync-fundamentals --through 2026-08-04
+rquant data build-reference
+rquant factors build --factor-set jq240
+rquant factors validate --factor-set jq240
+rquant walk-forward --model lgb --horizon 1d --factor-set jq240
+```
+
+## Open Source Asset Pricing 因子集 oap
+
+`oap` 按 Open Source Asset Pricing（Chen and Zimmermann, “Open Source Cross-Sectional Asset Pricing”，openassetpricing.com）
+`SignalDoc` 中 212 个 Predictor 信号的公开定义独立重写，不使用其代码或数据，只用 Tushare，定义锁定在
+`src/rquant/factors/libraries/oap.py`，来源名就是 OAP 简称（如 `Mom12m`、`AssetGrowth`、`IdioVol3F`）。114 个 Placebo
+信号不在其中。142 个已实现：价格 36、交易 11、会计 84（估值、盈利、投资与应计、R&D）、其他 4、事件 7（含
+AnnouncementReturn）。
+
+- 月度定义改为日频：一个月 21 个交易日，一年 252 个；需要月收益序列的信号（Beta、Coskewness、std_turn、VolumeTrend、
+  ResidualMomentum、BetaTailRisk、VarCF 等）在以当日结尾、互不重叠的 21 日块上计算，因此每天更新；
+- 财报沿用 `china_chars` 的季度网格（首次披露值、公告日后且更早报告期均已公告才可用）：Compustat 年度流量改为最近四个
+  单季之和，资产负债项取最近报告期，“一年前”为四个季度前；Compustat 科目与 Tushare 字段的对应见 `ITEMS`；
+- 市值为日度总市值；股利为 daily_basic 的 `dv_ttm` 乘总市值，过去 12 个月股利总额变化超过 5% 的日子视为一次派息变动，
+  DivSeason/DivYieldST 以 11–12 个月前是否有变动判断下月是否派息；需要剔除送转的股数（ShareIss1Y/5Y、PS）用
+  总股本 × 不复权价 / 复权价；
+- 截面步骤（五分位标记、行业均值/中位数、截面回归、Herfindahl）只用当日研究股票池成员（默认沪深 300），行业为申万一级；
+- 美股样本过滤（股价低于 5 美元、交易所、股票代码、SIC 金融业剔除等）不再使用；定义本身的限制保留（FirmAgeMom 只取最年轻
+  五分之一，MomVol 只取换手率最高三分之一）；美国特有常数换成 A 股口径（法定税率 2008 年前 33%、之后 25%；ShareVol
+  用沪深 300 换手率三分位代替美股 5%/10% 阈值）。
+
+未实现的 70 个及原因记录在 `OAP_SKIPPED`：分析师预期与评级 20 个（IBES）、13F 机构持仓 8 个、个股期权 9 个，以及
+专利、广告费、员工数、订单储备、养老金、分部数据、信用评级、融券余额、PIN、股份回购、递延收入（2018–2020 年预收款项
+改为合同负债）、需要 8 年 R&D 的 RDAbility（Tushare 研发费用 2018 年起才单列）、11 年以上的季节性（行情从 2008 年开始）等。
+R&D 类信号（RD、RDcap、SurpriseRD、RDIPO）在 2018 年以前为空。
+
+`oap` 用到的现金流量表字段（吸收投资、取得借款、发行债券、偿还债务收到/支付的现金）和资产负债表字段（应交税费、递延所得税
+负债）与 `jkp153` 相同，新增字段后需重新 `data sync-fundamentals` 与 `data build-reference`，已构建的
+`china_chars`、`jq240` 也要重建。`tests/test_oap.py` 用截断数据重算、直接公式、派息事件与截面成分股回归验证。
+
+```bash
+rquant data sync-fundamentals --through 2026-08-04
+rquant data build-reference
+rquant factors build --factor-set oap
+rquant factors validate --factor-set oap
+rquant walk-forward --model lgb --horizon 1d --factor-set oap
+```
+
+## Barra CNE6 因子集 barra_cne6
+
+`barra_cne6` 按 MSCI 公布的 Barra 中国股票模型（CNE6）描述子定义独立实现，不使用 MSCI 代码或数据，只用 Tushare，
+定义锁定在 `src/rquant/factors/libraries/barra_cne6.py`。发布的是描述子本身，不合成风格因子，权重交给模型：
+
+- 规模 LNCAP、MIDCAP；贝塔与残差波动 HBETA、HSIGMA、DASTD、CMRA；流动性 STOM、STOQ、STOA、ATVR；
+  动量 STREV、SEASON、INDMOM、RSTR；长期反转 LTRSTR、LTHALPHA；估值与盈利收益率 BTOP、ETOP、CETOP、EM；
+  杠杆 MLEV、BLEV、DTOA；盈利波动 VSAL、VERN、VFLO；盈利质量 ABS、ACF；盈利能力 ATO、GP、GPM、ROA；
+  投资质量 AGRO、IGRO、CXGRO；成长 EGRO、SGRO；分红 DTOP；
+- 收益为后复权收盘价的日收益，市场收益为参考数据中的全 A 市值加权收益，不扣无风险利率；指数加权窗口最新一行权重为 1，
+  每过一个半衰期减半；带滞后的描述子（STREV 滞后 1-3、RSTR 11-21、LTRSTR/LTHALPHA 273-283）对各滞后取平均；
+- 财报沿用 `china_chars` 的首次披露季度网格；比率用 TTM 流量，五年描述子用最近五个财年（Q4）值，至少需要三年；
+- MIDCAP 与 INDMOM 两个截面描述子只用当日沪深 300 成分股做标准化、正交化和行业加权（行业为申万一级，权重为市值平方根）；
+- 未实现：依赖分析师预期的 EPIBS、EGRLF、ETOPF_STD、DPIBS（Tushare 预期接口在当前账户只能每分钟调用一次）；
+  ACF 用到 jq240 引入的投资活动现金流字段 `n_cashflow_inv_act`。
+
+```bash
+rquant factors build --factor-set barra_cne6
+rquant factors validate --factor-set barra_cne6
+rquant walk-forward --model lgb --horizon 1d --factor-set barra_cne6
+```
+
+## Tushare 技术因子集 tushare_tech
+
+Tushare `stk_factor_pro` 每天给出约三十类通达信常用指标，但该接口需要更高积分，当前账户无权限。`tushare_tech` 按标准通达信
+公式和 Tushare 文档里的参数在本地重算，不使用 Tushare 的结果，定义锁定在 `src/rquant/factors/libraries/tushare_tech.py`：
+
+- 指标：ASI、ATR、BBI、BIAS、BOLL、BRAR、CCI、CR、DMA（dfma）、DMI、DPO、EMA（5 至 250 日）、EMV、EXPMA、KDJ、KTN、
+  MA（5 至 250 日）、MACD、MASS、MFI、MTM、OBV、PSY、ROC、RSI、TAQ、TRIX、VR、WR、XSII，以及连涨、连跌天数和
+  `topdays`、`lowdays`；
+- 与 `talib` 一样逐只股票按自身交易日计算，停牌行先剔除再写回为空；`EMA(X,N)` 权重 2/(N+1)、`SMA(X,N,M)` 权重 M/N，
+  都从首个有效值开始，每只股票最初 `lookback` 个交易日为空；
+- 价格单位的输出无量纲化：均线、通道、布林带为 `线 / close - 1`，差值与区间（ATR、MACD、MTM、DPO、DMA、ASI）为
+  `值 / close`，OBV 为 20 日变化除以这 20 日成交量；`tests/test_tushare_tech.py` 验证价格与成交量缩放不变；
+- BBI 用标准的 3、6、12、24 日均线；去掉与另一输出成精确仿射关系的 `boll_mid`（即 MA20）以及 `xsii_td2`、`xsii_td4`。
+
+```bash
+rquant factors build --factor-set tushare_tech
+rquant factors validate --factor-set tushare_tech
+rquant walk-forward --model lgb --horizon 1d --factor-set tushare_tech
+```
+
+## JKP 因子集 jkp153
+
+`jkp153` 按 Jensen、Kelly、Pedersen《Is There a Replication Crisis in Finance?》（Journal of Finance 2023）公开的 153 个
+特征（作者 `factor_details` 表与公开代码的构造）独立重写为日频 point-in-time 版本，不使用上游代码或数据，只用 Tushare，
+定义锁定在 `src/rquant/factors/libraries/jkp153.py`，来源名就是 JKP 特征名（如 `be_me`、`ret_12_1`、`ivol_ff3_21d`、`qmj`）：
+
+- 月度窗口换成交易日：一个月 21 天、一年 252 天，`_21d`/`_126d`/`_252d`/`_1260d`、`ret_x_y`、`seas_*` 都按交易日或 21 日块计算；
+  市场、SMB、HML 收益取参考数据中的全 A 市值加权序列；
+- 财报沿用 `china_chars` 的首次披露季度网格；JKP 的年度 `_x` 科目用 TTM（按季度刷新），`q` 科目用最近单季，12 个月滞后为
+  4 个季度；Compustat 科目与 Tushare 科目的对应见模块中的 `ITEMS`、`FLOWS`；中国现金流量表没有单列回购，按 0 处理；
+  分红为 daily_basic 的 `dv_ttm` 乘总市值；
+- 截面合成特征（mispricing、quality-minus-junk）只用当日沪深 300 成分股排序；
+- 未实现 9 个：员工数相关的 `emp_gr1`、`sale_emp_gr1`，q 因子模型的 `ivol_hxz4_21d`、`iskew_hxz4_21d`，
+  数据起点之前的 `seas_11_15*`、`seas_16_20*`，以及没有回购时与 `div12m_me` 相同的 `eqpo_me`；共 144 列 `jkp_001` 至 `jkp_144`。
+
+`jkp153` 在 jq240 的财报字段之外还需要 `FUNDAMENTAL_ENDPOINT_FIELDS` 中标注为 jkp153 的 6 个字段（oap 也使用）（`taxes_payable`、
+`defer_tax_liab`、`c_recp_cap_contrib`、`c_recp_borrow`、`proc_issue_bonds`、`c_prepay_amt_borr`），新增后资产负债表与
+现金流量表分区需要重新同步（利润表分区可复用），并重建参考数据与 `china_chars`、`jq240`、`barra_cne6`。
+`tests/test_jkp153.py` 用截断数据重算、直接公式与截面排序回归验证。
+
+```bash
+rquant data sync-fundamentals --through 2026-08-04
+rquant data build-reference
+rquant factors build --factor-set jkp153
+rquant factors validate --factor-set jkp153
+rquant walk-forward --model lgb --horizon 1d --factor-set jkp153
+```
+
+`barra_cne6`、`tushare_tech` 与 `jkp153` 与其他库一样在 KunQuant 中计算：财报公式在季度图中计算并按公告日发布，指数加权窗口、滚动回归、截面排名与标准化由逐股或逐日 C++ 算子完成，`tushare_tech` 的指标是逐股序列 C++ 内核；原 Pandas 实现保留在 `tests/panel_reference/` 中，测试逐列对齐。
