@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-08（美西时间）。
+最后更新：2026-12-09（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -9,11 +9,14 @@
 
 - 基于 qlib 的 A 股日频量化系统。流程：`doctor` → `data sync`（Tushare）→ `data build-qlib` →
   `factors build/validate` → `walk-forward` → `report`。
-- Windows 笔记本（`D:\自己瞎搞\RQuant2.0`）常开在家，是唯一的计算机器：ROG Zephyrus G16，24 线程，16 GB 内存（焊死，不能加）。
-  内存是瓶颈，用户开游戏或桌面应用时空闲常不足 1 GB。**任何运行前先看空闲内存**；神经网络、walk-forward、
-  甚至 NN 的 pytest 都要至少 6 GB 空闲，否则会卡死。
-- Windows 主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。原来 `codex/rquant-subagent-rules` 上的未提交改动
-  已存成那个分支上的本地提交 `f0891dd`（没有推送）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
+- **计算机器（2026-12-08 起）**：家里的 Windows 台式机，项目在 `F:\项目\RQuant2.0`（新机 D 盘是 U 盘）。
+  AMD Ryzen 9 9950X3D（16 核 32 线程），64 GB 内存（2 × 32 GB DDR5，空闲时约 43 GB），NVIDIA RTX 5070 Ti 16 GB 显存，
+  F 盘约 1.9 TB（剩 1.8 TB）。内存不再是瓶颈，跑 walk-forward、神经网络或多个任务并行前不必再专门查空闲内存；
+  同时开多个大任务时仍看一眼。本文件和其他文档里的 `D:\自己瞎搞\RQuant2.0` 指旧机器，在新机上换成 `F:\项目\RQuant2.0`。
+  搭建步骤见 `docs/new-windows-machine.md`。
+- 旧机器：ROG Zephyrus G16 笔记本（24 线程，16 GB 内存，空闲常不足 1 GB，walk-forward 和 NN 要至少 6 GB 空闲），已不再使用。
+- 旧机器的主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。2026-12-08 按用户要求清理：`git gc`（.git 从 72 GB 降到 3 MB）、
+  删掉没推送的 `local/jkp153`、`codex/rquant-subagent-rules` 本地 WIP 提交、旧 stash 和未跟踪的 china_anomalies/jkp406 代码（用户说都不要了）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
   `.claude\worktrees` 和 `reports\*\worktree`，送进回收站）；它们独有的未提交文件保存在 `runs\_worktree-leftovers\<名字>\`。
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root D:\自己瞎搞\RQuant2.0`。
 - Mac 用来讨论和审阅，不跑重任务。
@@ -136,7 +139,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 | #26 | Codex 子智能体分工规则（文档） | 草稿 |
 | #15 | RD-Agent 修复 | 用户要求先不合并 |
 
-已合并的重要 PR：#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
+已合并的重要 PR：#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
 #24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）。
