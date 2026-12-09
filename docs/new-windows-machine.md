@@ -91,10 +91,12 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
 ## 4. 实盘
 
 - PTrade 策略跑在券商服务器上，换电脑不影响每天下单。新电脑只用来重新生成实盘文件和对账。
-- 搭好之后先做一次对账：用新机器重新生成 `ptrade/generated/` 里的文件，和旧机器交出去的版本比较，确认没有差别再用新机器生成的文件。
+- 搭好之后先做一次对账：用新机器重新生成 `trading/ptrade/generated/` 里的文件（PR #37 以前在 `ptrade/generated/`），和旧机器交出去的版本比较，确认没有差别再用新机器生成的文件。
   2026-12-08 已在新机对过：`python ptrade/build_main_blend.py`（分支 `claude/project-thread-406dhr`）生成的
   `main_blend_ptrade_live.py` 和交出去的 `ptrade_main_blend_live.py`、提交 `b84e276`（x70）生成的 `jq240_ptrade_live.py` 和
   `ptrade_jq240_live.py`，都只差 `LIVE_DRY_RUN`（交出去的是 `False`，生成的是 `True`）；406dhr 上其余生成文件和提交的版本逐行相同。
+  这两个交出去的文件后来移到了 `liverchive\ptrade\`（见 `live\README.md`）。
+- 2026-12-09 新机设好 `TUSHARE_TOKEN` 后 `rquant doctor` 状态 ok（Tushare 权限检查全部通过）。
 - 任何 agent 都不能在没有用户确认时改 `LIVE_DRY_RUN` 或下真实订单（见 `PROJECT_STATUS.md`）。
 
 ## 5. 新机器的内存
