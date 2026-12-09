@@ -34,6 +34,32 @@ def compare(name, mine, expected):
     log("compare.%s.top%d_only_rquant" % (name, TOP_N), ",".join(sorted(top_theirs - top_ours)))
 
 
+def _rquant_code(code):
+    return code[2:] + (".SH" if code.startswith("SH") else ".SZ")
+
+
+def compare_microcap(inputs, last, blend):
+    """The micro-cap pool (the 300 smallest tradable stocks) and its top-N by the blend, against RQuant's pool of the
+    day (EXPECTED_POOL, from the rules-r1-microcap_model backtest) and the top-N of RQuant's blend inside it."""
+    pool = microcap_pool(inputs, last)
+    RESULT["microcap_pool"] = pool
+    ours = set(to_rquant(code) for code in pool)
+    theirs = set(_rquant_code(code) for code in EXPECTED_POOL)
+    log("compare.microcap_pool.stocks", "%d ours, %d RQuant, %d both" % (len(ours), len(theirs), len(ours & theirs)))
+    log("compare.microcap_pool.only_ours", ",".join(sorted(ours - theirs)))
+    log("compare.microcap_pool.only_rquant", ",".join(sorted(theirs - ours)))
+    mine = blend.reindex(pool).dropna()
+    mine = pd.Series(mine.values, index=[to_rquant(code) for code in mine.index])
+    expected = pd.Series(EXPECTED["blend"], dtype=float)
+    expected.index = [_rquant_code(code) for code in expected.index]
+    expected = expected.reindex(sorted(theirs)).dropna()
+    top_ours, top_theirs = set(ranked(mine)[:TOP_N]), set(ranked(expected)[:TOP_N])
+    log("score.microcap_top%d" % TOP_N, ",".join(ranked(mine)[:TOP_N]))
+    log("compare.microcap.top%d_overlap" % TOP_N, len(top_ours & top_theirs))
+    log("compare.microcap.top%d_only_ours" % TOP_N, ",".join(sorted(top_ours - top_theirs)))
+    log("compare.microcap.top%d_only_rquant" % TOP_N, ",".join(sorted(top_theirs - top_ours)))
+
+
 def run_parity():
     began = time.time()
     cache = {}
@@ -47,6 +73,7 @@ def run_parity():
     log("score.top%d" % TOP_N, ",".join(to_rquant(code) for code in ranked(blend)[:TOP_N]))
     for name, mine in (("jq240", jq), ("svc", svc), ("blend", blend)):
         compare(name, mine, EXPECTED[name])
+    compare_microcap(inputs, last, blend)
     log("parity.seconds", round(time.time() - began, 2))
 
 

@@ -107,6 +107,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   2026-11-16（周一）没有下单（原因未确认）。11-17 09:21 竞价卖 3 买 3，09:25 全部成交；PTrade 前一天日线 09:10 后才到，打分 09:18 才完成。之后改成：打分存进 `g`（重启不丢）、早上先抽查日线再打分（约 4 分钟）、09:00 起每两三分钟重试、09:23 补一次竞价、开盘后补单到 09:50。用户 11-17 起换用新交易 JQ2.0。
   2026-11-18 起 PTrade 策略另加 `LIVE_EXIT_RANK_PCT = 0.7`（持仓排名跌出 sh_main 前 70% 就卖，PR #32），需要用户重新粘贴文件才生效。
   **2026-11-23 起实盘换成沪深主板合并版**（jq240 + size_value_china，top50 换 5，`trading/ptrade/generated/main_blend_ptrade_live.py`，研究模块对账已通过，用户跳过只打印直接上线，JQ2.0 停掉）。PTrade 前一天日线 09:10 才到、早上打分约 16 分钟，赶不上 09:21 竞价（11-25、11-26 都在 09:31 开盘后补单）；用户要开盘价同时买卖，2026-11-26 改成当天 15:10 用收盘快照拼当天日线、下午就打好分，第二天 09:21 竞价（`LIVE_SNAPSHOT_AT`，见 `trading/ptrade/README.md`），需要用户重新粘贴文件。以下是 QMT 的记录。
+  **2026-12-08 用户决定换成「微盘池 + 模型」**：沪深主板能交易的最小 300 只里按合并分数选 top50、每天最多换 5（回测 `rules-r1-microcap_model-live200k`，20 万从 2020 年起 48.4%/1.46/-43.6%），实盘文件 `trading/ptrade/generated/microcap_blend_ptrade_live.py`（`trading/ptrade/README.md`「微盘池 + 模型」）。上线前要在研究模块跑对账，看候选池和池内 top50 是否和回测一致。
 
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
   打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
@@ -129,12 +130,12 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
+| #38 | 实盘换成微盘池 + 模型（PTrade 文件、对账、测试） | 草稿，等用户在 PTrade 研究模块对账 |
 | #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿，回测已跑完（结果在 PR #36 的说明和本地 `runs/rules/r1/summary.md`） |
 
 2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
-已合并的重要 PR：#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
+已合并的重要 PR：#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
 #24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）。

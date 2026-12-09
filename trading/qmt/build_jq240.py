@@ -252,7 +252,7 @@ def main() -> None:
                (LIVE_OUTPUT, build_strategy(LIVE_PARTS)), (PTRADE_PARITY_OUTPUT, build_ptrade()),
                (PTRADE_LIVE_OUTPUT, build_ptrade_live()))
     for path, source in outputs:
-        path.write_text(source, encoding="ascii")
+        path.write_text(source, encoding="ascii", newline="\n")
         print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
 
 
