@@ -95,7 +95,7 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
   2026-12-08 已在新机对过：`python ptrade/build_main_blend.py`（分支 `claude/project-thread-406dhr`）生成的
   `main_blend_ptrade_live.py` 和交出去的 `ptrade_main_blend_live.py`、提交 `b84e276`（x70）生成的 `jq240_ptrade_live.py` 和
   `ptrade_jq240_live.py`，都只差 `LIVE_DRY_RUN`（交出去的是 `False`，生成的是 `True`）；406dhr 上其余生成文件和提交的版本逐行相同。
-  这两个交出去的文件后来移到了 `liverchive\ptrade\`（见 `live\README.md`）。
+  这两个交出去的文件后来移到了 `live\archive\ptrade\`（见 `live\README.md`）。
 - 2026-12-09 新机设好 `TUSHARE_TOKEN` 后 `rquant doctor` 状态 ok（Tushare 权限检查全部通过）。
 - 任何 agent 都不能在没有用户确认时改 `LIVE_DRY_RUN` 或下真实订单（见 `PROJECT_STATUS.md`）。
 
