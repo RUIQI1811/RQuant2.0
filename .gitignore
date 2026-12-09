@@ -19,10 +19,21 @@ data/qlib/
 data/qlib 2/
 data/qlib.previous.*/
 data/factors/
+data/factors-*/
 data/cache/
+data/minutes/
+data/rdagent/
 runs/
 mlruns/
 mlflow.db
+
+# Secrets: API keys live only in local env files (e.g. data/rdagent/rdagent.env)
+*.env
+
+# Local scratch: agent logs and audits, delivered live-trading files (LIVE_DRY_RUN = False)
+reports/
+live/
+tmp_*
 
 # Read-only upstream source checkout; runtime uses the pinned pyqlib package.
 /qlib/
