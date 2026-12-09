@@ -235,7 +235,11 @@ class TushareCollector:
             return None
         if manifest.get("sha256") != sha256_file(target):
             return None
-        return FetchArtifact(**{key: manifest[key] for key in FetchArtifact.__dataclass_fields__})
+        fields = {key: manifest[key] for key in FetchArtifact.__dataclass_fields__}
+        # The manifest's absolute path is where the partition was first written; after the project moves (another
+        # drive or machine) the validated file is the one at ``target``.
+        fields["path"] = str(target)
+        return FetchArtifact(**fields)
 
     def sync(
         self,

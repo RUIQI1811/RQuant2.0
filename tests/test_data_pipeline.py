@@ -746,6 +746,34 @@ class CollectorResumeTests(unittest.TestCase):
             self.assertEqual(1, repaired.rows)
             self.assertEqual(2, client.calls)
 
+    # Break caught: a project copied to another drive or machine still pointing its cached partitions at the old
+    # absolute paths, so the next sync fails reading files that are not there.
+    def test_cached_partition_is_found_after_the_project_moves(self) -> None:
+        import shutil
+
+        import pandas as pd
+
+        class Client:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def daily(self, **query: object) -> object:
+                self.calls += 1
+                return pd.DataFrame([["000001.SZ", query["trade_date"]]], columns=["ts_code", "trade_date"])
+
+        with tempfile.TemporaryDirectory() as temporary:
+            old_root, new_root = Path(temporary, "old"), Path(temporary, "new")
+            client = Client()
+            query = {"trade_date": "20200102"}
+            TushareCollector(old_root, client=client).fetch_partition("daily", query, "trade_date=20200102")
+            shutil.move(str(old_root), str(new_root))
+            artifact = TushareCollector(new_root, client=client).fetch_partition(
+                "daily", query, "trade_date=20200102"
+            )
+            self.assertEqual(1, client.calls)
+            self.assertEqual(new_root / "daily" / "trade_date=20200102" / "data.parquet", Path(artifact.path))
+            self.assertEqual(1, len(pd.read_parquet(artifact.path)))
+
     def test_keyboard_interrupt_is_not_retried(self) -> None:
         class Client:
             def __init__(self) -> None:
