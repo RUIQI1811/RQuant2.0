@@ -87,6 +87,26 @@ def build_parser() -> argparse.ArgumentParser:
         "build-reference", help="Rebuild only the point-in-time reference data next to the canonical bars"
     )
     build_reference.set_defaults(handler=_data_build_reference, run_category="data")
+    sync_minutes = data_commands.add_parser(
+        "sync-minutes", help="Fetch Tushare one-minute bars (stk_mins) of the universe's boards, one request per month"
+    )
+    sync_minutes.add_argument("--start", type=_date, default=date(2016, 7, 1), help="First day (default 2016-07-01)")
+    sync_minutes.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
+    sync_minutes.add_argument(
+        "--max-requests-per-minute",
+        type=int,
+        help="Tushare request budget (default: data.minute_requests_per_minute, else data.max_requests_per_minute)",
+    )
+    sync_minutes.add_argument("--workers", type=int, help="Concurrent requests (default: data.sync_workers)")
+    sync_minutes.add_argument("--limit", type=int, help="Fetch only the first N planned requests (a trial run)")
+    sync_minutes.add_argument("--force", action="store_true", help="Refetch validated partitions")
+    sync_minutes.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
+    sync_minutes.set_defaults(handler=_data_sync_minutes, run_category="data")
+    build_minute_daily = data_commands.add_parser(
+        "build-minute-daily", help="Turn the synced minute bars into daily intraday statistics for hf_min"
+    )
+    build_minute_daily.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
+    build_minute_daily.set_defaults(handler=_data_build_minute_daily, run_category="data")
 
     factors = commands.add_parser("factors", help="Inspect, build and validate factor stores")
     factor_commands = factors.add_subparsers(dest="factor_command", required=True)
@@ -328,7 +348,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1696,
+        len(get_catalog().specs) == 1740,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -460,6 +480,61 @@ def _data_build_reference(args: argparse.Namespace) -> int:
         if canonical_raw != _fingerprint(paths.raw / "sync_manifest.json"):
             raise DataContractError("Raw sync changed after the canonical build; run `rquant data build-qlib` instead")
         return ReferenceBuilder(paths.raw, paths.canonical).build()
+
+    return _run(args, action)
+
+
+def _data_sync_minutes(args: argparse.Namespace) -> int:
+    from rquant.data.minutes import plan_minute_months, sync_minutes
+    from rquant.universe import BOARD_PREFIXES
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        data = config.get("data", {})
+        universe = _universe(config)
+        if universe == "csi300":
+            raise DataContractError("Minute bars are synced by board; pass --universe main (or sh_main / all)")
+        prefixes = BOARD_PREFIXES.get(universe)
+        through = _through(args, config)
+        rate = args.max_requests_per_minute or int(
+            data.get("minute_requests_per_minute", data.get("max_requests_per_minute", 190))
+        )
+        workers = args.workers or int(data.get("sync_workers", 8))
+        requests = plan_minute_months(paths.canonical, prefixes, args.start, through)
+        planned = len(requests)
+        if args.limit is not None:
+            requests = requests.head(args.limit)
+        run.add_input("universe", universe)
+        run.add_input("start", args.start.isoformat())
+        run.add_input("through", through.isoformat())
+        run.add_input("max_requests_per_minute", rate)
+        run.add_input("sync_workers", workers)
+        run.add_input("planned_requests", planned)
+        collector = TushareCollector(paths.raw, max_requests_per_minute=rate)
+        manifest = sync_minutes(
+            collector,
+            requests,
+            workers=workers,
+            force=args.force,
+            show_progress=not args.no_progress,
+            describe={
+                "universe": universe,
+                "start": args.start.isoformat(),
+                "through": through.isoformat(),
+                "planned_requests": planned,
+                "limited": args.limit is not None,
+            },
+        )
+        return manifest
+
+    return _run(args, action)
+
+
+def _data_build_minute_daily(args: argparse.Namespace) -> int:
+    from rquant.data.minutes import MinuteDailyBuilder
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        return MinuteDailyBuilder(paths.raw, paths.canonical).build(workers=args.workers, log=run.log)
 
     return _run(args, action)
 

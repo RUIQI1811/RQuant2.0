@@ -44,6 +44,9 @@ rquant factors build --factor-set oap
 rquant factors build --factor-set barra_cne6
 rquant factors build --factor-set tushare_tech        # 只用 OHLCV
 rquant factors build --factor-set jkp153
+rquant --universe main data sync-minutes --through 2026-08-04   # hf_min 需要，Tushare 分钟权限
+rquant data build-minute-daily
+rquant --universe main factors build --factor-set hf_min
 rquant factors evaluate --factor-set qlib_alpha158 \
   --horizon 1d --start 2010-01-01 --end 2026-08-04
   
@@ -119,8 +122,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1696 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153）；
+- 1740 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -367,6 +370,8 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   见下文“Tushare 技术因子集 tushare_tech”。
 - `jkp153`：`jkp_001` 至 `jkp_144`，共 144 列，Jensen-Kelly-Pedersen 153 个全球因子特征中能用 Tushare 构建的部分，
   见下文“JKP 因子集 jkp153”。
+- `hf_min`：`hfm_001` 至 `hfm_044`，共 44 列，用 Tushare 1 分钟线算出的日内统计量（已实现偏度、尾盘收益、
+  价量相关、聪明钱等）的日频因子；`jq240_hf_min` 是 jq240 加 hf_min 的 277 列并集。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -410,6 +415,8 @@ src/rquant/factors/
     ├── barra_cne6.py                    # 38 个 Barra CNE6 风格描述子
     ├── tushare_tech.py                  # 75 个 Tushare stk_factor_pro 技术指标
     ├── jkp153.py                        # 144 个 JKP 全球因子特征的日频版本
+    ├── hf_min.py                        # 44 个由 1 分钟线日内统计量构成的日频因子
+    ├── jq240_hf_min.py                  # jq240 与 hf_min 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
 
@@ -503,7 +510,7 @@ data/factors/qlib_alpha158/manifest.json
 
 ### 各因子集的说明
 
-GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153
+GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153、hf_min
 各自的来源、所需数据、构建命令和结果见 `docs/factor-sets.md`。
 
 ### 验证因子

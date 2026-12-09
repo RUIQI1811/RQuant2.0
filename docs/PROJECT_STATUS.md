@@ -46,6 +46,8 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
 - 按收益挑选的因子集（Hquality、recent、recent_sh_main、remove_duplicates）已按用户要求删除。2026-11-19 用户例外要求按收益重挑一个
   `oap_jq_cnc_ic`（`main` 上 2020 以后 |Rank IC| ≥ 0.01、相关性 0.8 去重，78 列，样本内，PR #32），结果不如原版；其他因子集仍不按收益挑。
 - 接入新因子集的步骤见 `docs/adding-factor-sets.md`。
+- 2026-12-09 起在做分钟线因子集 `hf_min`（用户在调研 2026 年量化比赛后选择：A 股比赛普遍用分钟线算日频因子，实盘仍每天 09:21 竞价）；
+  因子目录总数 1740。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -132,6 +134,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
+| （本 PR） | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，Windows 上下载分钟线和回测中 |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
 | #35 | 日内择时下单回测（Tushare 1 分钟线 + qlib NestedExecutor） | 草稿 |
 | #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿 |

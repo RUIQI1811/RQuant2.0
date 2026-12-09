@@ -86,7 +86,7 @@ Windows 机器上跑，你只负责把命令写清楚。
 ## 5. 实现步骤清单
 
 以下 `<name>` 是因子集名（小写蛇形，如 `xyz123`），`<prefix>` 是列名前缀。已占用的前缀：`a158_ a101_ gtja_ a360_
-cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_`，新前缀不能和它们冲突。
+cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_`，新前缀不能和它们冲突。
 
 1. **因子库模块** `src/rquant/factors/libraries/<name>.py`：
    - 模块 docstring：来源、版本/日期、独立重写声明、日频改造规则、与原定义的差异；
@@ -99,14 +99,14 @@ cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_`，新前缀不能和它们冲突。
      catalog_version=1)`，列名从 001 连续编号；
    - `build(inputs)` 返回 `{source_name: KunQuant 表达式}`，键必须覆盖全部 `specs`（由 `statement_factors` 直接发布的除外）。
 2. **注册**：在 `registry.py` 的 `_default_registry()` 里 import 并 `registry.register_library(<Name>Library())`，
-   放在 `JKP153Library()` 之后、`register_factor_selection(OAP_JQ_CNC_SELECTION)` 之前。CLI 的 `--factor-set`
+   放在 `HFMinLibrary()` 之后、`register_factor_selection(OAP_JQ_CNC_SELECTION)` 之前。CLI 的 `--factor-set`
    选项、目录和引擎都由注册表派生，不要在别处硬编码新名字。
-3. **目录计数**：总数当前是 1696，新增 N 列后改成 1696+N。用 `grep -rn 1696 src tests agent.md README.md`
+3. **目录计数**：总数当前是 1740，新增 N 列后改成 1740+N。用 `grep -rn 1740 src tests agent.md README.md`
    找全，目前在：`src/rquant/cli.py`（doctor 检查）、`tests/test_catalog.py`、`tests/test_cli.py`、
    `tests/test_china_chars.py`、`tests/test_jq240.py`、`tests/test_size_value_china.py`、
    `tests/test_talib_indicators.py`、`agent.md`、`README.md`。另外 `tests/test_factor_libraries.py` 的
    `test_default_registry_keeps_locked_factor_sets_and_input_contracts` 要把新名字加进 `factor_sets()` 元组
-   （在 `jkp153` 和 `oap_jq_cnc` 之间），并加一行它的 `required_inputs` 断言。
+   （在 `hf_min` 和 `oap_jq_cnc` 之间），并加一行它的 `required_inputs` 断言。
 4. **测试** `tests/test_<name>.py`：见第 6 节。
 5. **文档**：
    - `agent.md` 第 5 节加一条新因子集说明（列名范围、来源、读哪些数据、截面口径、回归测试文件），更新第 5、6 节
@@ -155,9 +155,9 @@ rquant factors catalog --factor-set <name>
 python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); print(len(c.specs)); print({s: len(c.select(s)) for s in c.factor_sets()})"
 ```
 
-最后一条的输出应为总数 1696+N，且原有各因子集的列数不变：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
+最后一条的输出应为总数 1740+N，且原有各因子集的列数不变：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
 `qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、
-`tushare_tech=75`、`jkp153=144`、`oap_jq_cnc=254`。
+`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`。
 
 你没有 Tushare token，也没有本地数据，**不要**运行 `rquant data ...`、`rquant factors build/validate`、
 `rquant walk-forward`、`rquant report`，也不要在 PR 里声称真实数据构建或回测已经验证。
