@@ -151,7 +151,7 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
   应注册一个新的、名称稳定的因子集；
 - `oap_jq_cnc` 是唯一的选择型因子集，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（当前 254 列）：oap、jq240、
   china_chars 的 484 个因子用同一个 sh_main 全期秩相关矩阵按 0.8 去重，同类里按覆盖率、再按因子库顺序留，不用收益信息；
-  由 `scripts/remove_duplicates/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
+  由 `scripts/factor_selection/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
   代码构建；成员保留源规范列名和原值，`direction` 只是元数据，存储值不取负。Hquality、recent、recent_sh_main、
   remove_duplicates 等按单因子效果或收益挑选的因子集已按用户要求删除，需要时从 git 历史找回；
 - `china_chars` 列名为 `cnc_001` 至 `cnc_109`，来源名为特征简称；它是按 Quantactix/ChinaAShareEquityCharacteristics

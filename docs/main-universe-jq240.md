@@ -101,7 +101,7 @@ Sharpe（`main` / `sh_main`）：
 用户 2026-11-19 要求按收益重新挑 oap_jq_cnc，并在卡片上选了用 2020-01-01 至 2026-10-21 的数据挑（和回测期重叠，明知结果偏高）。
 候选是 oap、jq240、china_chars 在 `main` 上的 484 列；覆盖率 ≥ 0.8、日均 Rank IC 绝对值 ≥ 0.01 的有 187 个；按 |Rank IC| 从高到低、
 相关性达到 0.8 就跳过，剩 78 个（jq240 43、oap 25、china_chars 10；门槛 0.02 剩 44、0.03 剩 23）。排在前面的是特质波动率、ATR、
-成交额标准差、换手率这类低波动、低换手因子。代码 `scripts/remove_duplicates/select_by_rank_ic.py`、
+成交额标准差、换手率这类低波动、低换手因子。代码 `scripts/factor_selection/select_by_rank_ic.py`、
 `src/rquant/factors/libraries/oap_jq_cnc_ic.py`。即使样本内挑选，它也不如不看收益的 oap_jq_cnc。
 
 ## 命令（Windows，数据截止 2026-10-21）

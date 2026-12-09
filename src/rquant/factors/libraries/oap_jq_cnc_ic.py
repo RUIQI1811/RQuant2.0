@@ -12,7 +12,7 @@ removed:
   correlation with an already kept factor reaches 0.8; every kept factor is a member.
 
 Members per source: oap 25 of 142, jq240 43 of 233, china_chars 10 of 109. Built with
-``scripts/remove_duplicates/select_by_rank_ic.py``.
+``scripts/factor_selection/select_by_rank_ic.py``.
 
 The selection window overlaps every backtest from 2020-01-01 on, so those backtests are in sample and overstate what
 the set can do out of sample. ``direction`` is the sign of the Rank IC and is metadata only.

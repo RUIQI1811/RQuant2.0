@@ -537,14 +537,14 @@ data/factors/qlib_alpha158/manifest.json
 china_chars 109），只去掉重复：
 
 - 相似度：两两因子的截面 Spearman 相关系数绝对值，在 sh_main 因子库上从 2008-05-12 到 2026-10-20 每 5 个交易日取
-  一天（897 天）求平均（`scripts/remove_duplicates/select_remove_duplicates.py`，用
+  一天（897 天）求平均（`scripts/factor_selection/select_remove_duplicates.py`，用
   `rquant.factors.selection.RankCorrelationAccumulator` 的矩阵乘法计算，与 pandas 的逐对 Spearman 一致）；
 - 同类里留哪个：先留覆盖率高的（保留两位小数），再按因子库顺序，不用任何收益、IC 或做多端信息，所以 2020 年及
   以后对它仍是样本外；
 - 阈值 0.8：与已保留因子的相关系数绝对值达到 0.8 就剔除，剩 254 个：oap 103、jq240 107、china_chars 44（0.7 时
   214 个，0.9 时 332 个）。
 
-成员锁定在 `oap_jq_cnc.py`，由 `scripts/remove_duplicates/select_by_coverage.py` 生成。
+成员锁定在 `oap_jq_cnc.py`，由 `scripts/factor_selection/select_by_coverage.py` 生成。
 
 ```bash
 rquant --universe sh_main factors build --factor-set oap_jq_cnc
