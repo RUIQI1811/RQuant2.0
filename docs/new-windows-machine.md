@@ -51,8 +51,14 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
    ```powershell
    cd F:\项目\RQuant2.0
    git worktree prune
+   git config core.autocrlf false
    git pull
    ```
+   新装的 Git for Windows 默认 `core.autocrlf true`，检出的文件会变成 CRLF，`tests/test_qmt_paper.py` 的实盘外壳检查会失败，
+   生成的 PTrade 文件也会和旧机器的 LF 版本不同。仓库里关掉它后重新检出一次（工作区没有已跟踪的改动时）：
+   `git rm -r --cached -q .` 然后 `git reset --hard`。
+   新机 git 没有设 `user.name` / `user.email`，提交前要设（或提交时用 `git -c user.name=... -c user.email=...`）。
+   `gh` 用 `winget install GitHub.cli` 安装后要 `gh auth login` 登录一次才能开 PR。
 3. 环境（只用 conda-forge，旧机器没有接受 defaults 频道的条款）
    ```powershell
    cd F:\项目\RQuant2.0
@@ -63,7 +69,13 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
    ```
    旧机器上的关键版本：Python 3.11.17、pyqlib 0.9.7、KunQuant 0.1.11、TA-Lib 0.8.2、tushare 1.4.29、lightgbm 4.7.0、
    numpy 1.26.4、pandas 2.3.3、pyarrow 21.0.0、torch 2.8.0+cu128。
-   如果 `import rquant` 报编码错误：把 `site-packages` 里可编辑安装的 `.pth` 文件另存为 GBK（旧机器遇到过）。
+   如果 `import rquant` 报编码错误或 `No module named 'rquant'`：把 `site-packages` 里可编辑安装的
+   `_editable_impl_rquant.pth` 另存为 GBK（旧机器和新机器都遇到过，项目路径里的中文按 UTF-8 写进去后读不出来）。
+   新机 2026-12-08 实装：Miniconda、VS 2022 生成工具和 GitHub CLI 都用 winget 装（`Anaconda.Miniconda3 --scope user`、
+   `Microsoft.VisualStudio.2022.BuildTools` 加 `--override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"`、
+   `GitHub.cli`）；torch 装到的是 2.11.0+cu128，能用 RTX 5070 Ti。其他关键版本和旧机器相同。
+   conda 没有加到 PATH，用 `C:\Users\<用户>\miniconda3\Scripts\conda.exe` 或开始菜单的 Anaconda Prompt。
+   拷过来的 `factors-main` 要放在 `data\factors-main`（不是项目根目录）。
 4. Tushare token：在新机器上设用户环境变量 `TUSHARE_TOKEN`（值从旧机器的「环境变量」里抄，不要写进任何文件）。
 5. 拷回第 2 节的数据，然后检查：
    ```powershell
@@ -80,6 +92,9 @@ robocopy D:\自己瞎搞\RQuant2.0\reports <目标>\RQuant2.0\reports /E /MT:16 
 
 - PTrade 策略跑在券商服务器上，换电脑不影响每天下单。新电脑只用来重新生成实盘文件和对账。
 - 搭好之后先做一次对账：用新机器重新生成 `ptrade/generated/` 里的文件，和旧机器交出去的版本比较，确认没有差别再用新机器生成的文件。
+  2026-12-08 已在新机对过：`python ptrade/build_main_blend.py`（分支 `claude/project-thread-406dhr`）生成的
+  `main_blend_ptrade_live.py` 和交出去的 `ptrade_main_blend_live.py`、提交 `b84e276`（x70）生成的 `jq240_ptrade_live.py` 和
+  `ptrade_jq240_live.py`，都只差 `LIVE_DRY_RUN`（交出去的是 `False`，生成的是 `True`）；406dhr 上其余生成文件和提交的版本逐行相同。
 - 任何 agent 都不能在没有用户确认时改 `LIVE_DRY_RUN` 或下真实订单（见 `PROJECT_STATUS.md`）。
 
 ## 5. 新机器的内存
