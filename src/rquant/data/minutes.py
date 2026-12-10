@@ -196,7 +196,8 @@ def sync_minutes(
         return {
             "instrument": str(row.instrument),
             "month": month,
-            "path": Path(artifact.path).relative_to(collector.raw_root).as_posix(),
+            # The cached manifest may record another machine's absolute path; the partition's place is fixed.
+            "path": f"{MINUTE_ENDPOINT}/{partition}/data.parquet",
             "rows": int(artifact.rows),
             "sha256": artifact.sha256,
         }

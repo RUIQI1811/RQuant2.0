@@ -17,6 +17,7 @@ from rquant.data.minutes import (
     MinuteDailyBuilder,
     minute_daily_panels,
     minute_daily_stats,
+    minute_partition,
     minute_slots,
     plan_minute_months,
     sync_minutes,
@@ -193,8 +194,15 @@ class MinutePipelineTests(unittest.TestCase):
             self.assertEqual({"ts_code": "600000.SH", "freq": "1min", "start_date": "2024-01-01 09:00:00",
                               "end_date": "2024-01-31 15:30:00"},
                              next(call for call in client.calls if call["ts_code"] == "600000.SH"))
+            # A partition cached on another machine records that machine's absolute path in its manifest.
+            moved = raw / "stk_mins" / minute_partition("SH600000", "202401") / "manifest.json"
+            record = json.loads(moved.read_text(encoding="utf-8"))
+            record["path"] = "D:/old-machine/data/raw/stk_mins/elsewhere/data.parquet"
+            moved.write_text(json.dumps(record), encoding="utf-8")
             again = sync_minutes(collector, plan, workers=1)
             self.assertEqual(5, again["cached"])
+            index = pd.read_parquet(raw / SYNC_INDEX)
+            self.assertTrue(all((raw / path).exists() for path in index["path"]))
             self.assertEqual(5, len(pd.read_parquet(raw / SYNC_INDEX)))
 
             builder = MinuteDailyBuilder(raw, canonical)
