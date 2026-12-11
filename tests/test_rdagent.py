@@ -363,6 +363,14 @@ class CacheRetirementTests(unittest.TestCase):
             self.assertTrue(moved.name.startswith("pickle_cache.stale-"))
             self.assertFalse((workdir / "pickle_cache").exists())
 
+    def test_first_setup_creates_the_working_directory(self) -> None:
+        from rquant.integrations.rdagent_setup import SETUP_RECORD, retire_stale_cache
+
+        with tempfile.TemporaryDirectory() as temporary:
+            workdir = Path(temporary) / "rdagent-work"
+            self.assertIsNone(retire_stale_cache(workdir, {"label": "10d"}))
+            self.assertTrue((workdir / SETUP_RECORD).exists())
+
 
 class WriteEnvTests(unittest.TestCase):
     def test_windows_line_endings_do_not_reach_the_key(self) -> None:

@@ -186,6 +186,8 @@ SETUP_RECORD = ".rquant_setup.json"
 
 def retire_stale_cache(workdir: Path, settings: dict[str, object]) -> Path | None:
     """Move RD-Agent's result cache aside when the backtest settings changed since the last setup."""
+    # The first setup runs before the working directory exists.
+    workdir.mkdir(parents=True, exist_ok=True)
     record = workdir / SETUP_RECORD
     previous = json.loads(record.read_text(encoding="utf-8")) if record.exists() else None
     cache = workdir / CACHE_FOLDER
