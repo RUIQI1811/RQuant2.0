@@ -327,6 +327,12 @@ def main(argv: list[str] | None = None) -> int:
         line.strip().startswith(("CHAT_MODEL=dashscope/", "EMBEDDING_MODEL=dashscope/"))
         for line in env_source.read_text(encoding="utf-8").splitlines()
     )
+    if shutil.which("g++") is None:
+        # RD-Agent builds its rdagent4qlib env on the first backtest and compiles Qlib there. Without a compiler
+        # that build fails, every backtest then reports "qrun: No such file or directory", and the LLM keeps
+        # writing feedback on empty results.
+        print("error: no C++ compiler. Run: sudo apt-get install -y build-essential", file=sys.stderr)
+        return 2
     if uses_dashscope and importlib.util.find_spec("litellm.llms.dashscope.embed") is None:
         # DashScope models go through LiteLLM's native DashScope provider, which older LiteLLM lacks.
         print("error: this LiteLLM has no DashScope embedding provider. Run: pip install -U litellm", file=sys.stderr)
