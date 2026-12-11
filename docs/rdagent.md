@@ -114,9 +114,11 @@ RD-Agent 只支持 Linux。
    ```
 
    保存后在 PowerShell 执行 `wsl --shutdown` 生效。
-3. 在 Ubuntu 里安装 Miniconda 和 RD-Agent：
+3. 在 Ubuntu 里安装 C++ 编译器、Miniconda 和 RD-Agent（新装的 Ubuntu 没有 g++，RD-Agent 自动建回测环境时编译 qlib
+   会失败，之后每次回测都报 `qrun: No such file or directory`，IC 和收益全空，LLM 却照样根据空结果写反馈）：
 
    ```bash
+   sudo apt-get update && sudo apt-get install -y build-essential
    wget https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh
    bash Miniconda3-latest-Linux-x86_64.sh -b -p ~/miniconda3
    ~/miniconda3/bin/conda init bash && exec bash
