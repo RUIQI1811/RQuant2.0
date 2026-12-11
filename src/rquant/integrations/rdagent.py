@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,12 +33,12 @@ NOTE: **key is always "data" for all hdf5 files **.
 | Filename       | Description                                                      |
 | -------------- | -----------------------------------------------------------------|
 | "daily_pv.h5"  | Adjusted daily price and volume data of China A-share stocks.    |
-
+{extra_rows}
 # For different data, We have some basic knowledge for them
 
 ## Daily price and volume data
-The index is a MultiIndex of (datetime, instrument). The rows cover every stock that was a CSI 300 member at any time
-in the period, including the days before it joined and after it left the index.
+The index is a MultiIndex of (datetime, instrument). The rows cover every stock that was in the {universe} at any
+time in the period, including the days before it entered and after it left.
 
 Prices are backward-adjusted for dividends and splits, so returns computed from them are total returns. Each stock's
 adjusted close starts at 1.0 on its first day, so price levels are not comparable across stocks or meaningful on their
@@ -52,32 +52,88 @@ $volume: traded shares on that day, scaled inversely to the price adjustment so 
 $amount: traded value on that day in CNY (not adjusted). Use it for liquidity and size of trading.
 $vwap: adjusted volume-weighted average price of the stock on that day.
 """
+UNIVERSE_DESCRIPTIONS = {
+    "csi300": "CSI 300 index",
+    "main": "Shanghai/Shenzhen main board (codes 60, 000-003; ST stocks and stocks in their first 60 trading days are "
+    "excluded day by day)",
+    "sh_main": "Shanghai main board (codes 60; ST stocks and stocks in their first 60 trading days are excluded day by "
+    "day)",
+    "all": "China A-share market",
+}
+MINUTE_DAILY_FILE = "minute_daily"
+INTRADAY_FILE = "intraday_bars"
+MINUTE_DAILY_README = """
+## Daily statistics of one-minute bars
+`minute_daily.h5` has one row per stock and trading day, with the same (datetime, instrument) index as
+`daily_pv.h5`, starting {start}. Every column was computed from that day's one-minute bars only (240 continuous
+minutes plus the opening and closing call auctions), so its value is known at that day's close. One-minute returns are
+log returns of consecutive minute closes. Values are missing on days without trading or, for the distribution
+statistics, with fewer than 20 traded minutes.
+
+{fields}
+"""
+INTRADAY_README = """
+## Intraday {minutes}-minute bars
+`{file}.h5` has one row per stock and {minutes}-minute bar, starting {start}. The index is a MultiIndex of (datetime,
+instrument) where datetime is the bar's END time ({ends}); the first bar includes the 09:30 opening call auction and
+the last one the 15:00 closing call auction. Prices and volumes are adjusted exactly like `daily_pv.h5`, so the last
+bar's $close equals the day's $close and the bars' $amount add up to the day's $amount.
+
+$open, $high, $low, $close: adjusted prices of the bar.
+$volume: traded shares in the bar, scaled like daily_pv's $volume.
+$amount: traded value in the bar in CNY (not adjusted).
+
+**The factor must be daily.** Aggregate the bars to one value per stock and trading day, then return it on the
+(datetime, instrument) index of `daily_pv.h5` with datetime at midnight of the trading day, e.g.:
+```Python
+bars = pd.read_hdf("{file}.h5", key="data")
+day = bars.index.get_level_values("datetime").normalize()
+instrument = bars.index.get_level_values("instrument")
+daily = bars.groupby([day, instrument])["$volume"].apply(lambda v: v.iloc[0] / v.sum())
+daily.index = daily.index.set_names(["datetime", "instrument"])
+```
+A day's value may use all of that day's bars (the model trades at the next day's open), never a later day's.
+Loading this file takes a few GB of memory; select the columns you need and avoid Python loops over stock-days.
+"""
 NOVELTY_README = """
 # Novelty requirement
 Every new factor is compared with {count} existing factors ({libraries}). A factor whose daily cross-sectional rank
 correlation with any of them, or with a factor already accepted in this run, reaches 0.7 in absolute value is
 rejected, and so is a factor that has a value on fewer than 70% of stock-days. Simple momentum, reversal,
-volatility, moving-average, candlestick-shape, VWAP-ratio and volume-ratio variants are almost always rejected; look
-for different economic mechanisms instead. Directions documented for China A-shares include splitting returns into
-overnight ($open over the previous $close) and intraday ($close over $open) parts, which behave very differently,
-and conditioning momentum or reversal on how dispersed returns are across stocks.
+volatility, moving-average, candlestick-shape, VWAP-ratio and volume-ratio variants are almost always rejected, and so
+are plain rolling means of a single minute statistic; look for different economic mechanisms instead, such as how
+the intraday pattern of returns and volume changes over days, or how intraday behaviour interacts with the daily
+price path. Directions documented for China A-shares include splitting returns into overnight ($open over the
+previous $close) and intraday ($close over $open) parts, which behave very differently, and conditioning momentum or
+reversal on how dispersed returns are across stocks.
 
-Factors are also rejected when their code reads future rows (`shift(-n)`, `center=True`) or when they barely differ
-across stocks on a day: a market-wide value repeated for every stock (a cross-sectional skewness, a market regime
-weight), or a ratio that is 1 by construction such as $amount / ($volume * $vwap). Compute every rolling statistic
-over time within each instrument, for example `df.groupby(level="instrument")[col].rolling(20)`, never across
-instruments after a transpose.
+Factors are also rejected when they use future data. Before a factor is accepted its code is run a second time on
+the data with the last months removed; if any earlier value changes, the factor read later rows (for example through
+`shift(-n)`, `diff(-n)`, `bfill`, `center=True`, or a normalisation over the whole sample) and is rejected. Factors
+are rejected as well when they barely differ across stocks on a day: a market-wide value repeated for every stock (a
+cross-sectional skewness, a market regime weight), or a ratio that is 1 by construction such as
+$amount / ($volume * $vwap). Compute every rolling statistic over time within each instrument, for example
+`df.groupby(level="instrument")[col].rolling(20)`, never across instruments after a transpose.
 """
 SETUP_SCRIPT = Path(__file__).with_name("rdagent_setup.py")
 NOVELTY_MODULE = Path(__file__).with_name("rdagent_novelty.py")
 # The price/volume libraries RD-Agent can rediscover from daily_pv.h5; its new factors are screened against them.
 DEFAULT_REFERENCE_SETS = ("qlib_alpha158", "wq_alpha101", "gtja191", "talib")
+# On the main boards the price/volume libraries built there, the live model's jq240 and the minute factors hf_min,
+# which RD-Agent would otherwise rediscover from minute_daily.h5.
+MAIN_REFERENCE_SETS = ("qlib_alpha158", "wq_alpha101", "gtja191", "jq240", "hf_min")
 REFERENCE_SET_NAMES = {
     "qlib_alpha158": "Qlib Alpha158",
     "wq_alpha101": "WorldQuant Alpha101",
     "gtja191": "GTJA Alpha191",
     "talib": "TA-Lib indicators",
+    "jq240": "JoinQuant factor library",
+    "hf_min": "RQuant minute-bar factors",
 }
+# One-minute bars start in July 2016; three months of them warm up 60-day windows before training starts.
+MINUTE_TRAIN_START = date(2016, 10, 1)
+# Daily bars exported before train_start so RD-Agent's rolling windows (up to a year) are warm on its first day.
+WARMUP_DAYS = 400
 # Correlations between factors are stable enough that ~150 days spread over the mining period measure them well.
 DEFAULT_REFERENCE_DATES = 150
 
@@ -123,23 +179,40 @@ def default_mining_window(formal_start: date, mining_end: date) -> MiningWindow:
     )
 
 
+def minute_mining_window(mining_end: date, train_start: date = MINUTE_TRAIN_START) -> MiningWindow:
+    """Split for minute data, which starts in 2016: test on the last two years, validate on the one before."""
+    test_start = date(mining_end.year - 1, 1, 1)
+    valid_start = date(mining_end.year - 2, 1, 1)
+    return MiningWindow(
+        train_start=train_start,
+        train_end=valid_start - timedelta(days=1),
+        valid_start=valid_start,
+        valid_end=test_start - timedelta(days=1),
+        test_start=test_start,
+        test_end=mining_end,
+    )
+
+
 def env_template(window: MiningWindow) -> str:
     lines = [
-        "# RD-Agent settings for RQuant. Fill in the API key; never commit this file.",
-        "# Qwen on Alibaba Cloud Model Studio (DashScope): one key serves both chat and embedding.",
-        "# qwen-plus has a 128k context; qwen-max (30k) is too short for RD-Agent's prompts, qwen3-max also works.",
-        "CHAT_MODEL=dashscope/qwen-plus",
+        "# RD-Agent settings for RQuant. Fill in the API keys; never commit this file.",
+        "# Chat: DeepSeek (api.deepseek.com). deepseek-v4-pro is the stronger model, deepseek-flash about 4x cheaper.",
+        "# Both think before answering by default; the reasoning comes back separately and RD-Agent ignores it.",
+        "CHAT_MODEL=deepseek/deepseek-v4-pro",
+        "DEEPSEEK_API_KEY=",
+        "",
+        "# Embedding: DeepSeek has none. Alibaba Cloud Model Studio (DashScope) text-embedding-v4 ...",
         "EMBEDDING_MODEL=dashscope/text-embedding-v4",
         "DASHSCOPE_API_KEY=",
         "# DashScope embeds at most 10 texts per request; rdagent_setup.py patches RD-Agent to batch by this.",
         "EMBEDDING_MAX_STR_NUM=10",
-        "",
-        "# Alternative: DeepSeek chat with SiliconFlow embedding (comment out the Qwen lines above).",
-        "# CHAT_MODEL=deepseek/deepseek-chat",
-        "# DEEPSEEK_API_KEY=",
+        "# ... or SiliconFlow's BAAI/bge-m3 (comment out the three DashScope lines above).",
         "# EMBEDDING_MODEL=litellm_proxy/BAAI/bge-m3",
         "# LITELLM_PROXY_API_KEY=",
         "# LITELLM_PROXY_API_BASE=https://api.siliconflow.cn/v1",
+        "",
+        "# Alternative chat: Qwen on DashScope with the same key (comment out the DeepSeek lines above).",
+        "# CHAT_MODEL=dashscope/qwen-plus",
         "",
         "# Run Qlib backtests in a local conda env (rdagent4qlib) instead of Docker.",
         "MODEL_CoSTEER_ENV_TYPE=conda",
@@ -154,7 +227,11 @@ def env_template(window: MiningWindow) -> str:
 
 
 class RDAgentExporter:
-    """Write the inputs RD-Agent's fin_factor loop needs, cut off at the end of the mining period."""
+    """Write the inputs RD-Agent's fin_factor loop needs, cut off at the end of the mining period.
+
+    ``canonical_root`` adds ``minute_daily.h5`` (the daily statistics of one-minute bars ``hf_min`` reads) and
+    ``raw_root`` with ``intraday_minutes`` adds ``intraday_bars.h5`` (one-minute bars aggregated to longer bars).
+    """
 
     def __init__(
         self,
@@ -164,14 +241,24 @@ class RDAgentExporter:
         *,
         factor_root: str | Path | None = None,
         reference_sets: tuple[str, ...] = (),
+        canonical_root: str | Path | None = None,
+        raw_root: str | Path | None = None,
+        intraday_minutes: int = 0,
+        workers: int = 8,
     ) -> None:
         self.qlib_root = Path(qlib_root)
         self.output_root = Path(output_root)
         self.universe = universe
         self.factor_root = Path(factor_root) if factor_root is not None else None
         self.reference_sets = reference_sets
+        self.canonical_root = Path(canonical_root) if canonical_root is not None else None
+        self.raw_root = Path(raw_root) if raw_root is not None else None
+        self.intraday_minutes = intraday_minutes
+        self.workers = workers
         if reference_sets and self.factor_root is None:
             raise ValueError("reference_sets need a factor_root")
+        if intraday_minutes and self.raw_root is None:
+            raise ValueError("intraday bars need a raw_root")
 
     def export(
         self, window: MiningWindow, *, debug_instruments: int = 100, reference_dates: int = DEFAULT_REFERENCE_DATES
@@ -184,6 +271,7 @@ class RDAgentExporter:
         if not qlib_manifest.exists():
             raise DataContractError(f"Qlib manifest does not exist: {qlib_manifest}")
         try:
+            import pandas as pd
             import qlib
             from qlib.constant import REG_CN
         except ImportError as exc:
@@ -198,33 +286,58 @@ class RDAgentExporter:
         first_day = calendar[0]
         if first_day.date() > window.train_start:
             raise DataContractError(f"Qlib calendar starts {first_day.date()}, after train_start {window.train_start}")
+        # Enough history before train_start to warm up rolling windows; earlier years only slow RD-Agent down.
+        start = max(first_day, pd.Timestamp(window.train_start - timedelta(days=WARMUP_DAYS)))
 
-        # Every stock that was a point-in-time member at any time up to the mining end, with its full history so
-        # rolling windows have warm-up. Rows after the mining end are never written.
+        # Every stock that was a point-in-time member at any time up to the mining end, with its history from the
+        # warm-up on so rolling windows are filled. Rows after the mining end are never written.
         members = D.list_instruments(
             D.instruments(market=self.universe),
-            start_time=first_day,
+            start_time=start,
             end_time=window.test_end.isoformat(),
             freq="day",
             as_list=True,
         )
         if not members:
             raise DataContractError(f"No {self.universe} members before {window.test_end}")
-        full = self._features(D, sorted(members), first_day, window.test_end)
+        members = sorted(members)
+        features = self._features(D, members, start, window.test_end)
+        full = {"daily_pv": features[list(PV_FIELDS)]}
+        extra_rows, extra_readme = [], ""
+        if self.canonical_root is not None:
+            minute_daily = self._minute_daily(members, window.test_end)
+            full[MINUTE_DAILY_FILE] = minute_daily
+            first = minute_daily.index.get_level_values("datetime").min()
+            extra_rows.append(f'| "{MINUTE_DAILY_FILE}.h5" | Daily statistics of each stock\'s one-minute bars. |')
+            extra_readme += MINUTE_DAILY_README.format(start=f"{first:%Y-%m-%d}", fields=_minute_field_lines())
+        if self.intraday_minutes:
+            bars = self._intraday(members, start.date(), window.test_end, features["$factor"])
+            full[INTRADAY_FILE] = bars
+            from rquant.data.minutes import bar_end_times
 
-        debug_start = date(window.test_end.year - 1, 1, 1)
-        recent = D.list_instruments(
-            D.instruments(market=self.universe),
-            start_time=debug_start.isoformat(),
-            end_time=window.test_end.isoformat(),
-            freq="day",
-            as_list=True,
+            first = bars.index.get_level_values("datetime").min()
+            extra_rows.append(f'| "{INTRADAY_FILE}.h5" | Adjusted intraday {self.intraday_minutes}-minute bars. |')
+            extra_readme += INTRADAY_README.format(
+                minutes=self.intraday_minutes,
+                file=INTRADAY_FILE,
+                start=f"{first:%Y-%m-%d}",
+                ends=", ".join(bar_end_times(self.intraday_minutes)),
+            )
+
+        # Debug data: the last two years of an even spread of members (both exchanges, not just the first codes).
+        debug_start = pd.Timestamp(date(window.test_end.year - 1, 1, 1))
+        recent = sorted(
+            D.list_instruments(
+                D.instruments(market=self.universe),
+                start_time=debug_start,
+                end_time=window.test_end.isoformat(),
+                freq="day",
+                as_list=True,
+            )
         )
-        debug_members = sorted(recent)[:debug_instruments]
-        debug = full[
-            (full.index.get_level_values("datetime") >= debug_start.isoformat())
-            & full.index.get_level_values("instrument").isin(debug_members)
-        ]
+        step = max(1, len(recent) // debug_instruments)
+        debug_members = recent[::step][:debug_instruments]
+        debug = {name: _debug_rows(frame, debug_start, debug_members) for name, frame in full.items()}
 
         mining_days = [day for day in calendar if window.train_start <= day.date() <= window.test_end]
         sample_days = mining_days[:: max(1, len(mining_days) // reference_dates)]
@@ -233,14 +346,20 @@ class RDAgentExporter:
         if self.output_root.exists():
             shutil.rmtree(self.output_root)
         self.output_root.mkdir(parents=True)
-        full_path = self.output_root / "factor_source_data" / "daily_pv.parquet"
-        debug_path = self.output_root / "factor_source_data_debug" / "daily_pv.parquet"
-        for frame, path in ((full, full_path), (debug, debug_path)):
-            path.parent.mkdir(parents=True)
-            frame.to_parquet(path)
+        summaries: dict[str, dict[str, Any]] = {"full": {}, "debug": {}}
+        for folder, key, frames in (("factor_source_data", "full", full), ("factor_source_data_debug", "debug", debug)):
+            (self.output_root / folder).mkdir(parents=True)
+            for name, frame in frames.items():
+                path = self.output_root / folder / f"{name}.parquet"
+                frame.to_parquet(path)
+                summaries[key][name] = _summary(frame, path)
         # RD-Agent reads this file on Linux; Windows line endings would leave a CR at the end of every value.
         (self.output_root / "rdagent.env").write_text(env_template(window), encoding="utf-8", newline="\n")
-        readme = DATA_README
+        readme = DATA_README.format(
+            universe=UNIVERSE_DESCRIPTIONS.get(self.universe, self.universe),
+            extra_rows="".join(row + "\n" for row in extra_rows),
+        )
+        readme += extra_readme
         reference_summary = None
         if reference is not None:
             reference_path = self.output_root / "reference_factors.parquet"
@@ -261,13 +380,67 @@ class RDAgentExporter:
             "window": {name: value.isoformat() for name, value in asdict(window).items()},
             "qlib_fingerprint": qlib_fingerprint,
             "fields": list(PV_FIELDS),
-            "full": _summary(full, full_path),
-            "debug": _summary(debug, debug_path),
+            "intraday_minutes": self.intraday_minutes,
+            "files": sorted(full),
+            "full": summaries["full"]["daily_pv"],
+            "debug": summaries["debug"]["daily_pv"],
+            "data": summaries,
             "reference": reference_summary,
         }
         manifest["fingerprint"] = stable_hash(manifest)
         atomic_write_json(self.output_root / "manifest.json", manifest)
         return manifest
+
+    def _minute_daily(self, members: list[str], end: date) -> Any:
+        """``minute_daily`` statistics of ``members`` up to ``end`` with RD-Agent's index and ``$`` column names."""
+        import pandas as pd
+
+        from rquant.data.minutes import MINUTE_DAILY_DIR, MINUTE_DAILY_NAMES, load_minute_daily_manifest
+
+        assert self.canonical_root is not None
+        manifest = load_minute_daily_manifest(self.canonical_root)
+        root = self.canonical_root / MINUTE_DAILY_DIR
+        wanted = set(members)
+        parts = []
+        for month, item in sorted(manifest["months"].items()):
+            if month > f"{end:%Y%m}" or "sha256" not in item:
+                continue
+            path = root / f"month={month}" / "data.parquet"
+            if sha256_file(path) != item["sha256"]:
+                raise DataContractError(f"Minute statistics file differs from its manifest: {path}")
+            frame = pd.read_parquet(path)
+            parts.append(frame[frame["instrument"].isin(wanted)])
+        if not parts:
+            raise DataContractError(f"No minute statistics before {end}")
+        frame = pd.concat(parts, ignore_index=True)
+        frame["datetime"] = pd.to_datetime(frame["datetime"])
+        frame = frame[frame["datetime"] <= pd.Timestamp(end)]
+        frame = frame.set_index(["datetime", "instrument"]).sort_index()[list(MINUTE_DAILY_NAMES)]
+        frame.columns = [f"${name}" for name in MINUTE_DAILY_NAMES]
+        return frame.astype("float32")
+
+    def _intraday(self, members: list[str], start: date, end: date, factor: Any) -> Any:
+        """Intraday bars adjusted like daily_pv: prices times the day's adjustment factor, volume divided by it."""
+        import numpy as np
+        import pandas as pd
+
+        from rquant.data.minutes import load_intraday_bars
+
+        assert self.raw_root is not None
+        bars = load_intraday_bars(
+            self.raw_root, members, start, end, minutes=self.intraday_minutes, workers=self.workers
+        )
+        days = pd.to_datetime(bars["datetime"]).dt.normalize()
+        lookup = pd.MultiIndex.from_arrays([days, bars["instrument"]])
+        adjustment = factor.reindex(lookup).to_numpy(dtype=np.float64)
+        for column in ("open", "high", "low", "close"):
+            bars[column] = bars[column].to_numpy(dtype=np.float64) * adjustment
+        bars["volume"] = bars["volume"].to_numpy(dtype=np.float64) / adjustment
+        # Bars of days without a daily bar (suspension prints, data gaps) have no adjustment and are dropped.
+        bars = bars[np.isfinite(adjustment)]
+        bars = bars.set_index(["datetime", "instrument"]).sort_index()
+        bars.columns = [f"${name}" for name in bars.columns]
+        return bars[["$open", "$high", "$low", "$close", "$volume", "$amount"]].astype("float32")
 
     def _reference(self, days: list[Any]) -> tuple[Any, dict[str, Any]]:
         """Values of RQuant's built factor sets on the sampled days, with columns named ``<set>.<factor>``."""
@@ -292,7 +465,8 @@ class RDAgentExporter:
                 partition = root / f"year={year}" / "factors.parquet"
                 if not partition.exists():
                     continue
-                frame = pd.read_parquet(partition)
+                # Main-board years hold hundreds of columns for ~3,000 stocks; read only the sampled days.
+                frame = pd.read_parquet(partition, filters=[("datetime", "in", list(wanted[wanted.year == year]))])
                 parts.append(frame[pd.to_datetime(frame["datetime"]).isin(wanted)])
             if not parts:
                 raise DataContractError(f"Factor set {name} has no rows in the mining period")
@@ -310,11 +484,23 @@ class RDAgentExporter:
 
     @staticmethod
     def _features(D: Any, instruments: list[str], start: Any, end: date) -> Any:
-        frame = D.features(instruments, list(PV_FIELDS), start_time=start, end_time=end.isoformat(), freq="day")
+        fields = [*PV_FIELDS, "$factor"]
+        frame = D.features(instruments, fields, start_time=start, end_time=end.isoformat(), freq="day")
         # RD-Agent factor code expects <datetime, instrument>, the reverse of D.features.
         frame = frame.swaplevel().sort_index()
         frame.index = frame.index.set_names(["datetime", "instrument"])
-        return frame[list(PV_FIELDS)].astype("float32")
+        return frame[fields].astype("float32")
+
+
+def _debug_rows(frame: Any, start: Any, members: list[str]) -> Any:
+    dates = frame.index.get_level_values("datetime")
+    return frame[(dates >= start) & frame.index.get_level_values("instrument").isin(members)]
+
+
+def _minute_field_lines() -> str:
+    from rquant.data.minutes import MINUTE_DAILY_FIELDS
+
+    return "\n".join(f"${name}: {definition}." for name, definition in MINUTE_DAILY_FIELDS)
 
 
 def _summary(frame: Any, path: Path) -> dict[str, Any]:

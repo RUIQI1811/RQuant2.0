@@ -4,14 +4,15 @@ Run this inside the RD-Agent conda environment on Linux/WSL, not in the rquant e
 
     python rdagent_setup.py --bundle /mnt/d/.../data/rdagent --workdir ~/rdagent-work
 
-It (1) converts the exported Parquet into the ``daily_pv.h5`` folders RD-Agent reads from its working directory,
-(2) patches RD-Agent's Qlib factor templates to RQuant's trading conventions, (3) patches RD-Agent to batch embedding
+It (1) converts the exported Parquet files (``daily_pv`` and, when exported, ``minute_daily`` and
+``intraday_bars``) into the HDF5 folders RD-Agent reads from its working directory, (2) patches RD-Agent's Qlib factor
+templates to RQuant's trading conventions and the bundle's universe, (3) patches RD-Agent to batch embedding
 requests and to screen new factors against RQuant's factor libraries (``rdagent_novelty.py``), (4) writes ``.env``
 from the bundle's template when none exists, and (5) checks the Qlib provider RD-Agent backtests against. It only
 needs the standard library, pandas and PyTables, all of which RD-Agent installs.
 
-After filling in the API key, check it with ``python rdagent_setup.py --workdir ~/rdagent-work --check-llm``;
-``rdagent health_check`` only understands OpenAI and DeepSeek keys and crashes on the default Qwen settings.
+After filling in the API keys, check them with ``python rdagent_setup.py --workdir ~/rdagent-work --check-llm``;
+``rdagent health_check`` only understands OpenAI and DeepSeek embedding settings and crashes on DashScope ones.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ TEMPLATE_REPLACEMENTS = (
     ("open_cost: 0.0005", "open_cost: 0.0003"),
     ("close_cost: 0.0015", "close_cost: 0.0013"),
 )
+ORIGINAL_MARKET = "market: &market csi300"
 TEMPLATE_FILES = ("conf_baseline.yaml", "conf_combined_factors.yaml", "conf_combined_factors_sota_model.yaml")
 DATA_FOLDERS = {
     "factor_source_data": "git_ignore_folder/factor_implementation_source_data",
@@ -47,9 +49,16 @@ def label_expression(days: int) -> str:
     return f'["Ref($open, -{days + 1})/Ref($open, -1) - 1"]'
 
 
-def patch_template_text(text: str, threads: int, label_days: int = DEFAULT_LABEL_DAYS) -> str:
+def patch_template_text(
+    text: str, threads: int, label_days: int = DEFAULT_LABEL_DAYS, market: str = "csi300"
+) -> str:
     """Apply RQuant's conventions to RD-Agent's pristine template. Fails if the template no longer matches."""
-    for original, replacement in ((ORIGINAL_LABEL, label_expression(label_days)), *TEMPLATE_REPLACEMENTS):
+    replacements = (
+        (ORIGINAL_LABEL, label_expression(label_days)),
+        (ORIGINAL_MARKET, f"market: &market {market}"),
+        *TEMPLATE_REPLACEMENTS,
+    )
+    for original, replacement in replacements:
         if original in text:
             text = text.replace(original, replacement)
         elif replacement not in text:
@@ -62,7 +71,9 @@ def patch_template_text(text: str, threads: int, label_days: int = DEFAULT_LABEL
     return "".join(lines)
 
 
-def patch_templates(template_root: Path, threads: int, label_days: int = DEFAULT_LABEL_DAYS) -> list[str]:
+def patch_templates(
+    template_root: Path, threads: int, label_days: int = DEFAULT_LABEL_DAYS, market: str = "csi300"
+) -> list[str]:
     patched = []
     for name in TEMPLATE_FILES:
         path = template_root / name
@@ -72,7 +83,7 @@ def patch_templates(template_root: Path, threads: int, label_days: int = DEFAULT
         if not backup.exists():
             shutil.copyfile(path, backup)
         # Always patch from the pristine copy so a rerun with another thread count does not compound.
-        text = patch_template_text(backup.read_text(encoding="utf-8"), threads, label_days)
+        text = patch_template_text(backup.read_text(encoding="utf-8"), threads, label_days, market)
         path.write_text(text, encoding="utf-8")
         patched.append(str(path))
     return patched
@@ -190,16 +201,25 @@ def retire_stale_cache(workdir: Path, settings: dict[str, object]) -> Path | Non
 
 
 def convert_data(bundle: Path, workdir: Path, readme: Path) -> dict[str, int]:
+    """Write every exported Parquet file as ``<name>.h5``; returns rows per written file.
+
+    RD-Agent describes every file of the debug folder to the LLM and fails on file types it does not know, so each
+    folder is cleared first and holds only the HDF5 files and README.md.
+    """
     import pandas as pd
 
     rows = {}
     for source_name, target_name in DATA_FOLDERS.items():
-        frame = pd.read_parquet(bundle / source_name / "daily_pv.parquet")
         target = workdir / target_name
-        target.mkdir(parents=True, exist_ok=True)
-        frame.to_hdf(target / "daily_pv.h5", key="data")
+        if target.exists():
+            shutil.rmtree(target)
+        target.mkdir(parents=True)
+        for source in sorted((bundle / source_name).glob("*.parquet")):
+            frame = pd.read_parquet(source)
+            frame.to_hdf(target / f"{source.stem}.h5", key="data")
+            rows[f"{target_name}/{source.stem}.h5"] = len(frame)
+            del frame
         shutil.copyfile(readme, target / "README.md")
-        rows[target_name] = len(frame)
     return rows
 
 
@@ -210,8 +230,8 @@ def write_env(source: Path, target: Path) -> None:
     target.chmod(0o600)
 
 
-def check_qlib(qlib_dir: Path) -> list[str]:
-    required = (qlib_dir / "calendars" / "day.txt", qlib_dir / "instruments" / "csi300.txt", qlib_dir / "features")
+def check_qlib(qlib_dir: Path, market: str = "csi300") -> list[str]:
+    required = (qlib_dir / "calendars" / "day.txt", qlib_dir / "instruments" / f"{market}.txt", qlib_dir / "features")
     problems = [f"missing {path}" for path in required if not path.exists()]
     if (qlib_dir / "features").exists() and not (qlib_dir / "features" / "sh000300").exists():
         problems.append("benchmark SH000300 is missing from features/")
@@ -260,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         default=Path("~/.qlib/qlib_data/cn_data"),
         help="Copy of RQuant's data/qlib; RD-Agent's templates hard-code this location",
     )
-    parser.add_argument("--threads", type=int, default=4, help="LightGBM threads per backtest (default 4)")
+    parser.add_argument("--threads", type=int, default=16, help="LightGBM threads per backtest (default 16)")
     parser.add_argument(
         "--label-days",
         type=int,
@@ -300,13 +320,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    if importlib.util.find_spec("litellm.llms.dashscope.embed") is None:
-        # The default .env embeds through LiteLLM's native DashScope provider, which older LiteLLM lacks.
+    env_source = workdir / ".env" if (workdir / ".env").exists() else bundle / "rdagent.env"
+    uses_dashscope = any(
+        line.strip().startswith(("CHAT_MODEL=dashscope/", "EMBEDDING_MODEL=dashscope/"))
+        for line in env_source.read_text(encoding="utf-8").splitlines()
+    )
+    if uses_dashscope and importlib.util.find_spec("litellm.llms.dashscope.embed") is None:
+        # DashScope models go through LiteLLM's native DashScope provider, which older LiteLLM lacks.
         print("error: this LiteLLM has no DashScope embedding provider. Run: pip install -U litellm", file=sys.stderr)
         return 2
 
     experiment_root = Path(qlib_experiment_utils.__file__).parent
-    patched = patch_templates(experiment_root / "factor_template", args.threads, args.label_days)
+    market = manifest.get("universe", "csi300")
+    patched = patch_templates(experiment_root / "factor_template", args.threads, args.label_days, market)
     litellm_backend = experiment_root.parents[2] / "oai" / "backend" / "litellm.py"
     patch_embedding_batches(litellm_backend)
     patched.append(str(litellm_backend))
@@ -318,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = {
         "label": label_expression(args.label_days),
         "threads": args.threads,
+        "market": market,
         "templates": [list(pair) for pair in TEMPLATE_REPLACEMENTS],
         "novelty": hashlib.sha256((bundle / "rdagent_novelty.py").read_bytes()).hexdigest(),
         "bundle": manifest.get("fingerprint"),
@@ -341,9 +368,9 @@ def main(argv: list[str] | None = None) -> int:
         env_note = f"kept existing {env_path}; compare it with {bundle / 'rdagent.env'}"
     else:
         write_env(bundle / "rdagent.env", env_path)
-        env_note = f"wrote {env_path}; fill in DASHSCOPE_API_KEY"
+        env_note = f"wrote {env_path}; fill in the API keys (DEEPSEEK_API_KEY and the embedding key)"
 
-    problems = check_qlib(args.qlib_dir.expanduser())
+    problems = check_qlib(args.qlib_dir.expanduser(), market)
     print(f"rdagent {installed}: {experiment_root}")
     print("patched templates:\n  " + "\n  ".join(patched))
     for target, count in rows.items():
@@ -353,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Qlib provider at {args.qlib_dir} is not ready: " + "; ".join(problems), file=sys.stderr)
         return 1
     print(f"Qlib provider OK: {args.qlib_dir}")
-    print(f"Next: fill in the API key in {env_path}, then check it with")
+    print(f"Next: fill in the API keys in {env_path}, then check them with")
     print(f"  python {Path(__file__).resolve()} --workdir {workdir} --check-llm")
     print(f"and start mining with: cd {workdir} && rdagent fin_factor --loop-n 20")
     return 0

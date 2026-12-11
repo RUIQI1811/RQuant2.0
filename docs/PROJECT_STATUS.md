@@ -140,13 +140,13 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| （本 PR） | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
+| （本 PR） | RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek（含 #15 的修复；截短数据重算的前视检查），叠在 #41 上 | 草稿，等用户在新机装 WSL 后试跑 |
+| #41 | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
 | #35 | 日内择时下单回测（Tushare 1 分钟线 + qlib NestedExecutor） | 草稿 |
 | #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿 |
 | #25 / #27 | GPT 做的 jkp406 / china469_pit | 草稿 |
 | #26 | Codex 子智能体分工规则（文档） | 草稿 |
-| #15 | RD-Agent 修复 | 用户要求先不合并 |
 
 已合并的重要 PR：#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
@@ -155,7 +155,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 ## 7. 其他结论
 
-- RD-Agent 自动挖因子能跑通（WSL2 + 通义千问，PR #14 已合并），三次运行只重新发现了 Alpha158 类因子，暂停。
+- RD-Agent 自动挖因子能跑通（WSL2 + 通义千问，PR #14 已合并），2026-10 在沪深 300 日线上三次运行只重新发现了 Alpha158 类因子，第三次的入选因子还有读未来数据的。2026-12-10 用户要求重启：改成 `main` 股票池、给它分钟线日统计量和 30 分钟 K 线、DeepSeek 做 chat 模型，挖掘窗口 2016-10 至 2021（2020 至 2021 用来挑因子），2022 年以后留出；说明见 `docs/rdagent.md`。还没跑。
 - FinRL 不建议用；以后要试强化学习，用 qlib.rl。
 - 日内数据：Tushare `stk_mins` 足够做沪深 300 分钟级研究，还没开始。
 - J Law 策略（美股波段冠军，放量突破 + 紧止损 + 每笔风险 0.3%）没有公开的机械规则，PR #33（已合并）把他公开讲过的原则改写成 16 条规则

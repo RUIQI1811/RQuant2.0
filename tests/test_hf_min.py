@@ -15,6 +15,9 @@ from rquant.data.minutes import (
     MINUTE_DAILY_NAMES,
     SYNC_INDEX,
     MinuteDailyBuilder,
+    bar_end_times,
+    intraday_bars,
+    load_intraday_bars,
     minute_daily_panels,
     minute_daily_stats,
     minute_partition,
@@ -140,6 +143,43 @@ class MinuteStatisticsTests(unittest.TestCase):
         self.assertTrue(minute_daily_stats(silent).empty)
 
 
+class IntradayBarTests(unittest.TestCase):
+    def test_bar_end_times_cover_both_sessions(self) -> None:
+        self.assertEqual(
+            ["10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"], bar_end_times(30)
+        )
+        self.assertEqual(["11:30", "15:00"], bar_end_times(120))
+        with self.assertRaises(ValueError):
+            bar_end_times(7)
+
+    # Break caught: auctions put in their own bar or a neighbouring one, bars that mix days, unsorted minutes
+    # (Tushare sends newest first) giving the wrong open/close.
+    def test_thirty_minute_bars_hold_the_auctions_and_add_up_to_the_day(self) -> None:
+        days = [minute_frame("600000.SH", "2024-01-02", 1), minute_frame("600000.SH", "2024-01-03", 2)]
+        frame = pd.concat(days, ignore_index=True)
+        bars = intraday_bars(frame, 30)
+        self.assertEqual(16, len(bars))
+        self.assertEqual({"SH600000"}, set(bars["instrument"]))
+        first_day = bars[bars["datetime"].dt.normalize() == pd.Timestamp("2024-01-02")].set_index("datetime")
+        self.assertEqual(pd.Timestamp("2024-01-02 10:00"), first_day.index[0])
+        self.assertEqual(pd.Timestamp("2024-01-02 15:00"), first_day.index[-1])
+        raw = days[0].iloc[::-1].reset_index(drop=True)  # oldest first
+        stamps = pd.to_datetime(raw["trade_time"])
+        # The first bar opens at the 09:30 auction print and runs to 10:00 (31 rows).
+        self.assertAlmostEqual(raw["open"].iloc[0], first_day["open"].iloc[0])
+        opening = raw[stamps <= "2024-01-02 10:00"]
+        self.assertEqual(31, len(opening))
+        self.assertAlmostEqual(opening["vol"].sum(), first_day["volume"].iloc[0])
+        self.assertAlmostEqual(opening["high"].max(), first_day["high"].iloc[0])
+        self.assertAlmostEqual(opening["close"].iloc[-1], first_day["close"].iloc[0])
+        # The 13:30 bar starts at 13:01, not with the morning's last minute.
+        afternoon = raw[(stamps > "2024-01-02 13:00") & (stamps <= "2024-01-02 13:30")]
+        self.assertAlmostEqual(afternoon["amount"].sum(), first_day.loc["2024-01-02 13:30", "amount"])
+        # The last bar ends with the closing auction.
+        self.assertAlmostEqual(raw["close"].iloc[-1], first_day["close"].iloc[-1])
+        self.assertAlmostEqual(raw["vol"].sum(), first_day["volume"].sum())
+
+
 class FakeMinuteClient:
     def __init__(self) -> None:
         self.calls: list[dict[str, str]] = []
@@ -204,6 +244,14 @@ class MinutePipelineTests(unittest.TestCase):
             index = pd.read_parquet(raw / SYNC_INDEX)
             self.assertTrue(all((raw / path).exists() for path in index["path"]))
             self.assertEqual(5, len(pd.read_parquet(raw / SYNC_INDEX)))
+
+            bars = load_intraday_bars(
+                raw, ["SH600000"], pd.Timestamp("2024-02-01").date(), pd.Timestamp("2024-02-29").date(), workers=1
+            )
+            february = pd.bdate_range("2024-02-01", "2024-02-29")
+            self.assertEqual(8 * len(february), len(bars))
+            self.assertEqual({"SH600000"}, set(bars["instrument"]))
+            self.assertEqual(pd.Timestamp("2024-02-29 15:00"), bars["datetime"].max())
 
             builder = MinuteDailyBuilder(raw, canonical)
             built = builder.build(workers=1)

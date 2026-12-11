@@ -4,7 +4,9 @@ RD-Agent 1.0.0 only drops a new factor when its mean daily correlation with an a
 0.99, and never compares with Alpha158 or any other known library, so its loop keeps rediscovering Alpha158. This
 screen rejects a new factor when
 
-* its code shifts data backwards in time (``shift(-n)``) or uses centred windows, which read future rows,
+* it reads future rows: its code is run again on RD-Agent's debug data with the last quarter of the days removed,
+  and its values on the remaining days change (``RQUANT_LEAK_CHECK=0`` turns this off; when the rerun cannot be
+  done, code with ``shift(-n)``, ``diff(-n)``, ``pct_change(-n)`` or centred windows is rejected instead),
 * it barely differs across stocks on a day (the same market-wide value for every stock, or a ratio that is 1 by
   construction), which a cross-sectional model cannot use and a rank correlation cannot compare,
 * fewer than ``RQUANT_MIN_COVERAGE`` (default 0.7) of the reference rows have a value, or
@@ -21,6 +23,9 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +34,15 @@ DEFAULT_MIN_COVERAGE = 0.7
 DEFAULT_REFERENCE_PATH = Path("git_ignore_folder") / "rquant_reference_factors.parquet"
 # Days to sample when there is no reference file to take them from.
 FALLBACK_DATES = 150
-# shift(-1), shift(periods=-h) and centred rolling windows all read rows after the current day.
-LOOK_AHEAD = re.compile(r"shift\(\s*(?:periods\s*=\s*)?-|center\s*=\s*True")
+# shift(-1), shift(periods=-h) and centred rolling windows all read rows after the current day. With intraday bars a
+# shift(-1) inside one day is legitimate, so this pattern only decides when the truncation rerun cannot be done.
+LOOK_AHEAD = re.compile(r"(?:shift|diff|pct_change)\(\s*(?:periods\s*=\s*)?-|center\s*=\s*True")
+DEFAULT_LEAK_DATA = Path("git_ignore_folder") / "factor_implementation_source_data_debug"
+# The rerun keeps this share of the debug days; values on them must not change.
+LEAK_KEEP_SHARE = 0.75
+# A shift(-1) changes one value per stock (about 0.3% of two years); allow only float noise far below that.
+LEAK_MAX_CHANGED_SHARE = 0.0005
+LEAK_TIMEOUT_SECONDS = 900
 # A factor must take at least this share of distinct values across the stocks of a typical day ...
 MIN_DISTINCT_SHARE = 0.05
 # ... and spread by more than this relative to its typical size (amount / (volume * vwap) is 1 up to rounding).
@@ -70,15 +82,11 @@ def screen_new_factors(
     others = pd.concat(comparisons, axis=1) if comparisons else None
     correlation = rank_correlation(sample, others) if others is not None else None
 
+    leak_check = os.environ.get("RQUANT_LEAK_CHECK", "1") != "0"
+    leak_data = Path(os.environ.get("RQUANT_LEAK_DATA", DEFAULT_LEAK_DATA)).expanduser()
     kept, rejected = [], []
     for column in new.columns:
         code = (codes or {}).get(column, "")
-        match = LOOK_AHEAD.search(code)
-        if match:
-            rejected.append(
-                f"{column}: its code reads future rows ({match.group(0)!r}); use only past and current data"
-            )
-            continue
         flat = _flat_reason(sample[column])
         if flat:
             rejected.append(f"{column}: {flat}; a factor must rank stocks against each other on each day")
@@ -94,8 +102,88 @@ def screen_new_factors(
                     f"{row.idxmax()}"
                 )
                 continue
+        leak, checked = None, False
+        if code:
+            if leak_check:
+                checked, leak = future_leak_check(code, leak_data)
+            if not checked:
+                match = LOOK_AHEAD.search(code)
+                if match:
+                    leak = f"its code reads future rows ({match.group(0)!r})"
+        if leak:
+            rejected.append(f"{column}: {leak}; use only data up to and including each day")
+            continue
         kept.append(column)
     return new[kept], rejected
+
+
+def future_leak_check(
+    code: str, data_folder: Path, *, timeout: int = LEAK_TIMEOUT_SECONDS, python: str = sys.executable
+) -> tuple[bool, str | None]:
+    """Run ``code`` on ``data_folder`` and on a copy without its last days; return (checked, why it leaks or None).
+
+    A factor that uses only past and current data has the same values on the kept days either way. ``checked`` is
+    False when the check could not be made (no data, or the code failed or returned nothing usable), so callers can
+    fall back to reading the code.
+    """
+    import numpy as np
+    import pandas as pd
+
+    data_folder = Path(data_folder)
+    files = sorted(data_folder.glob("*.h5"))
+    daily = data_folder / "daily_pv.h5"
+    if not code or not daily.exists():
+        return False, None
+    days = pd.read_hdf(daily, key="data").index.get_level_values("datetime").normalize().unique().sort_values()
+    if len(days) < 40:
+        return False, None
+    cut = days[int(len(days) * LEAK_KEEP_SHARE) - 1]
+    with tempfile.TemporaryDirectory(prefix="rquant-leak-") as temporary:
+        full_dir = Path(temporary) / "full"
+        cut_dir = Path(temporary) / "cut"
+        full_dir.mkdir()
+        cut_dir.mkdir()
+        for path in files:
+            (full_dir / path.name).symlink_to(path.resolve())
+            frame = pd.read_hdf(path, key="data")
+            kept = frame.index.get_level_values("datetime").normalize() <= cut
+            frame[kept].to_hdf(cut_dir / path.name, key="data")
+        results = []
+        for directory in (full_dir, cut_dir):
+            (directory / "factor.py").write_text(code, encoding="utf-8")
+            try:
+                subprocess.run(
+                    [python, "factor.py"], cwd=directory, check=True, capture_output=True, timeout=timeout
+                )
+                result = pd.read_hdf(directory / "result.h5")
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError):
+                return False, None
+            if isinstance(result, pd.DataFrame):
+                if result.shape[1] == 0:
+                    return False, None
+                result = result.iloc[:, 0]
+            results.append(pd.to_numeric(result, errors="coerce").astype("float64"))
+    full, short = results
+    if full.index.nlevels != short.index.nlevels or "datetime" not in (full.index.names or []):
+        return False, None
+    dates = short.index.get_level_values("datetime")
+    short = short[dates.normalize() <= cut]
+    full_dates = full.index.get_level_values("datetime")
+    full = full[full_dates.normalize() <= cut]
+    index = full.index.union(short.index)
+    left = full.reindex(index).to_numpy()
+    right = short.reindex(index).to_numpy()
+    if len(index) == 0:
+        return False, None
+    changed = ~np.isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=True)
+    share = changed.mean()
+    if share <= LEAK_MAX_CHANGED_SHARE:
+        return True, None
+    first = index[np.flatnonzero(changed)[0]]
+    return True, (
+        f"it reads future rows: removing the data after {cut:%Y-%m-%d} changed {share:.2%} of its earlier values "
+        f"(first at {first})"
+    )
 
 
 def _flat_reason(values: Any) -> str | None:

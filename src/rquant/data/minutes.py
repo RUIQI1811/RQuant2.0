@@ -418,6 +418,108 @@ def _smart_money(np: Any, r: Any, volume: Any, amount: Any, day_vwap: Any) -> An
     return np.where((smart_volume > 0) & (day_vwap > 0), result, np.nan)
 
 
+# ---------------------------------------------------------------------------------------------------- bars
+def bar_end_times(minutes: int) -> list[str]:
+    """End times (HH:MM) of the session's ``minutes``-minute bars; the first bar holds the opening auction."""
+    if minutes < 1 or 120 % minutes:
+        raise ValueError(f"Bar length must divide the 120-minute sessions: {minutes}")
+    per_session = 120 // minutes
+    ends = []
+    for session_start in (9 * 60 + 30, 13 * 60):
+        for index in range(1, per_session + 1):
+            end = session_start + index * minutes
+            ends.append(f"{end // 60:02d}:{end % 60:02d}")
+    return ends
+
+
+def intraday_bars(frame: Any, minutes: int = 30) -> Any:
+    """Aggregate raw ``stk_mins`` rows into ``minutes``-minute bars labelled by their end time.
+
+    The first bar of the day includes the opening auction (09:30) and the last one the closing auction (15:00).
+    Prices and volumes stay raw (unadjusted); returns one row per instrument and bar with any print, sorted by bar
+    end and instrument.
+    """
+    pd, np = _dependencies()
+    ends = bar_end_times(minutes)
+    columns = ["instrument", "datetime", "open", "high", "low", "close", "volume", "amount"]
+    if frame.empty:
+        return pd.DataFrame(columns=columns)
+    stamps = pd.to_datetime(frame["trade_time"])
+    slots = minute_slots(stamps)
+    bar = np.maximum(slots - 1, 0) // minutes
+    offsets = pd.to_timedelta([f"{end}:00" for end in ends])
+    work = pd.DataFrame(
+        {
+            "ts_code": frame["ts_code"].astype(str).to_numpy(),
+            "stamp": stamps.to_numpy(),
+            "datetime": (stamps.dt.normalize() + offsets[bar]).to_numpy(),
+            "open": frame["open"].astype(float).to_numpy(),
+            "high": frame["high"].astype(float).to_numpy(),
+            "low": frame["low"].astype(float).to_numpy(),
+            "close": frame["close"].astype(float).to_numpy(),
+            "volume": frame["vol"].astype(float).fillna(0.0).to_numpy(),
+            "amount": frame["amount"].astype(float).fillna(0.0).to_numpy(),
+        }
+    )
+    work = work.sort_values(["ts_code", "stamp"], kind="stable")
+    bars = work.groupby(["ts_code", "datetime"], sort=False).agg(
+        open=("open", "first"),
+        high=("high", "max"),
+        low=("low", "min"),
+        close=("close", "last"),
+        volume=("volume", "sum"),
+        amount=("amount", "sum"),
+    )
+    bars = bars.reset_index()
+    bars.insert(0, "instrument", bars.pop("ts_code").map(ts_code_to_qlib))
+    return bars[columns].sort_values(["datetime", "instrument"]).reset_index(drop=True)
+
+
+def _month_bars(raw_root: str, paths: list[str], minutes: int) -> Any:
+    pd, _ = _dependencies()
+    frames = [pd.read_parquet(Path(raw_root) / path) for path in paths]
+    frames = [frame for frame in frames if not frame.empty]
+    if not frames:
+        return intraday_bars(pd.DataFrame(), minutes)
+    return intraday_bars(pd.concat(frames, ignore_index=True), minutes)
+
+
+def load_intraday_bars(
+    raw_root: str | Path,
+    instruments: Iterable[str],
+    start: date,
+    end: date,
+    *,
+    minutes: int = 30,
+    workers: int = 8,
+) -> Any:
+    """Raw ``minutes``-minute bars of ``instruments`` from ``start`` to ``end`` (inclusive), read from the synced
+    one-minute partitions listed in ``stk_mins_index.parquet``."""
+    pd, _ = _dependencies()
+    raw_root = Path(raw_root)
+    index_path = raw_root / SYNC_INDEX
+    if not index_path.exists():
+        raise DataContractError("Minute bars are not synced; run `rquant data sync-minutes` first")
+    index = pd.read_parquet(index_path)
+    members = set(instruments)
+    index = index[index["instrument"].isin(members)]
+    months = index["month"].astype(str)
+    index = index[(months >= f"{start:%Y%m}") & (months <= f"{end:%Y%m}")]
+    groups = [list(group["path"]) for _, group in index.groupby("month", sort=True)]
+    if not groups:
+        raise DataContractError(f"No synced minute bars between {start} and {end}")
+    if workers <= 1 or len(groups) <= 1:
+        parts = [_month_bars(str(raw_root), paths, minutes) for paths in groups]
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(_month_bars, str(raw_root), paths, minutes) for paths in groups]
+            parts = [future.result() for future in futures]
+    bars = pd.concat(parts, ignore_index=True)
+    days = pd.to_datetime(bars["datetime"]).dt.normalize()
+    keep = (days >= pd.Timestamp(start)) & (days <= pd.Timestamp(end))
+    return bars[keep].reset_index(drop=True)
+
+
 # ---------------------------------------------------------------------------------------------------- build
 def _build_month(raw_root: str, month: str, paths: list[str], destination: str) -> dict[str, Any]:
     pd, _ = _dependencies()
