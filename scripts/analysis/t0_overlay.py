@@ -46,6 +46,7 @@ from rquant.workflow.t0 import (
     simulate,
     trade_costs,
 )
+from rquant.workflow.t0_model import DECISION_SLOTS, MODEL_RULES, ModelRule, simulate_model
 
 WINDOWS = {"2020+": ("2020-01-01", "2100-01-01"), "2022+": ("2022-01-01", "2100-01-01")}
 
@@ -58,7 +59,12 @@ def main() -> None:
     parser.add_argument("--start", default="2020-01-01")
     parser.add_argument("--end", default="2100-01-01")
     parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--predictions", help="minute-model forecasts (scripts/analysis/t0_model.py train)")
+    parser.add_argument("--only-model", action="store_true", help="skip the VWAP-deviation rules")
     args = parser.parse_args()
+    rules = [] if args.only_model else [rule.name for rule in RULES]
+    if args.predictions:
+        rules += [rule.name for rule in MODEL_RULES]
     root = Path(args.root).resolve()
     began = time.time()
     out = root / "runs" / "t0" / args.tag
@@ -87,16 +93,35 @@ def main() -> None:
     need["month"] = need["datetime"].dt.strftime("%Y%m")
     print(f"{len(need)} stock-days, {need['month'].nunique()} months; inputs in {time.time() - began:.0f}s", flush=True)
 
+    forecasts: dict[str, pd.DataFrame] = {}
+    if args.predictions:
+        path = Path(args.predictions)
+        path = path if path.is_absolute() else root / path
+        preds = pd.read_parquet(path, columns=["datetime", "instrument", "slot", "forecast"])
+        preds["datetime"] = pd.to_datetime(preds["datetime"])
+        preds = preds.merge(need[["datetime", "instrument"]], on=["datetime", "instrument"], how="inner")
+        forecasts = dict(tuple(preds.groupby(preds["datetime"].dt.strftime("%Y%m"))))
+        print(f"{len(preds)} forecasts for the books' stock-days", flush=True)
+
     index = pd.read_parquet(root / "data" / "raw" / "stk_mins_index.parquet")
     index["instrument"] = index["instrument"].astype(str).str.upper()
     index = index.set_index(["instrument", "month"])["path"]
     jobs = []
     missing = 0
-    for _, rows in need.groupby("month", sort=True):
+    for month, rows in need.groupby("month", sort=True):
         keys = list(dict.fromkeys(zip(rows["instrument"], rows["month"], strict=True)))
         paths = [index.get(key) for key in keys]
         missing += sum(path is None for path in paths)
-        jobs.append((str(root / "data" / "raw"), [p for p in paths if p is not None], rows, list(books)))
+        jobs.append(
+            (
+                str(root / "data" / "raw"),
+                [p for p in paths if p is not None],
+                rows,
+                list(books),
+                rules,
+                forecasts.get(month),
+            )
+        )
     print(f"{len(jobs)} month jobs; {missing} stock-months without a minute partition", flush=True)
 
     frames = []
@@ -108,14 +133,15 @@ def main() -> None:
     trades = pd.concat(frames, ignore_index=True)
     trades.to_parquet(out / "trades.parquet", index=False)
 
-    daily, summary = _summarise(trades, books, need)
+    daily, summary = _summarise(trades, books, need, rules)
     daily.to_parquet(out / "daily.parquet", index=False)
     (out / "summary.md").write_text(summary, encoding="utf-8")
     params = {
         "books": {label: book["run"] for label, book in books.items()},
         "start": args.start,
         "end": args.end,
-        "rules": [asdict(rule) for rule in RULES],
+        "rules": [asdict(rule) for rule in (*RULES, *MODEL_RULES) if rule.name in rules],
+        "predictions": args.predictions,
         "costs": [asdict(cost) for cost in COSTS],
         "entry_slots": [ENTRY_FIRST, ENTRY_LAST],
         "force_exit_slot": FORCE_EXIT,
@@ -157,8 +183,8 @@ def _attach_daily(canonical: Path, need: pd.DataFrame) -> pd.DataFrame:
     return need.merge(rv, on=["datetime", "instrument"], how="left")
 
 
-def _month_job(job: tuple[str, list[str], pd.DataFrame, list[str]]) -> pd.DataFrame:
-    raw_root, paths, rows, labels = job
+def _month_job(job: tuple) -> pd.DataFrame:
+    raw_root, paths, rows, labels, rules, forecasts = job
     frames = [pd.read_parquet(Path(raw_root) / path) for path in paths]
     frames = [frame for frame in frames if not frame.empty]
     if not frames:
@@ -174,17 +200,34 @@ def _month_job(job: tuple[str, list[str], pd.DataFrame, list[str]]) -> pd.DataFr
     up, down = limit_prices(rows["raw_pre_close"].to_numpy(), rows["is_st"].fillna(False).to_numpy())
     rv20 = rows["rv20"].to_numpy(dtype=float)
     pre = rows["raw_pre_close"].to_numpy(dtype=float)
+    forecast = np.full((len(rows), len(DECISION_SLOTS)), np.nan)
+    if forecasts is not None and len(forecasts):
+        at = rows[["datetime", "instrument"]].reset_index(drop=True).reset_index().rename(columns={"index": "r"})
+        hit = forecasts.merge(at, on=["datetime", "instrument"], how="inner")
+        column = np.searchsorted(DECISION_SLOTS, hit["slot"].to_numpy())
+        valid = (column < len(DECISION_SLOTS)) & (
+            DECISION_SLOTS[np.minimum(column, len(DECISION_SLOTS) - 1)] == hit["slot"]
+        )
+        forecast[hit["r"].to_numpy()[valid], column[valid]] = hit["forecast"].to_numpy()[valid]
     out = []
     for label in labels:
         overnight = rows[f"overnight__{label}"].to_numpy(dtype=float)
         budget = rows[f"cash__{label}"].to_numpy(dtype=float)
         with np.errstate(divide="ignore", invalid="ignore"):
             affordable = np.where(pre > 0, lots(budget / pre), 0.0)
-        for rule in RULES:
-            size = lots(rule.size * overnight)
-            result = simulate(
-                rule, close, volume, bar_vwap, cum_vwap, up, down, rv20, size, np.minimum(size, affordable)
-            )
+        for rule in (*RULES, *MODEL_RULES):
+            if rule.name not in rules:
+                continue
+            if isinstance(rule, ModelRule):
+                size = lots(overnight)
+                result = simulate_model(
+                    rule, forecast, close, volume, bar_vwap, up, down, size, np.minimum(size, affordable)
+                )
+            else:
+                size = lots(rule.size * overnight)
+                result = simulate(
+                    rule, close, volume, bar_vwap, cum_vwap, up, down, rv20, size, np.minimum(size, affordable)
+                )
             traded = result["side"] != 0
             if not traded.any():
                 continue
@@ -197,7 +240,7 @@ def _month_job(job: tuple[str, list[str], pd.DataFrame, list[str]]) -> pd.DataFr
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
 
 
-def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame) -> tuple[pd.DataFrame, str]:
+def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame, rules: list[str]) -> tuple[pd.DataFrame, str]:
     lines = [
         "# 底仓做 T 回测",
         "",
@@ -205,6 +248,8 @@ def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame) -> tuple[p
         "回到 VWAP 平掉，14:55 起强制平；下一分钟 VWAP 成交，单分钟成交量的 20% 以内；每只股票每天最多一个来回。",
         "`default` 是回测用的费率（佣金万 3、最低 5 元、卖出印花税），`low` 是万 1 免五对比。",
         "做 T 收益 = 每天做 T 净盈亏 / 前一天收盘账户市值；合计 = 底仓净收益 + 做 T 收益。",
+        "`model_cN_*`：分钟模型（`rquant.workflow.t0_model`）预测之后 30 分钟收益超过 N bp 才做，",
+        "持有 30 分钟（最晚 14:55）平。",
         "",
     ]
     daily_frames = []
@@ -217,18 +262,18 @@ def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame) -> tuple[p
         for cost in COSTS:
             rows = []
             book_trades = trades[trades["book"] == label]
-            for rule in RULES:
-                rule_trades = trade_costs(book_trades[book_trades["rule"] == rule.name], cost)
+            for name in rules:
+                rule_trades = trade_costs(book_trades[book_trades["rule"] == name], cost)
                 per_day = rule_trades.groupby("datetime")["net"].sum()
                 addon = (per_day.reindex(port.index).fillna(0.0) / account).fillna(0.0).rename("addon")
                 daily_frames.append(
                     pd.DataFrame(
-                        {"book": label, "rule": rule.name, "cost": cost.name, "net_yuan": per_day.reindex(port.index)}
+                        {"book": label, "rule": name, "cost": cost.name, "net_yuan": per_day.reindex(port.index)}
                     )
                     .assign(addon=addon)
                     .reset_index()
                 )
-                row = {"rule": rule.name}
+                row = {"rule": name}
                 for window, (start, end) in WINDOWS.items():
                     mask = (port.index >= start) & (port.index <= end) & (port.index >= need["datetime"].min())
                     b, a = base[mask], addon[mask]
@@ -251,12 +296,12 @@ def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame) -> tuple[p
             lines += [f"### 费率 {cost.name}", "", _markdown(table), ""]
         lines += ["### 按年做 T 收益（default 费率）", ""]
         yearly = {}
-        for rule in RULES:
-            rule_trades = trade_costs(trades[(trades["book"] == label) & (trades["rule"] == rule.name)], COSTS[0])
+        for name in rules:
+            rule_trades = trade_costs(trades[(trades["book"] == label) & (trades["rule"] == name)], COSTS[0])
             per_day = rule_trades.groupby("datetime")["net"].sum()
             addon = (per_day.reindex(port.index).fillna(0.0) / account).fillna(0.0)
             addon = addon[addon.index >= need["datetime"].min()]
-            yearly[rule.name] = addon.groupby(addon.index.year).sum()
+            yearly[name] = addon.groupby(addon.index.year).sum()
         lines += [_markdown(pd.DataFrame(yearly).T, percent=True), ""]
     daily = pd.concat(daily_frames, ignore_index=True)
     return daily, "\n".join(lines)
