@@ -140,7 +140,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| （本 PR） | RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek（含 #15 的修复；截短数据重算的前视检查），叠在 #41 上 | 草稿，等用户在新机装 WSL 后试跑 |
+| #43 | RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek（含 #15 的修复；截短数据重算的前视检查），叠在 #41 上 | 草稿，等用户在新机装 WSL 后试跑 |
 | #41 | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
 | #35 | 日内择时下单回测（Tushare 1 分钟线 + qlib NestedExecutor） | 草稿 |
