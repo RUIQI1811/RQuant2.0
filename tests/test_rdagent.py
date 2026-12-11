@@ -574,6 +574,7 @@ class ExportTests(unittest.TestCase):
         self.assertIn("$rv: realised volatility", readme)
         self.assertIn("10:00, 10:30, 11:00, 11:30, 13:30, 14:00, 14:30, 15:00", readme)
         self.assertIn("**The factor must be daily.**", readme)
+        self.assertIn("Passing `columns=` or `where=` to `pd.read_hdf`", readme)
 
     def test_export_rejects_mining_end_beyond_data(self) -> None:
         window = MiningWindow(

@@ -27,6 +27,9 @@ import pandas as pd
 df = pd.read_hdf("filename.h5", key="data")
 ```
 NOTE: **key is always "data" for all hdf5 files **.
+All files are written in pandas' fixed format: always read the whole file and select columns afterwards, e.g.
+`pd.read_hdf("minute_daily.h5", key="data")[["$rv", "$rskew"]]`. Passing `columns=` or `where=` to `pd.read_hdf`
+raises "cannot pass a column specification when reading a Fixed format store".
 
 # Here is a short description about the data
 
@@ -93,7 +96,8 @@ daily = bars.groupby([day, instrument])["$volume"].apply(lambda v: v.iloc[0] / v
 daily.index = daily.index.set_names(["datetime", "instrument"])
 ```
 A day's value may use all of that day's bars (the model trades at the next day's open), never a later day's.
-Loading this file takes a few GB of memory; select the columns you need and avoid Python loops over stock-days.
+Loading this file takes a few GB of memory: read it whole, keep only the columns you need right away, and avoid
+Python loops over stock-days.
 """
 NOVELTY_README = """
 # Novelty requirement
