@@ -40,7 +40,7 @@ MINUTE_ROW_GUARD = 8000
 SYNC_INDEX = "stk_mins_index.parquet"
 SYNC_MANIFEST = "stk_mins_manifest.json"
 MINUTE_DAILY_DIR = "minute_daily"
-MINUTE_DAILY_VERSION = 1
+MINUTE_DAILY_VERSION = 2
 # Slots of a day: 0 is the opening auction (09:30), 1-120 the morning minutes ending 09:31-11:30, 121-240 the
 # afternoon minutes ending 13:01-15:00 (240 holds the closing auction).
 SLOTS = 241
@@ -51,6 +51,11 @@ SMART_VOLUME_SHARE = 0.2
 HIGH_VOLUME_MINUTES = 24
 # A stock-day needs at least this many traded minutes for the distribution statistics.
 MIN_TRADED_MINUTES = 20
+# Half-hour bars of ``bar_vol_asym`` (the first holds the opening auction, the last the closing auction), the number
+# of highest- and lowest-volume bars it compares, and the bars with a print it needs.
+ASYM_BAR_MINUTES = 30
+ASYM_BARS = 3
+ASYM_MIN_BARS = 2 * ASYM_BARS
 
 # (field, definition). Returns are one-minute log returns of the bar closes from the auction price on.
 MINUTE_DAILY_FIELDS: tuple[tuple[str, str], ...] = (
@@ -80,8 +85,12 @@ MINUTE_DAILY_FIELDS: tuple[tuple[str, str], ...] = (
     ("min_ret", "smallest one-minute return"),
     ("up_share", "share of rising minutes among the minutes that moved"),
     ("traded_share", "share of the 240 minutes with volume"),
+    ("bar_vol_asym", "volume-weighted return (close over open) of the 3 highest-volume half-hour bars minus that of "
+     "the 3 lowest-volume ones"),
 )
 MINUTE_DAILY_NAMES = tuple(name for name, _ in MINUTE_DAILY_FIELDS)
+# Statistics added after hf_min was published; hf_min keeps its original 26.
+HF_MIN_STATISTICS = tuple(name for name in MINUTE_DAILY_NAMES if name != "bar_vol_asym")
 
 
 def _dependencies() -> tuple[Any, Any]:
@@ -296,6 +305,7 @@ def minute_daily_stats(frame: Any) -> Any:
     first_open[row_of, slot] = bars["open"].to_numpy()
     volume[row_of, slot] = bars["vol"].to_numpy()
     amount[row_of, slot] = bars["amount"].to_numpy()
+    asymmetry = _bar_volume_asymmetry(np, first_open, close, volume)
     # A minute without a print carries the last close; minutes before the first print take its open.
     close = _forward_fill(np, close)
     opening = _first_valid(np, first_open)
@@ -308,6 +318,7 @@ def minute_daily_stats(frame: Any) -> Any:
     close, volume, amount = close[keep], volume[keep], amount[keep]
     keys = keys[keep].reset_index(drop=True)
     total_volume, total_amount = total_volume[keep], total_amount[keep]
+    asymmetry = asymmetry[keep]
 
     with np.errstate(divide="ignore", invalid="ignore"):
         logp = np.log(close)
@@ -356,6 +367,7 @@ def minute_daily_stats(frame: Any) -> Any:
         moved = (r != 0).sum(axis=1)
         out["up_share"] = np.where(moved > 0, (r > 0).sum(axis=1) / np.maximum(moved, 1), np.nan)
         out["traded_share"] = traded / float(count)
+        out["bar_vol_asym"] = asymmetry
     distribution = (
         "rskew", "rkurt", "down_share", "jump_share", "vol_hhi", "corr_pv", "corr_rv", "corr_absr_v", "smart_q",
         "efficiency", "ret_high_vol", "ret_low_vol", "up_share",
@@ -372,6 +384,38 @@ def minute_daily_stats(frame: Any) -> Any:
         values = np.asarray(out[name], dtype=float)
         result[name] = np.where(np.isfinite(values), values, np.nan)
     return result.sort_values(["datetime", "instrument"]).reset_index(drop=True)
+
+
+def _bar_volume_asymmetry(np: Any, first_open: Any, last_close: Any, volume: Any) -> Any:
+    """``bar_vol_asym`` of each row from per-slot first opens, last closes (missing without a print) and volumes.
+
+    A half-hour bar exists when one of its slots has a print; its open is the first print's open and its close the
+    last print's close. Bars are ranked by volume with ties going to the earlier bar; a group whose volume is zero is
+    weighted equally. Missing with fewer than ``ASYM_MIN_BARS`` bars.
+    """
+    edges = [0, *range(ASYM_BAR_MINUTES + 1, SLOTS, ASYM_BAR_MINUTES), SLOTS]
+    returns, volumes = [], []
+    for start, stop in zip(edges[:-1], edges[1:], strict=True):
+        opening = _first_valid(np, first_open[:, start:stop])
+        closing = _first_valid(np, last_close[:, start:stop][:, ::-1])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            returns.append(np.where(opening > 0, closing / opening - 1.0, np.nan))
+        volumes.append(volume[:, start:stop].sum(axis=1))
+    ret = np.column_stack(returns)
+    vol = np.column_stack(volumes)
+    present = np.isfinite(ret)
+    rows = np.arange(len(ret))[:, None]
+    high = np.argsort(np.where(present, -vol, np.inf), axis=1, kind="stable")[:, :ASYM_BARS]
+    low = np.argsort(np.where(present, vol, np.inf), axis=1, kind="stable")[:, :ASYM_BARS]
+
+    def weighted(order: Any) -> Any:
+        r, v = ret[rows, order], vol[rows, order]
+        total = v.sum(axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(total > 0, (r * v).sum(axis=1) / total, r.mean(axis=1))
+
+    result = weighted(high) - weighted(low)
+    return np.where(present.sum(axis=1) >= ASYM_MIN_BARS, result, np.nan)
 
 
 def _forward_fill(np: Any, values: Any) -> Any:

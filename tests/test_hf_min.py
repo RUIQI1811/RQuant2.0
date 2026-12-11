@@ -12,6 +12,7 @@ import pandas as pd
 
 from rquant.data.collector import TushareCollector
 from rquant.data.minutes import (
+    HF_MIN_STATISTICS,
     MINUTE_DAILY_NAMES,
     SYNC_INDEX,
     MinuteDailyBuilder,
@@ -292,10 +293,10 @@ class HFMinCatalogTests(unittest.TestCase):
         self.assertEqual(44, len(names))
         self.assertEqual(("hfm_001", "hfm_044"), (names[0], names[-1]))
         self.assertEqual(len(set(HF_MIN_NAMES)), len(HF_MIN_NAMES))
-        self.assertEqual(1740, len(catalog.specs))
+        self.assertEqual(1743, len(catalog.specs))
         self.assertEqual("kunquant", HFMinLibrary.backend)
         # Every statistic is published at least as a 20-day mean.
-        self.assertEqual({f"{name}_20" for name in MINUTE_DAILY_NAMES}, {n for n in HF_MIN_NAMES if n.endswith("_20")})
+        self.assertEqual({f"{name}_20" for name in HF_MIN_STATISTICS}, {n for n in HF_MIN_NAMES if n.endswith("_20")})
 
     def test_union_selection_holds_every_jq240_and_hf_min_column(self) -> None:
         registry = get_library_registry()
