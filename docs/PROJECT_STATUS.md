@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-09（美西时间）。
+最后更新：2026-12-10（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -46,6 +46,14 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
 - 按收益挑选的因子集（Hquality、recent、recent_sh_main、remove_duplicates）已按用户要求删除。2026-11-19 用户例外要求按收益重挑一个
   `oap_jq_cnc_ic`（`main` 上 2020 以后 |Rank IC| ≥ 0.01、相关性 0.8 去重，78 列，样本内，PR #32），结果不如原版；其他因子集仍不按收益挑。
 - 接入新因子集的步骤见 `docs/adding-factor-sets.md`。
+- 分钟线因子集 `hf_min`（2026-12-09，用户在调研 2026 年量化比赛后选择：A 股比赛普遍用分钟线算日频因子，实盘仍每天 09:21 竞价）：
+  44 列，由 Tushare 1 分钟线（`main` 2016-07 起，373,843 次请求、18 亿行，Tushare 每天限 30 万次）算出的 26 个日内统计量；另有并集 `jq240_hf_min`（277 列）；
+  因子目录总数 1740。回测（`main`，LGB 1d，`--first-year 2020`，数据到 2026-12-08，top50 每天换 5，研究口径）：
+  jq240 2020 年以后 26.4%/0.91/-38.2%、2022 年以后 21.4%/0.76（`20261210T230046Z-05c17ae0`）；
+  hf_min 26.0%/0.97/-34.4%、2022 年以后 20.5%/0.79（`20261210T231131Z-c32d313a`）；
+  jq240_hf_min 25.7%/0.89/-40.1%、2022 年以后 15.8%/0.61（`20261210T231549Z-ca1d410a`）。
+  并集的 Rank IC 每年最高（2020 年以后 0.059 对 jq240 0.054、hf_min 0.045），但收益没变好；差距都在噪声内，分钟线因子没有明显提升，实盘不变。
+  汇总在 Windows 的 `runs\hfmin\summary.md`。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -132,6 +140,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
+| （本 PR） | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
 | #35 | 日内择时下单回测（Tushare 1 分钟线 + qlib NestedExecutor） | 草稿 |
 | #36 | 规则策略回测：沪深主板微盘小市值和红利 | 草稿 |
