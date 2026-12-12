@@ -6,7 +6,8 @@ Run this inside the RD-Agent conda environment on Linux/WSL, not in the rquant e
 
 It (1) converts the exported Parquet files (``daily_pv`` and, when exported, ``minute_daily`` and
 ``intraday_bars``) into the HDF5 folders RD-Agent reads from its working directory, (2) patches RD-Agent's Qlib factor
-templates to RQuant's trading conventions and the bundle's universe, (3) patches RD-Agent to batch embedding
+templates to RQuant's trading conventions and the bundle's universe (and, when the bundle carries a baseline factor
+set, to use it in place of RD-Agent's 20 Alpha158 features), (3) patches RD-Agent to batch embedding
 requests and to screen new factors against RQuant's factor libraries (``rdagent_novelty.py``), (4) writes ``.env``
 from the bundle's template when none exists, and (5) checks the Qlib provider RD-Agent backtests against. It only
 needs the standard library, pandas and PyTables, all of which RD-Agent installs.
@@ -36,6 +37,13 @@ TEMPLATE_REPLACEMENTS = (
     ("close_cost: 0.0015", "close_cost: 0.0013"),
 )
 ORIGINAL_MARKET = "market: &market csi300"
+# RD-Agent 1.0.0 joins new factors onto 20 Alpha158 expressions. With ``baseline`` the expressions are replaced by a
+# RQuant factor set stored as Parquet: a label-only Qlib loader (Alpha158DL without features falls back to its own
+# default features) followed by a static loader for the stored set.
+ALPHA158_LOADER = "- class: qlib.contrib.data.loader.Alpha158DL"
+LABEL_LOADER = "- class: qlib.data.dataset.loader.QlibDataLoader"
+FEATURE_LINES = ("feature:", "- {{ feature_expressions }}", "- {{ feature_names }}")
+BASELINE_FILE = "git_ignore_folder/rquant_baseline_factors.parquet"
 TEMPLATE_FILES = ("conf_baseline.yaml", "conf_combined_factors.yaml", "conf_combined_factors_sota_model.yaml")
 DATA_FOLDERS = {
     "factor_source_data": "git_ignore_folder/factor_implementation_source_data",
@@ -49,10 +57,48 @@ def label_expression(days: int) -> str:
     return f'["Ref($open, -{days + 1})/Ref($open, -1) - 1"]'
 
 
+def static_baseline(text: str, path: str) -> str:
+    """Replace the template's Alpha158 baseline features with the factor set stored at ``path``.
+
+    Fails if the template has no Alpha158 loader with its two feature lines; a template already pointing at ``path``
+    is returned unchanged.
+    """
+    if f'config: "{path}"' in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    starts = [index for index, line in enumerate(lines) if line.strip() == ALPHA158_LOADER]
+    if len(starts) != 1:
+        raise ValueError(f"Template has {len(starts)} Alpha158 loaders, expected 1")
+    start = starts[0]
+    indent = lines[start][: len(lines[start]) - len(lines[start].lstrip())]
+    newline = _newline(lines[start])
+    feature = next(
+        (index for index in range(start + 1, len(lines) - 2)
+         if tuple(lines[index + offset].strip() for offset in range(3)) == FEATURE_LINES),
+        None,
+    )
+    if feature is None:
+        raise ValueError("Template's Alpha158 loader has no feature expressions")
+    lines[start] = indent + LABEL_LOADER + newline
+    lines[feature : feature + 3] = [
+        indent + "- class: qlib.data.dataset.loader.StaticDataLoader" + newline,
+        indent + "  kwargs:" + newline,
+        indent + f'    config: "{path}"' + newline,
+    ]
+    return "".join(lines)
+
+
 def patch_template_text(
-    text: str, threads: int, label_days: int = DEFAULT_LABEL_DAYS, market: str = "csi300"
+    text: str,
+    threads: int,
+    label_days: int = DEFAULT_LABEL_DAYS,
+    market: str = "csi300",
+    baseline: str | None = None,
 ) -> str:
-    """Apply RQuant's conventions to RD-Agent's pristine template. Fails if the template no longer matches."""
+    """Apply RQuant's conventions to RD-Agent's pristine template. Fails if the template no longer matches.
+
+    ``baseline`` is the path of a stored factor set that replaces RD-Agent's 20 Alpha158 baseline features.
+    """
     replacements = (
         (ORIGINAL_LABEL, label_expression(label_days)),
         (ORIGINAL_MARKET, f"market: &market {market}"),
@@ -68,11 +114,16 @@ def patch_template_text(
         stripped = line.strip()
         if stripped.startswith("num_threads:"):
             lines[index] = line[: len(line) - len(line.lstrip())] + f"num_threads: {threads}" + _newline(line)
-    return "".join(lines)
+    text = "".join(lines)
+    return static_baseline(text, baseline) if baseline is not None else text
 
 
 def patch_templates(
-    template_root: Path, threads: int, label_days: int = DEFAULT_LABEL_DAYS, market: str = "csi300"
+    template_root: Path,
+    threads: int,
+    label_days: int = DEFAULT_LABEL_DAYS,
+    market: str = "csi300",
+    baseline: str | None = None,
 ) -> list[str]:
     patched = []
     for name in TEMPLATE_FILES:
@@ -83,7 +134,7 @@ def patch_templates(
         if not backup.exists():
             shutil.copyfile(path, backup)
         # Always patch from the pristine copy so a rerun with another thread count does not compound.
-        text = patch_template_text(backup.read_text(encoding="utf-8"), threads, label_days, market)
+        text = patch_template_text(backup.read_text(encoding="utf-8"), threads, label_days, market, baseline)
         path.write_text(text, encoding="utf-8")
         patched.append(str(path))
     return patched
@@ -340,7 +391,15 @@ def main(argv: list[str] | None = None) -> int:
 
     experiment_root = Path(qlib_experiment_utils.__file__).parent
     market = manifest.get("universe", "csi300")
-    patched = patch_templates(experiment_root / "factor_template", args.threads, args.label_days, market)
+    baseline = manifest.get("baseline")
+    baseline_path = None
+    if baseline is not None:
+        # The backtests run in RD-Agent's workspaces, so the templates name the stored set by its absolute path.
+        target = workdir / BASELINE_FILE
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(bundle / baseline["file"], target)
+        baseline_path = str(target)
+    patched = patch_templates(experiment_root / "factor_template", args.threads, args.label_days, market, baseline_path)
     litellm_backend = experiment_root.parents[2] / "oai" / "backend" / "litellm.py"
     patch_embedding_batches(litellm_backend)
     patched.append(str(litellm_backend))
@@ -353,6 +412,7 @@ def main(argv: list[str] | None = None) -> int:
         "label": label_expression(args.label_days),
         "threads": args.threads,
         "market": market,
+        "baseline": None if baseline is None else baseline.get("fingerprint"),
         "templates": [list(pair) for pair in TEMPLATE_REPLACEMENTS],
         "novelty": hashlib.sha256((bundle / "rdagent_novelty.py").read_bytes()).hexdigest(),
         "bundle": manifest.get("fingerprint"),

@@ -26,6 +26,7 @@ from rquant.integrations.rdagent_setup import (
     patch_factor_runner,
     patch_template_text,
     patch_templates,
+    static_baseline,
     write_env,
 )
 
@@ -45,6 +46,25 @@ market: &market csi300
             close_cost: 0.0015
             min_cost: 5
             num_threads: 20
+"""
+
+# RD-Agent 1.0.0's data loader block of conf_combined_factors.yaml (note the space after "label:").
+LOADER_EXCERPT = """\
+        class: NestedDataLoader
+        kwargs:
+            dataloader_l:
+                - class: qlib.contrib.data.loader.Alpha158DL
+                  kwargs:
+                    config:
+                        label: \n\
+                            - ["Ref($open, -11)/Ref($open, -1) - 1"]
+                            - ["LABEL0"]
+                        feature:
+                            - {{ feature_expressions }}
+                            - {{ feature_names }}
+                - class: qlib.data.dataset.loader.StaticDataLoader
+                  kwargs:
+                    config: "combined_factors_df.parquet"
 """
 
 
@@ -115,6 +135,30 @@ class TemplatePatchTests(unittest.TestCase):
         patched = patch_template_text(TEMPLATE_EXCERPT, threads=16, market="main")
         self.assertIn("market: &market main\n", patched)
         self.assertNotIn("csi300", patched)
+
+    # Break caught: dropping only the feature lines, which makes Alpha158DL fall back to its own default features.
+    def test_static_baseline_replaces_alpha158_with_a_label_loader_and_the_stored_set(self) -> None:
+        path = "/home/u/work/git_ignore_folder/rquant_baseline_factors.parquet"
+        patched = static_baseline(LOADER_EXCERPT, path)
+        self.assertNotIn("Alpha158DL", patched)
+        self.assertNotIn("feature_expressions", patched)
+        expected = (
+            "                - class: qlib.data.dataset.loader.QlibDataLoader\n"
+            "                  kwargs:\n"
+            "                    config:\n"
+            "                        label: \n"
+            '                            - ["Ref($open, -11)/Ref($open, -1) - 1"]\n'
+            '                            - ["LABEL0"]\n'
+            "                - class: qlib.data.dataset.loader.StaticDataLoader\n"
+            "                  kwargs:\n"
+            f'                    config: "{path}"\n'
+            "                - class: qlib.data.dataset.loader.StaticDataLoader\n"
+        )
+        self.assertIn(expected, patched)
+        self.assertIn('config: "combined_factors_df.parquet"', patched)
+        self.assertEqual(patched, static_baseline(patched, path))
+        with self.assertRaises(ValueError):
+            static_baseline(LOADER_EXCERPT.replace("feature:", "features:"), path)
 
     def test_patch_rejects_unrecognized_template(self) -> None:
         with self.assertRaises(ValueError):
@@ -476,6 +520,37 @@ class ExportTests(unittest.TestCase):
         self.assertEqual({"fingerprint": "alpha158-v1", "factors": 1}, manifest["reference"]["sets"]["qlib_alpha158"])
         self.assertIn("compared with 1 existing factors (Qlib Alpha158)", readme)
         self.assertTrue((output / "rdagent_novelty.py").exists())
+
+    def test_export_writes_the_baseline_set_as_static_loader_features(self) -> None:
+        import numpy as np
+
+        store = self.factors / "jq240"
+        (store / "year=2020").mkdir(parents=True)
+        calendar = self.pd.bdate_range("2020-01-01", "2020-03-31")
+        rows = self.pd.DataFrame(
+            [(day, name) for day in calendar for name in ("SH600000", "SZ000001")], columns=["datetime", "instrument"]
+        )
+        rows["jq_001"] = np.arange(len(rows), dtype=np.float64)
+        rows.loc[3, "jq_001"] = np.inf
+        rows.loc[4, "jq_001"] = 1e300
+        rows.to_parquet(store / "year=2020" / "factors.parquet", index=False)
+        manifest_text = json.dumps({"status": "complete", "fingerprint": "jq-v1"})
+        (store / "manifest.json").write_text(manifest_text, encoding="utf-8")
+        output = self.root / "bundle"
+        manifest = RDAgentExporter(self.qlib, output, factor_root=self.factors, baseline_set="jq240").export(
+            self.window, debug_instruments=1
+        )
+
+        baseline = self.pd.read_parquet(output / manifest["baseline"]["file"])
+        self.assertEqual([("feature", "jq240.jq_001")], list(baseline.columns))
+        self.assertEqual(["datetime", "instrument"], list(baseline.index.names))
+        self.assertEqual("float32", str(baseline.dtypes.iloc[0]))
+        dates = baseline.index.get_level_values("datetime")
+        self.assertEqual((self.pd.Timestamp("2020-01-01"), self.pd.Timestamp("2020-03-13")), (dates.min(), dates.max()))
+        self.assertEqual(2, int(baseline.iloc[:, 0].isna().sum()))
+        self.assertEqual({"set": "jq240", "fingerprint": "jq-v1", "factors": 1}, {
+            key: manifest["baseline"][key] for key in ("set", "fingerprint", "factors")
+        })
 
     def _minute_sources(self) -> tuple[Path, Path]:
         """minute_daily statistics for January-March 2020 and a raw one-minute index for SH600000 and SZ000001."""

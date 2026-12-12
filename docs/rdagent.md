@@ -74,8 +74,13 @@ LLM 写的代码可能读到未来数据（`shift(-5)`、`bfill`、用全样本�
 | 卖出成本 | 0.15% | 0.13%（佣金 + 0.1% 印花税） |
 | LightGBM 线程 | 20 | `--threads`，默认 16 |
 
-模型仍是 RD-Agent 自带的 LightGBM 和 qlib 的 TopkDropout（持股 50、每天最多换 5 只），基线因子是 qlib 自带的
-Alpha158 表达式，业绩基准是沪深 300。它只用来给候选因子排序，不替代 RQuant 的组合回测。标签用 10 日：1 日收益噪声
+模型仍是 RD-Agent 自带的 LightGBM 和 qlib 的 TopkDropout（持股 50、每天最多换 5 只），业绩基准是沪深 300。
+基线因子默认换成 jq240（用户 2026-12-11 要求）：导出时 `--baseline-set jq240`（默认）把 `data/factors-main/jq240` 从训练开始到
+挖掘截止日写成 `baseline_factors.parquet`（float32，列名 `("feature", "jq240.<列>")`），准备脚本把它复制到
+`<workdir>/git_ignore_folder/rquant_baseline_factors.parquet`，并把 3 个模板里的 Alpha158DL 换成只读标签的 QlibDataLoader
+加一个读这份文件的 StaticDataLoader（只删 feature 两行不行：Alpha158DL 没有 feature 时会退回它自带的因子）。
+`--baseline-set ''` 保留 RD-Agent 原来的 20 个 Alpha158 表达式。jq240 基线一次回测 WSL 内存峰值约 26 GB，
+2020 至 2021 年测试期 IC 0.062、扣费超额 27.4%（原 Alpha158 基线 0.044、19.6%），新因子要在 jq240 之上有增量才会被采纳。它只用来给候选因子排序，不替代 RQuant 的组合回测。标签用 10 日：1 日收益噪声
 太大，好坏因子难以区分；挖到的因子最后仍在 RQuant 的 1 日 walk-forward 里检验。
 
 ### 1.5 新颖度筛选
@@ -91,10 +96,10 @@ RD-Agent 1.0.0 只在新因子和它已采纳的因子日均相关达到 0.99 �
 - 读未来数据的拒绝（见 1.3）；
 - 同一天各股票几乎取同一个值（全市场的偏度、状态权重，或恒等于 1 的比值）也拒绝；
 - 一轮的因子全被拒时，拒绝原因作为报错交给 RD-Agent，作为下一轮的反馈；
-- 不再删除有缺失值的行，qlib 的数据加载把这些因子左连接到 Alpha158 上，LightGBM 自己处理缺失。
+- 不再删除有缺失值的行，qlib 的数据加载把这些因子左连接到基线因子上，LightGBM 自己处理缺失。
 
-RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因子任务、不看模板，改了标签以后 Alpha158 基线会
-直接读到旧标签的结果。准备脚本因此在回测设置（股票池、标签、线程数、模板、筛选代码、导出包）变化时，把旧缓存改名为
+RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因子任务、不看模板，改了标签或基线以后基线回测会
+直接读到旧设置的结果。准备脚本因此在回测设置（股票池、标签、基线、线程数、模板、筛选代码、导出包）变化时，把旧缓存改名为
 `pickle_cache.stale-<时间>`，确认不需要后可以删掉。
 
 两个门槛可以在 `.env` 里用 `RQUANT_MAX_CORRELATION`、`RQUANT_MIN_COVERAGE` 覆盖。
@@ -206,7 +211,7 @@ cd ~/rdagent-work
 rdagent fin_factor --loop-n 20 2>&1 | tee fin_factor_main_v1.log
 ```
 
-每一轮会提出一组因子、写代码、算因子值，再跑一次 Alpha158 + 新因子的 LightGBM 回测。旧笔记本上沪深 300 约 12 分钟
+每一轮会提出一组因子、写代码、算因子值，再跑一次基线（jq240）+ 新因子的 LightGBM 回测。旧笔记本上沪深 300 约 12 分钟
 一轮；主板股票多十倍，新电脑快得多，第一轮跑完再估计。可以另开一个终端 `rdagent ui --port 19899 --log-dir log/`
 在浏览器里看进度。中断后用 `rdagent fin_factor --path log/<目录>` 从断点继续（`--loop-n` 是总轮数，不是剩余轮数）。
 

@@ -65,6 +65,7 @@ UNIVERSE_DESCRIPTIONS = {
 }
 MINUTE_DAILY_FILE = "minute_daily"
 INTRADAY_FILE = "intraday_bars"
+BASELINE_FILE = "baseline_factors.parquet"
 MINUTE_DAILY_README = """
 ## Daily statistics of one-minute bars
 `minute_daily.h5` has one row per stock and trading day, with the same (datetime, instrument) index as
@@ -249,6 +250,7 @@ class RDAgentExporter:
         raw_root: str | Path | None = None,
         intraday_minutes: int = 0,
         workers: int = 8,
+        baseline_set: str | None = None,
     ) -> None:
         self.qlib_root = Path(qlib_root)
         self.output_root = Path(output_root)
@@ -259,8 +261,9 @@ class RDAgentExporter:
         self.raw_root = Path(raw_root) if raw_root is not None else None
         self.intraday_minutes = intraday_minutes
         self.workers = workers
-        if reference_sets and self.factor_root is None:
-            raise ValueError("reference_sets need a factor_root")
+        self.baseline_set = baseline_set
+        if (reference_sets or baseline_set) and self.factor_root is None:
+            raise ValueError("reference_sets and baseline_set need a factor_root")
         if intraday_minutes and self.raw_root is None:
             raise ValueError("intraday bars need a raw_root")
 
@@ -372,6 +375,13 @@ class RDAgentExporter:
             readme += NOVELTY_README.format(count=reference.shape[1], libraries=libraries)
             reference_summary = {**_summary(reference, reference_path), "sets": reference_manifest}
         (self.output_root / "README.md").write_text(readme, encoding="utf-8", newline="\n")
+        baseline_summary = None
+        if self.baseline_set is not None:
+            baseline, baseline_summary = self._baseline(window)
+            baseline_path = self.output_root / BASELINE_FILE
+            baseline.to_parquet(baseline_path)
+            baseline_summary.update(_summary(baseline, baseline_path))
+            del baseline
         shutil.copyfile(SETUP_SCRIPT, self.output_root / SETUP_SCRIPT.name)
         shutil.copyfile(NOVELTY_MODULE, self.output_root / NOVELTY_MODULE.name)
 
@@ -390,6 +400,7 @@ class RDAgentExporter:
             "debug": summaries["debug"]["daily_pv"],
             "data": summaries,
             "reference": reference_summary,
+            "baseline": baseline_summary,
         }
         manifest["fingerprint"] = stable_hash(manifest)
         atomic_write_json(self.output_root / "manifest.json", manifest)
@@ -485,6 +496,50 @@ class RDAgentExporter:
             frames.append(frame)
             sets[name] = {"fingerprint": manifest.get("fingerprint"), "factors": int(frame.shape[1])}
         return pd.concat(frames, axis=1).sort_index(), sets
+
+    def _baseline(self, window: MiningWindow) -> tuple[Any, dict[str, Any]]:
+        """The ``baseline_set`` store from ``train_start`` to the mining end, as RD-Agent's static baseline features.
+
+        Qlib's static loader takes a frame indexed by (datetime, instrument) with ("feature", name) columns. Values are
+        float32; infinite values and values beyond float32's range are missing.
+        """
+        import numpy as np
+        import pandas as pd
+
+        assert self.factor_root is not None and self.baseline_set is not None
+        name = self.baseline_set
+        root = self.factor_root / name
+        manifest_path = root / "manifest.json"
+        if not manifest_path.exists():
+            raise DataContractError(f"Factor set {name} is not built ({manifest_path}); run `rquant factors build`")
+        with manifest_path.open("r", encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        if manifest.get("status") != "complete":
+            raise DataContractError(f"Factor set {name} is incomplete: {manifest_path}")
+        start, end = pd.Timestamp(window.train_start), pd.Timestamp(window.test_end)
+        parts = []
+        for year in range(start.year, end.year + 1):
+            partition = root / f"year={year}" / "factors.parquet"
+            if not partition.exists():
+                continue
+            frame = pd.read_parquet(partition)
+            frame["datetime"] = pd.to_datetime(frame["datetime"])
+            frame = frame[(frame["datetime"] >= start) & (frame["datetime"] <= end)]
+            # Reading a hive partition can add its directory key as a column.
+            columns = [column for column in frame.columns if column not in ("datetime", "instrument", "year")]
+            values = frame[columns].to_numpy(dtype=np.float64)
+            values[~np.isfinite(values) | (np.abs(values) > 3e38)] = np.nan
+            index = pd.MultiIndex.from_arrays(
+                [frame["datetime"].to_numpy(), frame["instrument"].to_numpy()], names=["datetime", "instrument"]
+            )
+            parts.append(pd.DataFrame(values.astype(np.float32), index=index, columns=columns))
+            del frame, values
+        if not parts:
+            raise DataContractError(f"Factor set {name} has no rows in the mining period")
+        baseline = pd.concat(parts).sort_index()
+        baseline.columns = pd.MultiIndex.from_tuples([("feature", f"{name}.{column}") for column in baseline.columns])
+        return baseline, {"set": name, "file": BASELINE_FILE, "fingerprint": manifest.get("fingerprint"),
+                          "factors": int(baseline.shape[1])}
 
     @staticmethod
     def _features(D: Any, instruments: list[str], start: Any, end: date) -> Any:

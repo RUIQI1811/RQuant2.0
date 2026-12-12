@@ -245,6 +245,12 @@ def build_parser() -> argparse.ArgumentParser:
         f"{','.join(MAIN_REFERENCE_SETS)} on main/sh_main, else {','.join(DEFAULT_REFERENCE_SETS)})",
     )
     rdagent_export.add_argument(
+        "--baseline-set",
+        default="jq240",
+        help="Built factor set RD-Agent's backtests use in place of its 20 Alpha158 features ('' keeps Alpha158; "
+        "default jq240)",
+    )
+    rdagent_export.add_argument(
         "--minute-daily",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -818,7 +824,10 @@ def _rdagent_export(args: argparse.Namespace) -> int:
         unknown = sorted(set(reference_sets) - set(_factor_sets()))
         if unknown:
             raise ValueError(f"Unknown factor sets: {', '.join(unknown)}")
-        for name in reference_sets:
+        baseline_set = args.baseline_set.strip() or None
+        if baseline_set is not None and baseline_set not in _factor_sets():
+            raise ValueError(f"Unknown factor set: {baseline_set}")
+        for name in sorted({*reference_sets, *([baseline_set] if baseline_set else [])}):
             run.add_input(f"factors_{name}", _fingerprint(paths.factors / name / "manifest.json"))
         if args.minute_daily:
             run.add_input("minute_daily", _fingerprint(paths.canonical / "minute_daily" / "manifest.json"))
@@ -834,6 +843,7 @@ def _rdagent_export(args: argparse.Namespace) -> int:
             raw_root=paths.raw if args.intraday_minutes else None,
             intraday_minutes=args.intraday_minutes,
             workers=args.workers,
+            baseline_set=baseline_set,
         )
         manifest = exporter.export(
             window, debug_instruments=args.debug_instruments, reference_dates=args.reference_dates
