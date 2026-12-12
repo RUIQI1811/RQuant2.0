@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from datetime import date
@@ -13,14 +14,28 @@ from rquant.integrations.rdagent import (
     RDAgentExporter,
     default_mining_window,
     env_template,
+    minute_mining_window,
 )
-from rquant.integrations.rdagent_setup import check_qlib, convert_data, patch_template_text, patch_templates
+from rquant.integrations.rdagent_setup import (
+    DEDUPLICATION_ORIGINAL,
+    EMBEDDING_ORIGINAL,
+    check_qlib,
+    convert_data,
+    label_expression,
+    patch_embedding_batches,
+    patch_factor_runner,
+    patch_template_text,
+    patch_templates,
+    static_baseline,
+    write_env,
+)
 
 HAS_QLIB = all(importlib.util.find_spec(name) is not None for name in ("pandas", "pyarrow", "qlib"))
 HAS_TABLES = HAS_QLIB and importlib.util.find_spec("tables") is not None
 
 # The lines of RD-Agent 1.0.0's factor templates that the setup script rewrites.
 TEMPLATE_EXCERPT = """\
+market: &market csi300
                         label:
                             - ["Ref($close, -2)/Ref($close, -1) - 1"]
                             - ["LABEL0"]
@@ -31,6 +46,25 @@ TEMPLATE_EXCERPT = """\
             close_cost: 0.0015
             min_cost: 5
             num_threads: 20
+"""
+
+# RD-Agent 1.0.0's data loader block of conf_combined_factors.yaml (note the space after "label:").
+LOADER_EXCERPT = """\
+        class: NestedDataLoader
+        kwargs:
+            dataloader_l:
+                - class: qlib.contrib.data.loader.Alpha158DL
+                  kwargs:
+                    config:
+                        label: \n\
+                            - ["Ref($open, -11)/Ref($open, -1) - 1"]
+                            - ["LABEL0"]
+                        feature:
+                            - {{ feature_expressions }}
+                            - {{ feature_names }}
+                - class: qlib.data.dataset.loader.StaticDataLoader
+                  kwargs:
+                    config: "combined_factors_df.parquet"
 """
 
 
@@ -58,27 +92,73 @@ class MiningWindowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MiningWindow(*(date(2020, 1, day) for day in (1, 2, 3, 3, 4, 5)))
 
+    def test_minute_window_trains_from_2016_and_tests_two_years(self) -> None:
+        self.assertEqual(
+            MiningWindow(
+                train_start=date(2016, 10, 1),
+                train_end=date(2018, 12, 31),
+                valid_start=date(2019, 1, 1),
+                valid_end=date(2019, 12, 31),
+                test_start=date(2020, 1, 1),
+                test_end=date(2021, 12, 31),
+            ),
+            minute_mining_window(date(2021, 12, 31)),
+        )
+
     def test_env_template_has_split_and_blank_keys(self) -> None:
         text = env_template(default_mining_window(date(2010, 1, 1), date(2021, 12, 31)))
         lines = text.splitlines()
         self.assertIn("QLIB_FACTOR_TEST_START=2019-01-01", lines)
         self.assertIn("MODEL_CoSTEER_ENV_TYPE=conda", lines)
-        self.assertIn("CHAT_MODEL=dashscope/qwen-plus", lines)
+        self.assertIn("MLFLOW_ALLOW_FILE_STORE=true", lines)
+        self.assertIn("CHAT_MODEL=deepseek/deepseek-v4-pro", lines)
+        self.assertIn("DEEPSEEK_API_KEY=", lines)
         self.assertIn("EMBEDDING_MODEL=dashscope/text-embedding-v4", lines)
         self.assertIn("DASHSCOPE_API_KEY=", lines)
+        self.assertIn("# EMBEDDING_MODEL=litellm_proxy/BAAI/bge-m3", lines)
         self.assertIn("EMBEDDING_MAX_STR_NUM=10", lines)
 
 
 class TemplatePatchTests(unittest.TestCase):
     def test_patch_switches_to_next_open_conventions(self) -> None:
         patched = patch_template_text(TEMPLATE_EXCERPT, threads=4)
-        self.assertIn('["Ref($open, -2)/Ref($open, -1) - 1"]', patched)
+        self.assertIn('["Ref($open, -11)/Ref($open, -1) - 1"]', patched)
         self.assertIn("deal_price: open", patched)
         self.assertIn("open_cost: 0.0003", patched)
         self.assertIn("close_cost: 0.0013", patched)
         self.assertIn("            num_threads: 4\n", patched)
         self.assertNotIn("$close", patched)
+        self.assertIn("market: &market csi300\n", patched)
         self.assertEqual(patched, patch_template_text(patched, threads=4))
+
+    def test_patch_points_the_backtest_at_the_bundle_universe(self) -> None:
+        patched = patch_template_text(TEMPLATE_EXCERPT, threads=16, market="main")
+        self.assertIn("market: &market main\n", patched)
+        self.assertNotIn("csi300", patched)
+
+    # Break caught: dropping only the feature lines, which makes Alpha158DL fall back to its own default features.
+    def test_static_baseline_replaces_alpha158_with_a_label_loader_and_the_stored_set(self) -> None:
+        path = "/home/u/work/git_ignore_folder/rquant_baseline_factors.parquet"
+        patched = static_baseline(LOADER_EXCERPT, path)
+        self.assertNotIn("Alpha158DL", patched)
+        self.assertNotIn("feature_expressions", patched)
+        expected = (
+            "                - class: qlib.data.dataset.loader.QlibDataLoader\n"
+            "                  kwargs:\n"
+            "                    config:\n"
+            "                        label: \n"
+            '                            - ["Ref($open, -11)/Ref($open, -1) - 1"]\n'
+            '                            - ["LABEL0"]\n'
+            "                - class: qlib.data.dataset.loader.StaticDataLoader\n"
+            "                  kwargs:\n"
+            f'                    config: "{path}"\n'
+            "                - class: qlib.data.dataset.loader.StaticDataLoader\n"
+        )
+        self.assertIn(expected, patched)
+        self.assertIn('config: "combined_factors_df.parquet"', patched)
+        self.assertEqual(patched, static_baseline(patched, path))
+        with self.assertRaises(ValueError):
+            static_baseline(LOADER_EXCERPT.replace("feature:", "features:"), path)
 
     def test_patch_rejects_unrecognized_template(self) -> None:
         with self.assertRaises(ValueError):
@@ -94,6 +174,257 @@ class TemplatePatchTests(unittest.TestCase):
             text = (root / "conf_baseline.yaml").read_text(encoding="utf-8")
             self.assertIn("num_threads: 8", text)
             self.assertEqual(TEMPLATE_EXCERPT, (root / "conf_baseline.yaml.orig").read_text(encoding="utf-8"))
+
+
+class EmbeddingPatchTests(unittest.TestCase):
+    def test_embedding_requests_are_batched_and_patch_is_idempotent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            backend = Path(temporary) / "litellm.py"
+            original = "def _create_embedding_inner_function(self, input_content_list):\n" + EMBEDDING_ORIGINAL
+            backend.write_text(original, encoding="utf-8")
+            patch_embedding_batches(backend)
+            patch_embedding_batches(backend)
+            text = backend.read_text(encoding="utf-8")
+            self.assertEqual(1, text.count("for start in range(0, len(input_content_list), step):"))
+            self.assertIn("input=input_content_list[start : start + step],", text)
+            self.assertEqual(original, (Path(temporary) / "litellm.py.orig").read_text(encoding="utf-8"))
+
+    def test_unrecognized_backend_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            backend = Path(temporary) / "litellm.py"
+            backend.write_text("def something_else():\n    pass\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                patch_embedding_batches(backend)
+
+
+class FactorRunnerPatchTests(unittest.TestCase):
+    def test_runner_calls_the_novelty_screen_and_keeps_missing_values(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            runner = Path(temporary) / "factor_runner.py"
+            runner.write_text("def develop(self, exp):\n" + DEDUPLICATION_ORIGINAL, encoding="utf-8")
+            source = Path(temporary) / "rdagent_novelty.py"
+            source.write_text("def screen_new_factors(new, accepted=None):\n    return new, []\n", encoding="utf-8")
+            patch_factor_runner(runner, source)
+            patch_factor_runner(runner, source)
+            text = runner.read_text(encoding="utf-8")
+            self.assertEqual(1, text.count("screen_new_factors(new_factors, SOTA_factor, codes=codes)"))
+            self.assertNotIn(".dropna()", text)
+            self.assertEqual(source.read_text(encoding="utf-8"), (Path(temporary) / "rquant_novelty.py").read_text())
+
+    def test_label_runs_open_to_open_over_the_horizon(self) -> None:
+        self.assertEqual('["Ref($open, -11)/Ref($open, -1) - 1"]', label_expression(10))
+        self.assertEqual('["Ref($open, -2)/Ref($open, -1) - 1"]', label_expression(1))
+        self.assertIn(label_expression(5), patch_template_text(TEMPLATE_EXCERPT, threads=4, label_days=5))
+
+
+@unittest.skipUnless(HAS_QLIB, "pandas is required")
+class NoveltyScreenTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        self.pd = pd
+        rng = np.random.default_rng(0)
+        dates = pd.bdate_range("2020-01-01", periods=30)
+        instruments = [f"SH6000{number:02d}" for number in range(40)]
+        self.index = pd.MultiIndex.from_product([dates, instruments], names=["datetime", "instrument"])
+        size = len(self.index)
+        self.base = rng.normal(size=size)
+        self.reference = pd.DataFrame({"qlib_alpha158.STD5": self.base}, index=self.index)
+        sparse = rng.normal(size=size)
+        sparse[: size // 2] = np.nan
+        self.new = pd.DataFrame(
+            {
+                "near_copy": -self.base + rng.normal(scale=0.1, size=size),
+                "fresh": rng.normal(size=size),
+                "sparse": sparse,
+            },
+            index=self.index,
+        )
+
+    def test_rejects_copies_of_reference_factors_and_sparse_factors(self) -> None:
+        from rquant.integrations.rdagent_novelty import screen_new_factors
+
+        kept, rejected = screen_new_factors(self.new, None, self.reference)
+        self.assertEqual(["fresh"], list(kept.columns))
+        self.assertEqual(2, len(rejected))
+        self.assertIn("qlib_alpha158.STD5", rejected[0])
+        self.assertTrue(rejected[0].startswith("near_copy: rank correlation -0.9"))
+        self.assertIn("50%", rejected[1])
+
+    def test_rejects_market_wide_values_identities_and_look_ahead(self) -> None:
+        import numpy as np
+
+        from rquant.integrations.rdagent_novelty import screen_new_factors
+
+        days = self.index.get_level_values("datetime")
+        rng = np.random.default_rng(1)
+        market = self.pd.Series(rng.normal(size=days.nunique()), index=days.unique())
+        new = self.pd.DataFrame(
+            {
+                "market_skew": market.reindex(days).to_numpy(),
+                "amount_ratio": 1.0 + rng.normal(scale=1e-7, size=len(self.index)),
+                "future_ic": rng.normal(size=len(self.index)),
+                "fresh": rng.normal(size=len(self.index)),
+            },
+            index=self.index,
+        )
+        codes = {"future_ic": "ret = df['$close'].shift(-5) / df['$close'] - 1\n", "fresh": "x.shift(1)\n"}
+        kept, rejected = screen_new_factors(new, None, self.reference, codes=codes)
+        self.assertEqual(["fresh"], list(kept.columns))
+        self.assertTrue(rejected[0].startswith("market_skew: on a typical day only 2% of stocks"))
+        self.assertTrue(rejected[1].startswith("amount_ratio: its values are practically identical"))
+        self.assertIn("reads future rows ('shift(-')", rejected[2])
+
+    def test_compares_with_accepted_factors_without_reference(self) -> None:
+        from rquant.integrations.rdagent_novelty import screen_new_factors
+
+        accepted = self.pd.DataFrame({"momentum_10d": self.base}, index=self.index)
+        kept, rejected = screen_new_factors(self.new[["near_copy", "fresh"]], accepted, None)
+        self.assertEqual(["fresh"], list(kept.columns))
+        self.assertIn("accepted.momentum_10d", rejected[0])
+
+    def test_rank_correlation_ignores_level_and_scale(self) -> None:
+        from rquant.integrations.rdagent_novelty import rank_correlation
+
+        left = self.pd.DataFrame({"a": self.base}, index=self.index)
+        right = self.pd.DataFrame({"b": self.base**3 * 10 + 5}, index=self.index)
+        self.assertAlmostEqual(1.0, float(rank_correlation(left, right).loc["a", "b"]), places=6)
+
+
+LEAK_FREE_CODE = """\
+import pandas as pd
+df = pd.read_hdf("daily_pv.h5", key="data")
+ret = df.groupby(level="instrument")["$close"].pct_change()
+factor = ret.groupby(level="instrument").rolling(5).mean().droplevel(0).sort_index()
+factor.to_frame("past_mean").to_hdf("result.h5", key="data")
+"""
+# A day's next-day return: reads one row ahead.
+SHIFT_LEAK_CODE = LEAK_FREE_CODE.replace(
+    'pct_change()', 'pct_change().groupby(level="instrument").shift(-1)'
+)
+# Standardised with the whole sample's mean and spread: every value depends on the last days.
+SAMPLE_LEAK_CODE = """\
+import pandas as pd
+df = pd.read_hdf("daily_pv.h5", key="data")
+x = df["$close"] / df.groupby(level="instrument")["$close"].transform("mean")
+x.to_frame("whole_sample").to_hdf("result.h5", key="data")
+"""
+# Intraday bars: the next bar's return inside the same day is known at the close, so it is not a leak.
+INTRADAY_CODE = """\
+import pandas as pd
+bars = pd.read_hdf("intraday_bars.h5", key="data")
+day = bars.index.get_level_values("datetime").normalize()
+instrument = bars.index.get_level_values("instrument")
+nxt = bars["$close"].groupby([day, instrument]).shift(-1) / bars["$close"] - 1
+daily = nxt.groupby([day, instrument]).mean()
+daily.index = daily.index.set_names(["datetime", "instrument"])
+daily.to_frame("intraday").to_hdf("result.h5", key="data")
+"""
+
+
+@unittest.skipUnless(HAS_TABLES, "pandas and PyTables are required")
+class FutureLeakTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        self.temporary = tempfile.TemporaryDirectory()
+        self.data = Path(self.temporary.name) / "debug"
+        self.data.mkdir()
+        rng = np.random.default_rng(3)
+        dates = pd.bdate_range("2021-01-04", periods=80)
+        instruments = [f"SH6000{number:02d}" for number in range(30)]
+        index = pd.MultiIndex.from_product([dates, instruments], names=["datetime", "instrument"])
+        close = np.exp(rng.normal(scale=0.02, size=(len(dates), len(instruments))).cumsum(axis=0)).reshape(-1)
+        pd.DataFrame({"$close": close}, index=index).to_hdf(self.data / "daily_pv.h5", key="data")
+        stamps = [day + pd.Timedelta(hours=hour) for day in dates for hour in (10, 11, 14, 15)]
+        bar_index = pd.MultiIndex.from_product([stamps, instruments], names=["datetime", "instrument"])
+        bars = pd.DataFrame({"$close": rng.lognormal(size=len(bar_index))}, index=bar_index)
+        bars.to_hdf(self.data / "intraday_bars.h5", key="data")
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_rerun_without_the_last_days_finds_reads_of_future_rows(self) -> None:
+        from rquant.integrations.rdagent_novelty import future_leak_check
+
+        self.assertEqual((True, None), future_leak_check(LEAK_FREE_CODE, self.data))
+        self.assertEqual((True, None), future_leak_check(INTRADAY_CODE, self.data))
+        checked, reason = future_leak_check(SHIFT_LEAK_CODE, self.data)
+        self.assertTrue(checked)
+        self.assertIn("reads future rows: removing the data after", reason)
+        checked, reason = future_leak_check(SAMPLE_LEAK_CODE, self.data)
+        self.assertTrue(checked)
+        self.assertIn("changed 100.00% of its earlier values", reason)
+        self.assertEqual((False, None), future_leak_check("raise SystemExit(1)\n", self.data))
+
+    def test_screen_runs_the_check_and_falls_back_to_the_code(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        from rquant.integrations.rdagent_novelty import screen_new_factors
+
+        rng = np.random.default_rng(4)
+        index = pd.MultiIndex.from_product(
+            [pd.bdate_range("2021-01-04", periods=30), [f"SH6000{number:02d}" for number in range(40)]],
+            names=["datetime", "instrument"],
+        )
+        new = pd.DataFrame(rng.normal(size=(len(index), 4)), index=index, columns=["a", "b", "c", "d"])
+        codes = {
+            "a": LEAK_FREE_CODE,
+            "b": SHIFT_LEAK_CODE,
+            "c": INTRADAY_CODE,
+            # Fails to run, so the check falls back to reading the code.
+            "d": "import nothing_here\nx.shift(-2)\n",
+        }
+        previous = os.environ.get("RQUANT_LEAK_DATA")
+        os.environ["RQUANT_LEAK_DATA"] = str(self.data)
+        try:
+            kept, rejected = screen_new_factors(new, None, None, codes=codes)
+        finally:
+            if previous is None:
+                os.environ.pop("RQUANT_LEAK_DATA")
+            else:
+                os.environ["RQUANT_LEAK_DATA"] = previous
+        self.assertEqual(["a", "c"], list(kept.columns))
+        self.assertTrue(rejected[0].startswith("b: it reads future rows: removing the data after"))
+        self.assertTrue(rejected[1].startswith("d: its code reads future rows ('shift(-')"))
+
+
+class CacheRetirementTests(unittest.TestCase):
+    def test_cache_moves_aside_only_when_settings_change(self) -> None:
+        from rquant.integrations.rdagent_setup import retire_stale_cache
+
+        with tempfile.TemporaryDirectory() as temporary:
+            workdir = Path(temporary)
+            (workdir / "pickle_cache").mkdir()
+            self.assertIsNotNone(retire_stale_cache(workdir, {"label": "10d"}))
+            (workdir / "pickle_cache").mkdir()
+            self.assertIsNone(retire_stale_cache(workdir, {"label": "10d"}))
+            self.assertTrue((workdir / "pickle_cache").exists())
+            moved = retire_stale_cache(workdir, {"label": "5d"})
+            self.assertTrue(moved.name.startswith("pickle_cache.stale-"))
+            self.assertFalse((workdir / "pickle_cache").exists())
+
+    def test_first_setup_creates_the_working_directory(self) -> None:
+        from rquant.integrations.rdagent_setup import SETUP_RECORD, retire_stale_cache
+
+        with tempfile.TemporaryDirectory() as temporary:
+            workdir = Path(temporary) / "rdagent-work"
+            self.assertIsNone(retire_stale_cache(workdir, {"label": "10d"}))
+            self.assertTrue((workdir / SETUP_RECORD).exists())
+
+
+class WriteEnvTests(unittest.TestCase):
+    def test_windows_line_endings_do_not_reach_the_key(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "rdagent.env"
+            source.write_bytes(b"CHAT_MODEL=dashscope/qwen-plus\r\nDASHSCOPE_API_KEY=\r\n")
+            target = Path(temporary) / ".env"
+            write_env(source, target)
+            self.assertEqual(b"CHAT_MODEL=dashscope/qwen-plus\nDASHSCOPE_API_KEY=\n", target.read_bytes())
+            self.assertEqual(0o600, target.stat().st_mode & 0o777)
 
 
 @unittest.skipUnless(HAS_QLIB, "pandas, pyarrow and pyqlib are required")
@@ -124,10 +455,21 @@ class ExportTests(unittest.TestCase):
         for offset, name in enumerate(members):
             directory = self.qlib / "features" / name.lower()
             directory.mkdir(parents=True)
-            for field in ("open", "close", "high", "low", "volume", "factor"):
+            for field in ("open", "close", "high", "low", "volume", "amount", "vwap", "factor"):
                 values = np.arange(len(calendar), dtype=np.float32) + offset * 100
                 np.concatenate((np.asarray([0], dtype=np.float32), values)).tofile(directory / f"{field}.day.bin")
         (self.qlib / "manifest.json").write_text(json.dumps({"fingerprint": "qlib-v1"}), encoding="utf-8")
+        self.factors = self.root / "factors"
+        store = self.factors / "qlib_alpha158"
+        (store / "year=2020").mkdir(parents=True)
+        rows = pd.DataFrame(
+            [(day, name) for day in calendar for name in ("SH600000", "SZ000001")], columns=["datetime", "instrument"]
+        )
+        rows["KMID"] = np.arange(len(rows), dtype=np.float32)
+        rows.to_parquet(store / "year=2020" / "factors.parquet", index=False)
+        (store / "manifest.json").write_text(
+            json.dumps({"status": "complete", "fingerprint": "alpha158-v1"}), encoding="utf-8"
+        )
         self.window = MiningWindow(
             train_start=date(2020, 1, 1),
             train_end=date(2020, 1, 31),
@@ -142,7 +484,8 @@ class ExportTests(unittest.TestCase):
 
     def test_export_cuts_at_mining_end_and_keeps_point_in_time_members(self) -> None:
         output = self.root / "bundle"
-        manifest = RDAgentExporter(self.qlib, output).export(self.window, debug_instruments=1)
+        exporter = RDAgentExporter(self.qlib, output, factor_root=self.factors, reference_sets=("qlib_alpha158",))
+        manifest = exporter.export(self.window, debug_instruments=1, reference_dates=10)
 
         frame = self.pd.read_parquet(output / "factor_source_data" / "daily_pv.parquet")
         self.assertEqual(["datetime", "instrument"], list(frame.index.names))
@@ -161,9 +504,152 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(2, manifest["full"]["instruments"])
         self.assertEqual("2020-03-13", manifest["full"]["end"])
         self.assertTrue((output / "rdagent_setup.py").exists())
+        self.assertNotIn("$factor", list(frame.columns))
+        readme = (output / "README.md").read_text(encoding="utf-8")
+        for field in PV_FIELDS:
+            self.assertIn(f"{field}:", readme)
+        self.assertNotIn(b"\r", (output / "rdagent.env").read_bytes())
         env_lines = (output / "rdagent.env").read_text(encoding="utf-8").splitlines()
         self.assertIn("QLIB_FACTOR_TEST_END=2020-03-13", env_lines)
         self.assertEqual(manifest, json.loads((output / "manifest.json").read_text(encoding="utf-8")))
+        reference = self.pd.read_parquet(output / "reference_factors.parquet")
+        self.assertEqual(["qlib_alpha158.KMID"], list(reference.columns))
+        reference_days = reference.index.get_level_values("datetime").unique()
+        self.assertTrue(10 <= len(reference_days) <= 20)
+        self.assertLessEqual(reference_days.max(), self.pd.Timestamp("2020-03-13"))
+        self.assertEqual({"fingerprint": "alpha158-v1", "factors": 1}, manifest["reference"]["sets"]["qlib_alpha158"])
+        self.assertIn("compared with 1 existing factors (Qlib Alpha158)", readme)
+        self.assertTrue((output / "rdagent_novelty.py").exists())
+
+    def test_export_writes_the_baseline_set_as_static_loader_features(self) -> None:
+        import numpy as np
+
+        store = self.factors / "jq240"
+        (store / "year=2020").mkdir(parents=True)
+        calendar = self.pd.bdate_range("2020-01-01", "2020-03-31")
+        rows = self.pd.DataFrame(
+            [(day, name) for day in calendar for name in ("SH600000", "SZ000001")], columns=["datetime", "instrument"]
+        )
+        rows["jq_001"] = np.arange(len(rows), dtype=np.float64)
+        rows.loc[3, "jq_001"] = np.inf
+        rows.loc[4, "jq_001"] = 1e300
+        rows.to_parquet(store / "year=2020" / "factors.parquet", index=False)
+        manifest_text = json.dumps({"status": "complete", "fingerprint": "jq-v1"})
+        (store / "manifest.json").write_text(manifest_text, encoding="utf-8")
+        output = self.root / "bundle"
+        manifest = RDAgentExporter(self.qlib, output, factor_root=self.factors, baseline_set="jq240").export(
+            self.window, debug_instruments=1
+        )
+
+        baseline = self.pd.read_parquet(output / manifest["baseline"]["file"])
+        self.assertEqual([("feature", "jq240.jq_001")], list(baseline.columns))
+        self.assertEqual(["datetime", "instrument"], list(baseline.index.names))
+        self.assertEqual("float32", str(baseline.dtypes.iloc[0]))
+        dates = baseline.index.get_level_values("datetime")
+        self.assertEqual((self.pd.Timestamp("2020-01-01"), self.pd.Timestamp("2020-03-13")), (dates.min(), dates.max()))
+        self.assertEqual(2, int(baseline.iloc[:, 0].isna().sum()))
+        self.assertEqual({"set": "jq240", "fingerprint": "jq-v1", "factors": 1}, {
+            key: manifest["baseline"][key] for key in ("set", "fingerprint", "factors")
+        })
+
+    def _minute_sources(self) -> tuple[Path, Path]:
+        """minute_daily statistics for January-March 2020 and a raw one-minute index for SH600000 and SZ000001."""
+        import numpy as np
+        import pandas as pd
+
+        from rquant.data.minutes import MINUTE_DAILY_NAMES, MINUTE_DAILY_VERSION, SYNC_INDEX
+        from rquant.io import sha256_file, stable_hash
+
+        canonical = self.root / "canonical"
+        months = {}
+        for month in ("202001", "202002", "202003"):
+            days = pd.bdate_range(f"{month[:4]}-{month[4:]}-01", periods=20)
+            days = days[days.strftime("%Y%m") == month]
+            frame = pd.DataFrame(
+                [(name, day) for day in days for name in ("SH600000", "SZ000001", "SH601999")],
+                columns=["instrument", "datetime"],
+            )
+            for number, name in enumerate(MINUTE_DAILY_NAMES):
+                frame[name] = np.arange(len(frame), dtype=float) + number
+            path = canonical / "minute_daily" / f"month={month}" / "data.parquet"
+            path.parent.mkdir(parents=True)
+            frame.to_parquet(path, index=False)
+            months[month] = {"sha256": sha256_file(path), "stock_days": len(frame)}
+        manifest = {
+            "status": "complete",
+            "version": MINUTE_DAILY_VERSION,
+            "fields": list(MINUTE_DAILY_NAMES),
+            "months": months,
+        }
+        manifest["fingerprint"] = stable_hash(manifest)
+        (canonical / "minute_daily" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        raw = self.root / "raw"
+        rows = []
+        for name, code in (("SH600000", "600000.SH"), ("SZ000001", "000001.SZ")):
+            for month in ("202002", "202003"):
+                days = pd.bdate_range(f"{month[:4]}-{month[4:]}-01", periods=25)
+                days = days[days.strftime("%Y%m") == month]
+                stamps = [
+                    day + pd.Timedelta(minutes=minute)
+                    for day in days
+                    for minute in [570, *range(571, 691), *range(781, 901)]
+                ]
+                minute = pd.DataFrame(
+                    {
+                        "ts_code": code,
+                        "trade_time": [f"{stamp:%Y-%m-%d %H:%M:%S}" for stamp in stamps],
+                        "open": 10.0,
+                        "high": 11.0,
+                        "low": 9.0,
+                        "close": 10.0,
+                        "vol": 100.0,
+                        "amount": 1000.0,
+                    }
+                )
+                relative = f"stk_mins/{name}/{month}/data.parquet"
+                (raw / relative).parent.mkdir(parents=True)
+                minute.to_parquet(raw / relative, index=False)
+                rows.append({"instrument": name, "month": month, "path": relative})
+        pd.DataFrame(rows).to_parquet(raw / SYNC_INDEX, index=False)
+        return canonical, raw
+
+    def test_export_adds_minute_statistics_and_adjusted_intraday_bars(self) -> None:
+        canonical, raw = self._minute_sources()
+        output = self.root / "bundle"
+        exporter = RDAgentExporter(
+            self.qlib, output, canonical_root=canonical, raw_root=raw, intraday_minutes=30, workers=1
+        )
+        manifest = exporter.export(self.window, debug_instruments=1, reference_dates=10)
+
+        self.assertEqual(["daily_pv", "intraday_bars", "minute_daily"], manifest["files"])
+        minute_daily = self.pd.read_parquet(output / "factor_source_data" / "minute_daily.parquet")
+        self.assertEqual(["datetime", "instrument"], list(minute_daily.index.names))
+        self.assertIn("$rv", minute_daily.columns)
+        # Only point-in-time members, and nothing after the mining end.
+        self.assertEqual(["SH600000", "SZ000001"], sorted(minute_daily.index.get_level_values("instrument").unique()))
+        self.assertEqual(self.pd.Timestamp("2020-03-13"), minute_daily.index.get_level_values("datetime").max())
+
+        bars = self.pd.read_parquet(output / "factor_source_data" / "intraday_bars.parquet")
+        self.assertEqual(["$open", "$high", "$low", "$close", "$volume", "$amount"], list(bars.columns))
+        self.assertEqual(self.pd.Timestamp("2020-03-13 15:00"), bars.index.get_level_values("datetime").max())
+        # Adjusted with the day's $factor: SZ000001's factor on 2020-02-03 is 100 + its day number (23).
+        day = bars.xs("SZ000001", level="instrument").loc["2020-02-03"]
+        self.assertEqual(8, len(day))
+        factor = 100.0 + 23
+        self.assertAlmostEqual(10.0 * factor, float(day["$close"].iloc[-1]), places=2)
+        # The first bar holds the 09:30 auction and 09:31-10:00: 31 minutes of 100 shares.
+        self.assertAlmostEqual(3100.0 / factor, float(day["$volume"].iloc[0]), places=3)
+        self.assertAlmostEqual(30000.0, float(day["$amount"].iloc[1]), places=2)
+
+        debug = self.pd.read_parquet(output / "factor_source_data_debug" / "intraday_bars.parquet")
+        self.assertEqual(1, debug.index.get_level_values("instrument").nunique())
+        readme = (output / "README.md").read_text(encoding="utf-8")
+        self.assertIn('"minute_daily.h5"', readme)
+        self.assertIn("$rv: realised volatility", readme)
+        self.assertIn("10:00, 10:30, 11:00, 11:30, 13:30, 14:00, 14:30, 15:00", readme)
+        self.assertIn("**The factor must be daily.**", readme)
+        self.assertIn("Passing `columns=` or `where=` to `pd.read_hdf`", readme)
 
     def test_export_rejects_mining_end_beyond_data(self) -> None:
         window = MiningWindow(
@@ -183,16 +669,14 @@ class ExportTests(unittest.TestCase):
     def test_setup_converts_bundle_to_rdagent_hdf5(self) -> None:
         output = self.root / "bundle"
         RDAgentExporter(self.qlib, output).export(self.window, debug_instruments=1)
-        readme = self.root / "README.md"
-        readme.write_text("data description", encoding="utf-8")
         workdir = self.root / "work"
 
-        rows = convert_data(output, workdir, readme)
+        rows = convert_data(output, workdir, output / "README.md")
 
         target = workdir / "git_ignore_folder" / "factor_implementation_source_data"
         restored = self.pd.read_hdf(target / "daily_pv.h5", key="data")
-        self.assertEqual(rows["git_ignore_folder/factor_implementation_source_data"], len(restored))
-        self.assertEqual("data description", (target / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual(rows["git_ignore_folder/factor_implementation_source_data/daily_pv.h5"], len(restored))
+        self.assertIn("$amount:", (target / "README.md").read_text(encoding="utf-8"))
         self.assertTrue(
             (workdir / "git_ignore_folder" / "factor_implementation_source_data_debug" / "daily_pv.h5").exists()
         )

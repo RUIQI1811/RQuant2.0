@@ -28,7 +28,15 @@ from rquant.factors.engine import (
     validate_factor_frame,
 )
 from rquant.factors.evaluation import FactorEvaluationConfig, FactorEvaluator
-from rquant.integrations.rdagent import RDAgentExporter, default_mining_window
+from rquant.integrations.rdagent import (
+    DEFAULT_REFERENCE_DATES,
+    DEFAULT_REFERENCE_SETS,
+    MAIN_REFERENCE_SETS,
+    MiningWindow,
+    RDAgentExporter,
+    default_mining_window,
+    minute_mining_window,
+)
 from rquant.io import atomic_write_json, sha256_file, stable_hash
 from rquant.reporting import build_report
 from rquant.runs import RunContext
@@ -230,6 +238,57 @@ def build_parser() -> argparse.ArgumentParser:
     rdagent_export.add_argument(
         "--debug-instruments", type=int, default=100, help="Instruments in RD-Agent's quick debug data (default 100)"
     )
+    rdagent_export.add_argument(
+        "--reference-sets",
+        default="auto",
+        help="Built factor sets RD-Agent's new factors must differ from, comma-separated ('' for none; default "
+        f"{','.join(MAIN_REFERENCE_SETS)} on main/sh_main, else {','.join(DEFAULT_REFERENCE_SETS)})",
+    )
+    rdagent_export.add_argument(
+        "--baseline-set",
+        default="jq240",
+        help="Built factor set RD-Agent's backtests use in place of its 20 Alpha158 features ('' keeps Alpha158; "
+        "default jq240)",
+    )
+    rdagent_export.add_argument(
+        "--minute-daily",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Export the daily statistics of one-minute bars as minute_daily.h5 (default on; needs "
+        "`rquant data build-minute-daily`)",
+    )
+    rdagent_export.add_argument(
+        "--intraday-minutes",
+        type=int,
+        default=30,
+        help="Also export one-minute bars aggregated to bars of this length as intraday_bars.h5; 0 for none "
+        "(default 30)",
+    )
+    rdagent_export.add_argument(
+        "--train-start",
+        type=_date,
+        help="First training day (default 2016-10-01 with minute data, else data.formal_start)",
+    )
+    rdagent_export.add_argument(
+        "--valid-start",
+        type=_date,
+        help="First validation day (default: two years before the mining end's year with minute data, else four)",
+    )
+    rdagent_export.add_argument(
+        "--test-start",
+        type=_date,
+        help="First test day; RD-Agent picks factors on the test years (default: the year before the mining end's "
+        "with minute data, else two years before)",
+    )
+    rdagent_export.add_argument(
+        "--workers", type=int, default=8, help="Processes aggregating minute bars (default 8)"
+    )
+    rdagent_export.add_argument(
+        "--reference-dates",
+        type=int,
+        default=DEFAULT_REFERENCE_DATES,
+        help=f"Trading days sampled for the novelty screen's correlations (default {DEFAULT_REFERENCE_DATES})",
+    )
     rdagent_export.set_defaults(handler=_rdagent_export, run_category="rdagent-export")
     return parser
 
@@ -348,7 +407,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1740,
+        len(get_catalog().specs) == 1743,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -747,16 +806,70 @@ def _walk_forward(args: argparse.Namespace) -> int:
 def _rdagent_export(args: argparse.Namespace) -> int:
     def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
         formal_start = _date_value(config.get("data", {}).get("formal_start", "2010-01-01"))
-        window = default_mining_window(formal_start, args.mining_end)
+        minutes = bool(args.minute_daily or args.intraday_minutes)
+        if minutes:
+            window = minute_mining_window(args.mining_end)
+        else:
+            window = default_mining_window(formal_start, args.mining_end)
+        window = _override_window(window, args.train_start, args.valid_start, args.test_start)
+        universe = _universe(config)
         output = Path(args.output).expanduser() if args.output else paths.data / "rdagent"
         if not output.is_absolute():
             output = paths.root / output
         run.add_input("qlib_manifest", _fingerprint(paths.qlib / "manifest.json"))
-        exporter = RDAgentExporter(paths.qlib, output, universe=_universe(config))
-        manifest = exporter.export(window, debug_instruments=args.debug_instruments)
+        if args.reference_sets == "auto":
+            reference_sets = MAIN_REFERENCE_SETS if universe in ("main", "sh_main") else DEFAULT_REFERENCE_SETS
+        else:
+            reference_sets = tuple(name.strip() for name in args.reference_sets.split(",") if name.strip())
+        unknown = sorted(set(reference_sets) - set(_factor_sets()))
+        if unknown:
+            raise ValueError(f"Unknown factor sets: {', '.join(unknown)}")
+        baseline_set = args.baseline_set.strip() or None
+        if baseline_set is not None and baseline_set not in _factor_sets():
+            raise ValueError(f"Unknown factor set: {baseline_set}")
+        for name in sorted({*reference_sets, *([baseline_set] if baseline_set else [])}):
+            run.add_input(f"factors_{name}", _fingerprint(paths.factors / name / "manifest.json"))
+        if args.minute_daily:
+            run.add_input("minute_daily", _fingerprint(paths.canonical / "minute_daily" / "manifest.json"))
+        if args.intraday_minutes:
+            run.add_input("stk_mins", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        exporter = RDAgentExporter(
+            paths.qlib,
+            output,
+            universe=universe,
+            factor_root=paths.factors,
+            reference_sets=reference_sets,
+            canonical_root=paths.canonical if args.minute_daily else None,
+            raw_root=paths.raw if args.intraday_minutes else None,
+            intraday_minutes=args.intraday_minutes,
+            workers=args.workers,
+            baseline_set=baseline_set,
+        )
+        manifest = exporter.export(
+            window, debug_instruments=args.debug_instruments, reference_dates=args.reference_dates
+        )
         return {"output": str(output), **manifest}
 
     return _run(args, action)
+
+
+def _override_window(
+    window: MiningWindow, train_start: date | None, valid_start: date | None, test_start: date | None
+) -> MiningWindow:
+    """Move the starts of the mining segments; each segment then ends the day before the next one starts."""
+    from datetime import timedelta
+
+    train_start = train_start or window.train_start
+    valid_start = valid_start or window.valid_start
+    test_start = test_start or window.test_start
+    return MiningWindow(
+        train_start=train_start,
+        train_end=valid_start - timedelta(days=1),
+        valid_start=valid_start,
+        valid_end=test_start - timedelta(days=1),
+        test_start=test_start,
+        test_end=window.test_end,
+    )
 
 
 def _resolve_report_run_directory(runs_root: str | Path, run_id: str) -> Path:
