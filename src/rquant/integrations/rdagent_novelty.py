@@ -43,6 +43,11 @@ LEAK_KEEP_SHARE = 0.75
 # A shift(-1) changes one value per stock (about 0.3% of two years); allow only float noise far below that.
 LEAK_MAX_CHANGED_SHARE = 0.0005
 LEAK_TIMEOUT_SECONDS = 900
+# Intraday factors (``RQUANT_LEAK_INTRADAY_CUT=HH:MM``): the rerun also keeps the cut day's bars up to that time, and
+# that day's daily rows only with their values blanked (they are known at its close). A same-day read of a later bar
+# changes one decision minute of the cut day per stock, a few percent of that day's values, so the cut day has its own
+# tolerance.
+LEAK_MAX_CHANGED_SHARE_CUT_DAY = 0.005
 # A factor must take at least this share of distinct values across the stocks of a typical day ...
 MIN_DISTINCT_SHARE = 0.05
 # ... and spread by more than this relative to its typical size (amount / (volume * vwap) is 1 up to rounding).
@@ -82,12 +87,14 @@ def screen_new_factors(
     others = pd.concat(comparisons, axis=1) if comparisons else None
     correlation = rank_correlation(sample, others) if others is not None else None
 
+    allow_flat = os.environ.get("RQUANT_ALLOW_FLAT", "0") == "1"
+    intraday_cut = os.environ.get("RQUANT_LEAK_INTRADAY_CUT") or None
     leak_check = os.environ.get("RQUANT_LEAK_CHECK", "1") != "0"
     leak_data = Path(os.environ.get("RQUANT_LEAK_DATA", DEFAULT_LEAK_DATA)).expanduser()
     kept, rejected = [], []
     for column in new.columns:
         code = (codes or {}).get(column, "")
-        flat = _flat_reason(sample[column])
+        flat = None if allow_flat else _flat_reason(sample[column])
         if flat:
             rejected.append(f"{column}: {flat}; a factor must rank stocks against each other on each day")
             continue
@@ -105,7 +112,7 @@ def screen_new_factors(
         leak, checked = None, False
         if code:
             if leak_check:
-                checked, leak = future_leak_check(code, leak_data)
+                checked, leak = future_leak_check(code, leak_data, intraday_cut=intraday_cut)
             if not checked:
                 match = LOOK_AHEAD.search(code)
                 if match:
@@ -118,13 +125,23 @@ def screen_new_factors(
 
 
 def future_leak_check(
-    code: str, data_folder: Path, *, timeout: int = LEAK_TIMEOUT_SECONDS, python: str = sys.executable
+    code: str,
+    data_folder: Path,
+    *,
+    timeout: int = LEAK_TIMEOUT_SECONDS,
+    python: str = sys.executable,
+    intraday_cut: str | None = None,
 ) -> tuple[bool, str | None]:
     """Run ``code`` on ``data_folder`` and on a copy without its last days; return (checked, why it leaks or None).
 
     A factor that uses only past and current data has the same values on the kept days either way. ``checked`` is
     False when the check could not be made (no data, or the code failed or returned nothing usable), so callers can
     fall back to reading the code.
+
+    With ``intraday_cut`` ("HH:MM") the copy also keeps the cut day's intraday rows stamped up to that time and blanks
+    the values of the cut day's daily rows (files whose stamps are all at midnight), and the factor's values on the cut
+    day up to that time must not change either: this catches reads of later bars of the same day and of the day's own
+    close.
     """
     import numpy as np
     import pandas as pd
@@ -138,6 +155,11 @@ def future_leak_check(
     if len(days) < 40:
         return False, None
     cut = days[int(len(days) * LEAK_KEEP_SHARE) - 1]
+    cut_stamp = None
+    if intraday_cut:
+        # The cut day is the first one removed by the daily rule; its morning is kept up to the cut time.
+        cut = days[int(len(days) * LEAK_KEEP_SHARE)]
+        cut_stamp = cut + pd.Timedelta(intraday_cut + ":00")
     with tempfile.TemporaryDirectory(prefix="rquant-leak-") as temporary:
         full_dir = Path(temporary) / "full"
         cut_dir = Path(temporary) / "cut"
@@ -146,7 +168,17 @@ def future_leak_check(
         for path in files:
             (full_dir / path.name).symlink_to(path.resolve())
             frame = pd.read_hdf(path, key="data")
-            kept = frame.index.get_level_values("datetime").normalize() <= cut
+            stamps = frame.index.get_level_values("datetime")
+            if cut_stamp is None:
+                kept = stamps.normalize() <= cut
+            elif (stamps == stamps.normalize()).all():
+                # The cut day's daily row stays, blanked: shifting it gives the previous day's values as before,
+                # while reading the day's own values (known only at its close) now gives missing values.
+                kept = stamps <= cut
+                frame = frame.copy()
+                frame.loc[stamps == cut] = float("nan")
+            else:
+                kept = stamps <= cut_stamp
             frame[kept].to_hdf(cut_dir / path.name, key="data")
         results = []
         for directory in (full_dir, cut_dir):
@@ -166,6 +198,8 @@ def future_leak_check(
     full, short = results
     if full.index.nlevels != short.index.nlevels or "datetime" not in (full.index.names or []):
         return False, None
+    if cut_stamp is not None:
+        return True, _intraday_leak(full, short, cut, cut_stamp)
     dates = short.index.get_level_values("datetime")
     short = short[dates.normalize() <= cut]
     full_dates = full.index.get_level_values("datetime")
@@ -184,6 +218,38 @@ def future_leak_check(
         f"it reads future rows: removing the data after {cut:%Y-%m-%d} changed {share:.2%} of its earlier values "
         f"(first at {first})"
     )
+
+
+def _intraday_leak(full: Any, short: Any, cut: Any, cut_stamp: Any) -> str | None:
+    """Why ``full`` and ``short`` (the rerun cut at ``cut_stamp``) disagree on days before ``cut`` or on ``cut`` up to
+    ``cut_stamp``, or None when they agree."""
+    import numpy as np
+
+    def kept(series: Any, before_day: bool) -> Any:
+        stamps = series.index.get_level_values("datetime")
+        days = stamps.normalize()
+        mask = days < cut if before_day else (days == cut) & (stamps <= cut_stamp)
+        return series[mask]
+
+    for before_day, tolerance, where in (
+        (True, LEAK_MAX_CHANGED_SHARE, f"before {cut:%Y-%m-%d}"),
+        (False, LEAK_MAX_CHANGED_SHARE_CUT_DAY, f"on {cut:%Y-%m-%d} up to {cut_stamp:%H:%M}"),
+    ):
+        left_series, right_series = kept(full, before_day), kept(short, before_day)
+        index = left_series.index.union(right_series.index)
+        if len(index) == 0:
+            continue
+        left = left_series.reindex(index).to_numpy()
+        right = right_series.reindex(index).to_numpy()
+        changed = ~np.isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=True)
+        share = changed.mean()
+        if share > tolerance:
+            first = index[np.flatnonzero(changed)[0]]
+            return (
+                f"it reads future data: removing the bars after {cut_stamp:%Y-%m-%d %H:%M} (and blanking that day's "
+                f"daily rows) changed {share:.2%} of its values {where} (first at {first})"
+            )
+    return None
 
 
 def _flat_reason(values: Any) -> str | None:

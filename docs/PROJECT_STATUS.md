@@ -140,7 +140,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| （本 PR） | 用 RD-Agent 挖底仓做 T 的日内因子（预测 30 分钟收益），合并了 #42 和 #43 | 草稿 |
+| （本 PR） | 用 RD-Agent 挖底仓做 T 的日内因子（预测 30 分钟收益，打分用做 T 分钟模型），合并了 #42 和 #43；说明见 `docs/rdagent-t0.md` | 草稿，挖掘在新 Windows 上进行 |
 | #42 | 底仓做 T 回测（分钟线日内交易：VWAP 偏离规则版和分钟模型版，`t0.py`、`t0_model.py`），叠在 #41 上 | 草稿，回测已完成，结论见第 7 节：20 万账户不做 T |
 | #43 | RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek（含 #15 的修复；截短数据重算的前视检查），叠在 #41 上；RD-Agent 挑出的因子做成 `rdagent_v1`（3 列）、`rdagent_v2`（8 列）和并集 `jq240_rdagent_v1`（236 列）、`jq240_rdagent_v2`（241 列）；挖掘对照组默认换成 jq240（`--baseline-set`），分钟日统计量加了 `bar_vol_asym`（版本 2，要重建 `minute_daily`，hf_min 也要重建） | 草稿，rdagent_v1、rdagent_v2 回测都已完成，都没有提升（结论见第 7 节） |
 | #41 | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
