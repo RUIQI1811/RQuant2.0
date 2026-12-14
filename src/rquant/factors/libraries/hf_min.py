@@ -9,8 +9,9 @@ of high-volume minutes (长江证券 structured reversal) and minute-level illiq
 independently from these public descriptions (accessed 2026-12-09); no code was copied.
 
 Inputs: ``rquant data build-minute-daily`` computes one row of intraday statistics per stock and trading day from
-Tushare ``stk_mins`` bars (``rquant.data.minutes.MINUTE_DAILY_FIELDS``); this library reads them as reference panels
-``mf_<field>``. Every statistic of day t uses only day t's bars, so it is known at t's close, like the daily bar.
+Tushare ``stk_mins`` bars (``rquant.data.minutes.MINUTE_DAILY_FIELDS``); this library reads the original 26 of
+them (``HF_MIN_STATISTICS``) as reference panels ``mf_<field>``. Every statistic of day t uses only day t's bars, so
+it is known at t's close, like the daily bar.
 
 Factors (all evaluated in KunQuant on the daily grid, missing on days without a quote):
 
@@ -30,7 +31,7 @@ import inspect
 from collections.abc import Mapping
 from typing import Any
 
-from rquant.data.minutes import MINUTE_DAILY_FIELDS, MINUTE_DAILY_NAMES
+from rquant.data.minutes import HF_MIN_STATISTICS, MINUTE_DAILY_FIELDS
 from rquant.factors.extensions import kunquant_panel as k
 from rquant.factors.libraries.base import FactorLibrary, FactorSpec
 from rquant.io import stable_hash
@@ -46,7 +47,7 @@ SPREAD = ("corr_pv", "ret_close30", "rskew", "smart_q")
 # (source name, statistic, transform, window, minimum present values, description).
 HF_MIN: tuple[tuple[str, str, str, int, int, str], ...] = (
     *((f"{name}_20", name, "mean", LONG, LONG_MIN, f"20-day mean of {DESCRIPTIONS[name]}") for name in
-      MINUTE_DAILY_NAMES),
+      HF_MIN_STATISTICS),
     *((f"{name}_5", name, "mean", SHORT, SHORT_MIN, f"5-day mean of {DESCRIPTIONS[name]}") for name in FAST),
     *((f"{name}_1", name, "day", 1, 1, f"the day's {DESCRIPTIONS[name]}") for name in DAILY),
     *((f"{name}_std20", name, "std", LONG, LONG_MIN, f"20-day standard deviation of {DESCRIPTIONS[name]}") for name
@@ -54,7 +55,7 @@ HF_MIN: tuple[tuple[str, str, str, int, int, str], ...] = (
     ("rv_shock", "rv", "shock", LONG, LONG_MIN, "the day's realised volatility over its 20-day mean"),
 )
 HF_MIN_NAMES = tuple(row[0] for row in HF_MIN)
-REFERENCE_INPUTS = tuple(f"mf_{name}" for name in MINUTE_DAILY_NAMES)
+REFERENCE_INPUTS = tuple(f"mf_{name}" for name in HF_MIN_STATISTICS)
 
 
 def rolling_nan_mean(value: Any, window: int, minimum: int) -> Any:
@@ -107,7 +108,7 @@ class HFMinLibrary(FactorLibrary):
     def load_reference_inputs(self, canonical_root: Any, dates: Any, instruments: Any) -> tuple[dict[str, Any], dict]:
         from rquant.data.minutes import minute_daily_panels
 
-        return minute_daily_panels(canonical_root, dates, instruments)
+        return minute_daily_panels(canonical_root, dates, instruments, HF_MIN_STATISTICS)
 
     def build(self, inputs: Mapping[str, Any]) -> Mapping[str, Any]:
         trading = k.notna(inputs["close"])
