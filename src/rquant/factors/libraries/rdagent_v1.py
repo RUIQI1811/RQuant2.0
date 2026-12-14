@@ -54,9 +54,11 @@ def trading_window(value: Any, trading: Any, window: int, statistic: str) -> Any
         result = "y = total / count;"
     elif statistic == "zscore":
         result = (
-            "const {T} mean = total / count; {T} squares = 0; "
-            f"for (int i = 0; i < {window}; ++i) squares += (s.ring[i] - mean) * (s.ring[i] - mean); "
-            "const {T} sd = std::sqrt(squares / (count - 1)); y = sd > 0 ? (x0 - mean) / sd : NAN;"
+            "const {T} mean = total / count; {T} squares = 0; bool flat = true; "
+            f"for (int i = 0; i < {window}; ++i) {{ squares += (s.ring[i] - mean) * (s.ring[i] - mean); "
+            "flat = flat && s.ring[i] == s.ring[0]; } "
+            # A constant window has no z-score; rounding in the mean would otherwise leave a tiny deviation.
+            "const {T} sd = std::sqrt(squares / (count - 1)); y = (!flat && sd > 0) ? (x0 - mean) / sd : NAN;"
         )
     else:
         raise ValueError(f"Unknown window statistic: {statistic}")
