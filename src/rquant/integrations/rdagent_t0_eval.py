@@ -16,9 +16,10 @@ decision minute on the same day; a factor stamped at midnight of a day counts as
 * per threshold ``c`` (25 / 40 / 60 bp): the first decision minute of a stock-day whose forecast exceeds ``c`` in
   absolute value trades one round trip in the forecast's direction (one per stock-day, as in ``t0_model``);
   ``edge_bp_c<c>`` is the mean gross return of those trips and ``trips_pct_c<c>`` the share of stock-days that trade;
-* ``annual_net_pct_200k`` / ``annual_net_pct_1m``: the best threshold's yearly net return on the traded positions,
-  ``sum(trip - cost) / stock-days x 242``, at the round-trip cost of a 200,000 / 1,000,000 yuan account holding 50
-  stocks with 0.01% commission (5 yuan minimum per order) and 0.05% stamp tax on the sell (30 bp / 10 bp).
+* ``annual_net_pct_20k`` / ``annual_net_pct_4k``: the best threshold's yearly net return on the traded positions,
+  ``sum(trip - cost) / stock-days x 242``, at the round-trip cost of a 20,000 / 4,000 yuan position per stock with
+  0.01% commission (5 yuan minimum per order) and 0.05% stamp tax on the sell (10 bp / 30 bp). The user backtests
+  T0 at 20,000 yuan per stock, so ``annual_net_pct_20k`` is the headline.
 
 The trip returns assume every pool stock-day can trade both ways (overnight shares to sell first, cash to buy first);
 ``scripts/analysis/t0_overlay.py`` measures the real book afterwards.
@@ -43,11 +44,11 @@ NEW_PREFIX = "new."
 PRE_OPEN = pd.Timedelta(hours=9, minutes=25)
 THRESHOLDS_BP = (25, 40, 60)
 TRADING_DAYS = 242
-HOLDINGS = 50
 COMMISSION = 0.0001
 MINIMUM_COMMISSION = 5.0
 STAMP_TAX = 0.0005
-ACCOUNTS = {"200k": 200_000.0, "1m": 1_000_000.0}
+# Yuan per stock traded; the first is the headline (the user backtests T0 at 20,000 yuan per stock).
+POSITIONS = {"20k": 20_000.0, "4k": 4_000.0}
 # Same model as scripts/analysis/t0_model.py.
 LGB_PARAMS = {
     "objective": "regression",
@@ -65,7 +66,7 @@ LGB_PARAMS = {
 MAX_ROUNDS = 2000
 EARLY_STOP = 100
 # What RD-Agent's feedback and trace prompts show; the first is the headline the feedback is told to improve.
-PROMPT_METRICS = ("annual_net_pct_200k", "annual_net_pct_1m", "IC", "edge_bp_c40")
+PROMPT_METRICS = ("annual_net_pct_20k", "annual_net_pct_4k", "IC", "edge_bp_c40")
 
 
 @dataclass(frozen=True)
@@ -102,9 +103,8 @@ def decision_stamps(frame: pd.DataFrame) -> pd.Series:
     return pd.to_datetime(frame["datetime"]).dt.normalize() + slot_offset(frame["slot"].to_numpy())
 
 
-def trip_cost(account: float, holdings: int = HOLDINGS) -> float:
-    """Round-trip cost as a share of the traded value for one stock's position of ``account / holdings`` yuan."""
-    value = account / holdings
+def trip_cost(value: float) -> float:
+    """Round-trip cost as a share of the traded value for a position of ``value`` yuan."""
     per_order = max(MINIMUM_COMMISSION, COMMISSION * value) / value
     return 2.0 * per_order + STAMP_TAX
 
@@ -185,18 +185,18 @@ def trade_metrics(frame: pd.DataFrame) -> dict[str, float]:
     if deciles is not None:
         means = frame[LABEL].groupby(deciles).mean()
         out["long_short_bp"] = float((means.iloc[-1] - means.iloc[0]) * 1e4)
-    best = {name: -math.inf for name in ACCOUNTS}
+    best = {name: -math.inf for name in POSITIONS}
     for bp in THRESHOLDS_BP:
         chosen = ordered[ordered["forecast"].abs() > bp / 1e4]
         first = chosen.drop_duplicates(["datetime", "instrument"], keep="first")
         trips = np.sign(first["forecast"].to_numpy()) * first[LABEL].to_numpy()
         out[f"trips_pct_c{bp}"] = 100.0 * len(trips) / stock_days if stock_days else math.nan
         out[f"edge_bp_c{bp}"] = float(trips.mean() * 1e4) if len(trips) else math.nan
-        for name, account in ACCOUNTS.items():
-            net = 100.0 * TRADING_DAYS * float((trips - trip_cost(account)).sum()) / stock_days if stock_days else 0.0
+        for name, value in POSITIONS.items():
+            net = 100.0 * TRADING_DAYS * float((trips - trip_cost(value)).sum()) / stock_days if stock_days else 0.0
             out[f"annual_net_pct_{name}_c{bp}"] = net
             best[name] = max(best[name], net)
-    for name in ACCOUNTS:
+    for name in POSITIONS:
         # Not trading at all earns nothing, so the best threshold is never below zero.
         out[f"annual_net_pct_{name}"] = max(0.0, best[name])
     return out
@@ -262,7 +262,7 @@ def evaluate(
         f"{split.test_end} ({int(metrics['rows'])} rows, {int(metrics['stock_days'])} stock-days), "
         f"{int(metrics['trees'])} trees, {time.time() - began:.0f}s.",
         "Round-trip costs: "
-        + ", ".join(f"{name} account {trip_cost(account) * 1e4:.0f} bp" for name, account in ACCOUNTS.items())
+        + ", ".join(f"{name} per stock {trip_cost(value) * 1e4:.0f} bp" for name, value in POSITIONS.items())
         + ".",
         "Test metrics: " + ", ".join(f"{key}={value:.4f}" for key, value in metrics.items()),
     ]

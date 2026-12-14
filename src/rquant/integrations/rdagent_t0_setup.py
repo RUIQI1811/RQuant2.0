@@ -61,13 +61,13 @@ ORIGINAL_RESULT_LOC = (
 )
 ORIGINAL_JUDGING = """  2. If the new factor(s) shows an improvement in the annualized return, recommend it to replace the current best result.
   3. Minor variations in other metrics are acceptable as long as the annualized return improves."""  # noqa: E501
-T0_JUDGING = """  2. The headline metric is annual_net_pct_200k: the yearly net return of the T0 trades at the round-trip cost of a 200,000 yuan account (30 bp); 0 means no threshold beats the costs. If it improves, recommend replacing the current best result. While both are 0, judge by annual_net_pct_1m (10 bp costs), then by edge_bp_c40 (gross return per trade when the forecast exceeds 40 bp) and IC.
+T0_JUDGING = """  2. The headline metric is annual_net_pct_20k: the yearly net return of the T0 trades at the round-trip cost of a 20,000 yuan position per stock (10 bp); 0 means no threshold beats the costs. If it improves, recommend replacing the current best result. While it is 0, judge by edge_bp_c40 (gross return per trade when the forecast exceeds 40 bp) and IC.
   3. Minor variations in other metrics are acceptable as long as these improve. Factors that only raise IC through small, frequent moves do not help: the trades need large 30-minute moves to cover the costs."""  # noqa: E501
 T0_BACKGROUND = """\
 The factor is a characteristic used to forecast very short-horizon intraday returns of China A-share stocks for T0 trading ("底仓做T"): a holder of a stock sells part of the position and buys it back later the same day, or buys first and sells the old shares later the same day, so the position at the close is unchanged. A-shares settle T+1, so only shares held overnight can be traded this way.
 Each number in the factor is a value of an instrument at a moment inside a trading day (or a value known before a day's open).
 At every decision minute (09:45 to 14:30, every 5 minutes) the user's LightGBM model combines the factors with its existing intraday features to forecast the stock's log return over the next 30 minutes, from the VWAP of the minute after the decision to the VWAP 30 minutes later (14:55 at the latest). A trade happens only when the forecast exceeds a threshold (25, 40 or 60 bp), at most once per stock per day.
-Round-trip costs are large compared with these returns: 30 bp for a 200,000 yuan account and 10 bp for a 1,000,000 yuan account. A useful factor therefore helps to forecast large 30-minute moves (sharp reversals or continuations, order-flow imbalances, auction and limit-price effects, pool-wide swings), not small average tilts.
+Round-trip costs are large compared with these returns: 10 bp for the user's 20,000 yuan position per stock (annual_net_pct_20k, the headline) and 30 bp for a 4,000 yuan position (annual_net_pct_4k). A useful factor therefore helps to forecast large 30-minute moves (sharp reversals or continuations, order-flow imbalances, auction and limit-price effects, pool-wide swings), not small average tilts.
 The factor is defined in the following parts:
 1. Name: The name of the factor.
 2. Description: The description of the factor.
@@ -104,7 +104,7 @@ T0_SIMULATOR = """\
 The factors are sent to the user's T0 minute model, which:
 1. joins each factor to the rows of the minute model (one row per pool stock, day and decision minute; the pool is the 300 smallest main-board stocks of each day) by its latest value at or before the decision minute on the same day;
 2. trains a LightGBM regression of the next-30-minute log return (from the next minute's VWAP to the VWAP 30 minutes later) on the existing features plus the factors over the train segment, with early stopping on the valid segment;
-3. forecasts the test segment and reports IC (mean cross-sectional rank IC per decision minute), pooled_IC, edge_bp_c25/c40/c60 (mean gross return per trade when the first forecast of a stock-day beyond 25/40/60 bp in absolute value trades in its direction), trips_pct_c* (share of stock-days that trade), and annual_net_pct_200k / annual_net_pct_1m (yearly net return of those trades on the traded positions after round-trip costs of 30 bp / 10 bp, best threshold; 0 when no threshold covers the costs).
+3. forecasts the test segment and reports IC (mean cross-sectional rank IC per decision minute), pooled_IC, edge_bp_c25/c40/c60 (mean gross return per trade when the first forecast of a stock-day beyond 25/40/60 bp in absolute value trades in its direction), trips_pct_c* (share of stock-days that trade), and annual_net_pct_20k / annual_net_pct_4k (yearly net return of those trades on the traded positions after the round-trip costs of a 20,000 / 4,000 yuan position per stock, 10 bp / 30 bp, best threshold; 0 when no threshold covers the costs).
 
 {features}"""  # noqa: E501
 T0_EXPERIMENT_SETTING = """\

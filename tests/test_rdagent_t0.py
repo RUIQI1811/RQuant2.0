@@ -27,11 +27,11 @@ class SlotTests(unittest.TestCase):
         self.assertEqual([-1], t0.offset_slot([pd.Timestamp("2020-01-02 12:00")]).tolist())
 
     def test_round_trip_costs_follow_the_five_yuan_minimum(self) -> None:
-        # 200k / 50 = 4,000 yuan: 5 yuan is 12.5 bp per order, plus 5 bp stamp tax.
-        self.assertAlmostEqual(0.0030, t0.trip_cost(200_000))
-        self.assertAlmostEqual(0.0010, t0.trip_cost(1_000_000))
+        # 4,000 yuan: 5 yuan is 12.5 bp per order, plus 5 bp stamp tax; 20,000 yuan: 2.5 bp per order.
+        self.assertAlmostEqual(0.0030, t0.trip_cost(4_000))
+        self.assertAlmostEqual(0.0010, t0.trip_cost(20_000))
         # Large positions pay the 0.01% rate.
-        self.assertAlmostEqual(0.0007, t0.trip_cost(50_000_000))
+        self.assertAlmostEqual(0.0007, t0.trip_cost(1_000_000))
 
 
 class AlignTests(unittest.TestCase):
@@ -93,8 +93,8 @@ class MetricTests(unittest.TestCase):
             .sort_values(["datetime", "instrument", "slot"])
             .drop_duplicates(["datetime", "instrument"])
         )
-        expected = 100 * 242 * (first["label"].abs() - t0.trip_cost(200_000)).sum() / 100
-        self.assertAlmostEqual(expected, metrics["annual_net_pct_200k_c25"], places=4)
+        expected = 100 * 242 * (first["label"].abs() - t0.trip_cost(20_000)).sum() / 100
+        self.assertAlmostEqual(expected, metrics["annual_net_pct_20k_c25"], places=4)
 
     def test_annual_net_is_never_below_not_trading(self) -> None:
         rng = np.random.default_rng(1)
@@ -103,8 +103,8 @@ class MetricTests(unittest.TestCase):
         frame["forecast"] = -frame["label"]
         metrics = t0.trade_metrics(frame)
         self.assertLess(metrics["IC"], -0.99)
-        self.assertLess(metrics["annual_net_pct_200k_c25"], 0.0)
-        self.assertEqual(0.0, metrics["annual_net_pct_200k"])
+        self.assertLess(metrics["annual_net_pct_4k_c25"], 0.0)
+        self.assertEqual(0.0, metrics["annual_net_pct_4k"])
 
 
 @unittest.skipUnless(HAS_LIGHTGBM, "lightgbm is required")
@@ -129,7 +129,7 @@ class EvaluateTests(unittest.TestCase):
             self.assertIn(name, rich.index)
         self.assertLess(abs(plain["IC"]), 0.1)
         self.assertGreater(rich["IC"], 0.8)
-        self.assertGreater(rich["annual_net_pct_200k"], plain["annual_net_pct_200k"])
+        self.assertGreater(rich["annual_net_pct_20k"], plain["annual_net_pct_20k"])
         self.assertIn("New factor signal: coverage 100.0%", log)
 
 
@@ -285,9 +285,9 @@ class SetupTests(unittest.TestCase):
             written = write_templates(package, Path(temporary) / "tpl", "- r5: return", t0.PROMPT_METRICS)
             prompts = yaml.safe_load(written[0].read_text(encoding="utf-8"))
             experiment = yaml.safe_load(written[1].read_text(encoding="utf-8"))
-        expected = '"annual_net_pct_200k", "annual_net_pct_1m", "IC", "edge_bp_c40"'
+        expected = '"annual_net_pct_20k", "annual_net_pct_4k", "IC", "edge_bp_c40"'
         self.assertIn(expected, prompts["hypothesis_and_feedback"])
-        self.assertIn("annual_net_pct_200k", prompts["factor_feedback_generation"]["system"])
+        self.assertIn("annual_net_pct_20k", prompts["factor_feedback_generation"]["system"])
         self.assertNotIn("annualized return improves", prompts["factor_feedback_generation"]["system"])
         self.assertEqual("Target hypothesis: {{ hypothesis_text }}", prompts["factor_feedback_generation"]["user"])
         self.assertIn("- r5: return", experiment["qlib_factor_simulator"])
