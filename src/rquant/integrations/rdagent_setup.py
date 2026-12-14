@@ -8,7 +8,8 @@ It (1) converts the exported Parquet files (``daily_pv`` and, when exported, ``m
 ``intraday_bars``) into the HDF5 folders RD-Agent reads from its working directory, (2) patches RD-Agent's Qlib factor
 templates to RQuant's trading conventions and the bundle's universe (and, when the bundle carries a baseline factor
 set, to use it in place of RD-Agent's 20 Alpha158 features), (3) patches RD-Agent to batch embedding
-requests and to screen new factors against RQuant's factor libraries (``rdagent_novelty.py``), (4) writes ``.env``
+requests, to screen new factors against RQuant's factor libraries (``rdagent_novelty.py``) and to keep new factors
+only when the model's Rank IC rises in every test year (``patch_ic_decision``), (4) writes ``.env``
 from the bundle's template when none exists, and (5) checks the Qlib provider RD-Agent backtests against. It only
 needs the standard library, pandas and PyTables, all of which RD-Agent installs.
 
@@ -26,9 +27,9 @@ from pathlib import Path
 
 # RD-Agent 1.0.0's label; RQuant's runs from the next open, when it trades, to the open ``label_days`` later.
 ORIGINAL_LABEL = '["Ref($close, -2)/Ref($close, -1) - 1"]'
-# Factors that predict ten days ahead are found with far less noise than one-day ones (CogAlpha, AlphaForge), and
-# RQuant's own walk-forward still judges them on its one-day setup.
-DEFAULT_LABEL_DAYS = 10
+# The label RQuant's walk-forward and live model use: the next open to the open after it. Runs main_v1 and main_v2
+# mined on ten-day returns, and the factors they kept did not help the one-day model.
+DEFAULT_LABEL_DAYS = 1
 # (RD-Agent 1.0.0 original, RQuant replacement). Costs are commission 0.03% each side plus 0.1% stamp tax on sells,
 # which applied throughout the default mining period (it halved only on 2023-08-28).
 TEMPLATE_REPLACEMENTS = (
@@ -37,6 +38,41 @@ TEMPLATE_REPLACEMENTS = (
     ("close_cost: 0.0015", "close_cost: 0.0013"),
 )
 ORIGINAL_MARKET = "market: &market csi300"
+# RD-Agent 1.0.0 trains LightGBM at learning rate 0.2 without early stopping; RQuant's walk-forward (and run main_v3)
+# uses 0.0421 with early stopping on the validation year and a fixed seed.
+ORIGINAL_LGB = """            loss: mse
+            colsample_bytree: 0.8879
+            learning_rate: 0.2
+"""
+PATCHED_LGB = """            loss: mse
+            early_stopping_rounds: 50
+            num_boost_round: 1000
+            seed: 42
+            colsample_bytree: 0.8879
+            learning_rate: 0.0421
+"""
+# The baseline template normalizes features (RobustZScoreNorm, fitted on the training years, then Fillna) and the
+# combined-factors template does not, so the two backtests the decision compares were not the same model. The patch
+# gives the combined template the baseline's processors.
+COMBINED_LOADER_END = """combined_factors_df.parquet"
+
+    learn_processors:
+"""
+COMBINED_WITH_PROCESSORS = """combined_factors_df.parquet"
+
+    infer_processors:
+        - class: RobustZScoreNorm
+          kwargs:
+              fields_group: feature
+              clip_outlier: true
+              fit_start_time: {{ train_start | default("2008-01-01", true) }}
+              fit_end_time: {{ train_end | default("2014-12-31", true) }}
+        - class: Fillna
+          kwargs:
+              fields_group: feature
+
+    learn_processors:
+"""
 # RD-Agent 1.0.0 joins new factors onto 20 Alpha158 expressions. With ``baseline`` the expressions are replaced by a
 # RQuant factor set stored as Parquet: a label-only Qlib loader (Alpha158DL without features falls back to its own
 # default features) followed by a static loader for the stored set.
@@ -109,6 +145,10 @@ def patch_template_text(
             text = text.replace(original, replacement)
         elif replacement not in text:
             raise ValueError(f"Template contains neither {original!r} nor {replacement!r}")
+    # Only the LightGBM templates have these; the SOTA-model template trains RD-Agent's own network.
+    text = text.replace(ORIGINAL_LGB, PATCHED_LGB)
+    if "infer_processors:" not in text:
+        text = text.replace(COMBINED_LOADER_END, COMBINED_WITH_PROCESSORS)
     lines = text.splitlines(keepends=True)
     for index, line in enumerate(lines):
         stripped = line.strip()
@@ -206,6 +246,53 @@ DEDUPLICATION_SCREENED = """            # RQuant patch: screen against RQuant's 
 """  # noqa: E501
 NOVELTY_MODULE_NAME = "rquant_novelty.py"
 
+# RD-Agent 1.0.0 lets the LLM decide whether new factors replace the best result, and tells it to go by the test
+# segment's annualized excess return. In run main_v2 that return ranged 18.6% to 33.2% while the IC stayed within
+# 0.059 to 0.067, so the kept factors were the luckiest of 19 portfolios. The patches below record the Rank IC of each
+# test year and replace the LLM's decision with a fixed rule on it (``rquant_novelty.sota_decision``).
+YEARLY_IC_ORIGINAL = """    metrics = pd.Series(latest_recorder.list_metrics())
+"""
+YEARLY_IC_PATCHED = """    metrics = pd.Series(latest_recorder.list_metrics())
+    # RQuant patch: Rank IC of every test year, which the SOTA rule compares.
+    ric = latest_recorder.load_object("sig_analysis/ric.pkl")
+    ric.index = pd.to_datetime(ric.index)
+    for year, value in ric.groupby(ric.index.year).mean().items():
+        metrics[f"Rank IC {year}"] = float(value)
+"""
+FEEDBACK_METRICS_ORIGINAL = """    filtered_combined_df = combined_df.loc[IMPORTANT_METRICS]
+"""
+FEEDBACK_METRICS_PATCHED = """    # RQuant patch: show the Rank IC and the Rank IC of each test year first; they decide the result.
+    rank_ic_rows = [m for m in combined_df.index if str(m) == "Rank IC" or str(m).startswith("Rank IC 20")]
+    filtered_combined_df = combined_df.loc[rank_ic_rows + IMPORTANT_METRICS]
+"""  # noqa: E501
+FEEDBACK_DECISION_ORIGINAL = """        decision = convert2bool(response_json.get("Replace Best Result", "no"))
+"""
+FEEDBACK_DECISION_PATCHED = """        decision = convert2bool(response_json.get("Replace Best Result", "no"))
+        # RQuant patch: with RQUANT_RANKIC_RULE=1 (set in the working directory's .env) a fixed rule on the yearly Rank
+        # IC decides, not the LLM's reading of the backtest return. Other runs sharing this environment are unchanged.
+        import os
+
+        if os.environ.get("RQUANT_RANKIC_RULE") == "1":
+            from rdagent.scenarios.qlib.developer.rquant_novelty import sota_decision
+
+            decision, rule = sota_decision(current_result, sota_result)
+            logger.info(rule)
+            observations = f"{rule} {observations}"
+            reason = f"{rule} {reason}"
+"""
+PROMPT_JUDGING_ORIGINAL = """      1. Any small improvement should be considered for inclusion as SOTA (set `Replace Best Result` as yes).
+      2. If the new factor(s) shows an improvement in the annualized return, recommend it to replace the current best result.
+      3. Minor variations in other metrics are acceptable as long as the annualized return improves.
+"""  # noqa: E501
+PROMPT_JUDGING_PATCHED = """      1. SOTA is decided by a fixed rule, not by you: the new factors are kept only if they raise the Rank IC in every test year and by at least 0.002 on average. Set `Replace Best Result` by that rule.
+      2. Judge the hypothesis by the Rank IC of each test year. A factor that raises the IC in one year and lowers it in the other has not shown anything.
+      3. Factors must be fixed formulas of the data. Fitting a model inside a factor (regressions, machine learning, predicting returns) is rejected.
+"""  # noqa: E501
+PROMPT_RESULT_ORIGINAL = """  Backtest Result: {{ experiment.result.loc[["IC", "1day.excess_return_without_cost.annualized_return", "1day.excess_return_without_cost.max_drawdown"]] }}
+"""  # noqa: E501
+PROMPT_RESULT_PATCHED = """  Backtest Result: {{ experiment.result.loc[["IC", "Rank IC", "1day.excess_return_with_cost.annualized_return", "1day.excess_return_with_cost.max_drawdown"]] }}
+"""  # noqa: E501
+
 
 def patch_factor_runner(runner: Path, novelty_source: Path) -> None:
     """Install the novelty screen next to RD-Agent's factor runner and call it there."""
@@ -216,17 +303,48 @@ def patch_factor_runner(runner: Path, novelty_source: Path) -> None:
     _patch_source(runner, DEDUPLICATION_ORIGINAL, DEDUPLICATION_SCREENED)
 
 
+def patch_ic_decision(experiment_root: Path) -> list[Path]:
+    """Record the yearly Rank IC of every backtest and let ``sota_decision`` decide which factors are kept.
+
+    ``experiment_root`` is ``rdagent/scenarios/qlib/experiment``; the novelty module must already be installed next
+    to the factor runner (``patch_factor_runner``), since the feedback imports ``sota_decision`` from it.
+    """
+    qlib_root = experiment_root.parent
+    reader = experiment_root / "factor_template" / "read_exp_res.py"
+    feedback = qlib_root / "developer" / "feedback.py"
+    prompts = qlib_root / "prompts.yaml"
+    _patch_source(reader, YEARLY_IC_ORIGINAL, YEARLY_IC_PATCHED)
+    _patch_sources(
+        feedback,
+        (
+            (FEEDBACK_METRICS_ORIGINAL, FEEDBACK_METRICS_PATCHED),
+            (FEEDBACK_DECISION_ORIGINAL, FEEDBACK_DECISION_PATCHED),
+        ),
+    )
+    _patch_sources(
+        prompts,
+        ((PROMPT_JUDGING_ORIGINAL, PROMPT_JUDGING_PATCHED), (PROMPT_RESULT_ORIGINAL, PROMPT_RESULT_PATCHED)),
+    )
+    return [reader, feedback, prompts]
+
+
 def _patch_source(path: Path, original: str, replacement: str) -> None:
     """Replace ``original`` in RD-Agent's pristine copy (kept as ``.orig``); writes only when the result changes."""
+    _patch_sources(path, ((original, replacement),))
+
+
+def _patch_sources(path: Path, replacements: tuple[tuple[str, str], ...]) -> None:
+    """Apply every (original, replacement) to RD-Agent's pristine copy of ``path`` (kept as ``.orig``)."""
     backup = path.with_name(path.name + ".orig")
     if not backup.exists():
         shutil.copyfile(path, backup)
     text = backup.read_text(encoding="utf-8")
-    if original not in text:
-        raise ValueError(f"RD-Agent source no longer matches the RQuant patch: {path}")
-    patched = text.replace(original, replacement)
-    if path.read_text(encoding="utf-8") != patched:
-        path.write_text(patched, encoding="utf-8")
+    for original, replacement in replacements:
+        if original not in text:
+            raise ValueError(f"RD-Agent source no longer matches the RQuant patch: {path}")
+        text = text.replace(original, replacement)
+    if path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
 
 
 # RD-Agent caches backtest results under <workdir>/pickle_cache keyed only by the factor tasks, not by the templates,
@@ -406,6 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     factor_runner = experiment_root.parent / "developer" / "factor_runner.py"
     patch_factor_runner(factor_runner, bundle / "rdagent_novelty.py")
     patched.append(str(factor_runner))
+    patched.extend(str(path) for path in patch_ic_decision(experiment_root))
     import hashlib
 
     settings = {
@@ -414,6 +533,7 @@ def main(argv: list[str] | None = None) -> int:
         "market": market,
         "baseline": None if baseline is None else baseline.get("fingerprint"),
         "templates": [list(pair) for pair in TEMPLATE_REPLACEMENTS],
+        "yearly_ic": hashlib.sha256(YEARLY_IC_PATCHED.encode("utf-8")).hexdigest(),
         "novelty": hashlib.sha256((bundle / "rdagent_novelty.py").read_bytes()).hexdigest(),
         "bundle": manifest.get("fingerprint"),
     }

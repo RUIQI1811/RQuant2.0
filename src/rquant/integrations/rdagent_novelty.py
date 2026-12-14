@@ -10,6 +10,8 @@ screen rejects a new factor when
 * it barely differs across stocks on a day (the same market-wide value for every stock, or a ratio that is 1 by
   construction), which a cross-sectional model cannot use and a rank correlation cannot compare,
 * fewer than ``RQUANT_MIN_COVERAGE`` (default 0.7) of the reference rows have a value, or
+* its code fits a model (a machine-learning library, ``.fit(``/``.predict(`` or a least-squares solve): a factor
+  must be a formula, and the factors RD-Agent kept that way only refitted a return forecast,
 * its mean daily rank correlation, in absolute value, with a reference factor (Alpha158, WorldQuant 101, GTJA 191
   and TA-Lib values exported by RQuant) or an accepted RD-Agent factor reaches ``RQUANT_MAX_CORRELATION``
   (default 0.7).
@@ -37,6 +39,14 @@ FALLBACK_DATES = 150
 # shift(-1), shift(periods=-h) and centred rolling windows all read rows after the current day. With intraday bars a
 # shift(-1) inside one day is legitimate, so this pattern only decides when the truncation rerun cannot be done.
 LOOK_AHEAD = re.compile(r"(?:shift|diff|pct_change)\(\s*(?:periods\s*=\s*)?-|center\s*=\s*True")
+MODEL_CODE = re.compile(
+    r"\b(?:sklearn|lightgbm|lgb|xgboost|catboost|torch|tensorflow|keras|statsmodels)\b|\.fit\(|\.fit_transform\(|"
+    r"\.predict\(|\blstsq\(|\b(?:LinearRegression|Ridge|Lasso|ElasticNet|LGBMRegressor)\b"
+)
+# sota_decision: new factors are kept only when the model's Rank IC rises in every test year and on average by at
+# least this. Adding three columns of pure noise to the jq240 baseline (1-day label, 2020-2021) moved the Rank IC by
+# -0.0008 and the excess return by -4.8 points, so the margin is about twice the noise.
+DEFAULT_MIN_IC_GAIN = 0.002
 DEFAULT_LEAK_DATA = Path("git_ignore_folder") / "factor_implementation_source_data_debug"
 # The rerun keeps this share of the debug days; values on them must not change.
 LEAK_KEEP_SHARE = 0.75
@@ -87,6 +97,13 @@ def screen_new_factors(
     kept, rejected = [], []
     for column in new.columns:
         code = (codes or {}).get(column, "")
+        model = MODEL_CODE.search(code) if code else None
+        if model:
+            rejected.append(
+                f"{column}: it fits a model ({model.group(0)!r}); a factor must be a fixed formula of the data, not a "
+                "trained predictor"
+            )
+            continue
         flat = _flat_reason(sample[column])
         if flat:
             rejected.append(f"{column}: {flat}; a factor must rank stocks against each other on each day")
@@ -115,6 +132,47 @@ def screen_new_factors(
             continue
         kept.append(column)
     return new[kept], rejected
+
+
+def sota_decision(current: Any, sota: Any) -> tuple[bool, str]:
+    """Whether a backtest's factors replace the best result, and the rule's reading of it.
+
+    ``current`` and ``sota`` are RD-Agent results (metric name to value) with ``Rank IC <year>`` for each test year.
+    The new factors are kept only when the Rank IC rises in every year and on average by at least
+    ``RQUANT_MIN_RANKIC_GAIN`` (default 0.002).
+    """
+    import math
+
+    min_gain = float(os.environ.get("RQUANT_MIN_RANKIC_GAIN", DEFAULT_MIN_IC_GAIN))
+    if current is None or sota is None:
+        return False, "RQuant rule: no backtest result to compare, so the factors are not kept."
+    current, sota = _as_dict(current), _as_dict(sota)
+    years = sorted(key for key in current if str(key).startswith("Rank IC 20") and key in sota)
+    gains = {}
+    for key in years:
+        new, old = float(current[key]), float(sota[key])
+        if not math.isfinite(new) or not math.isfinite(old):
+            return False, f"RQuant rule: {key} is missing, so the factors are not kept."
+        gains[key[-4:]] = (new, old, new - old)
+    if not gains:
+        return False, "RQuant rule: no per-year Rank IC in the results, so the factors are not kept."
+    mean = sum(gain for _, _, gain in gains.values()) / len(gains)
+    keep = all(gain > 0 for _, _, gain in gains.values()) and mean >= min_gain
+    detail = ", ".join(f"{year} {new:.4f} vs {old:.4f} ({gain:+.4f})" for year, (new, old, gain) in gains.items())
+    verdict = "kept as the new SOTA" if keep else "NOT kept"
+    return keep, (
+        "RQuant rule (the only thing that decides SOTA): the factors are kept only if adding them raises the Rank IC "
+        f"in every test year and by at least {min_gain:.4f} on average. Rank IC per year, current vs SOTA: {detail}; "
+        f"average gain {mean:+.4f}. Result: {verdict}. Returns are not used, because over two test years they are "
+        "mostly noise."
+    )
+
+
+def _as_dict(result: Any) -> dict[Any, Any]:
+    """RD-Agent results are Series (or one-column frames) of metric values."""
+    if hasattr(result, "iloc") and getattr(result, "ndim", 1) == 2:
+        result = result.iloc[:, 0]
+    return dict(result)
 
 
 def future_leak_check(

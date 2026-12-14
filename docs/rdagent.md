@@ -40,6 +40,9 @@ walk-forward 时，2020、2021 两年是样本内，要单独报告 2022 年以�
 | `daily_pv.h5` | 日线 `$open $close $high $low $volume $amount $vwap`，后复权，每只股票首日收盘价归一为 1；`$amount` 是成交额（元，不复权），`$volume * $vwap = $amount` |
 | `minute_daily.h5` | 26 个分钟线日内统计量，每只股票每天一行（`rquant data build-minute-daily` 的结果，就是 `hf_min` 读的那份）；列名加 `$`，例如 `$rv`、`$smart_q` |
 | `intraday_bars.h5` | 1 分钟线聚合成的 30 分钟 K 线（`--intraday-minutes` 可改），每天 8 根，时间戳是每根的结束时间（10:00 ... 11:30、13:30 ... 15:00），第一根含开盘集合竞价、最后一根含收盘集合竞价；价格乘当天的复权因子、成交量除以它，和 `daily_pv` 一致 |
+| `moneyflow.h5`（`--alt-data`） | Tushare `moneyflow`：按单笔金额分小、中、大、特大单的买卖量和额、净流入；当天晚上公布，不移位 |
+| `margin.h5`（`--alt-data`） | Tushare `margin_detail`：两融标的的融资余额、融资买入和偿还、融券余额和余量；交易所次日早上公布，所以**挪到下一个交易日**再用 |
+| `top_list.h5`（`--alt-data`） | Tushare `top_list` 龙虎榜：只有上榜的股票日有行；一天多个上榜原因时 `$lhb_entries` 记原因数，席位买卖额取平均 |
 
 为什么不直接给 1 分钟线：RD-Agent 每一轮都用 LLM 写的 pandas 代码把因子在全量数据上算一遍，18 亿行 1 分钟线
 跑不动。30 分钟 K 线在挖掘窗口内约 3,000 万行，内存几个 GB；26 个日内统计量已经覆盖了已实现波动、偏度、
@@ -68,7 +71,9 @@ LLM 写的代码可能读到未来数据（`shift(-5)`、`bfill`、用全样本�
 | 项目 | RD-Agent 默认 | 改为 |
 | --- | --- | --- |
 | 股票池 | `csi300` | bundle 的股票池（`main`） |
-| 标签 | `Ref($close,-2)/Ref($close,-1)-1` | `Ref($open,-11)/Ref($open,-1)-1`（下一开盘起 10 日，`--label-days` 可改） |
+| 标签 | `Ref($close,-2)/Ref($close,-1)-1` | `Ref($open,-2)/Ref($open,-1)-1`（下一开盘起 1 日，和 walk-forward、实盘一致；`--label-days` 可改，main_v1、main_v2 用的是 10 日） |
+| LightGBM | 学习率 0.2、不早停 | 学习率 0.0421、验证集早停 50 轮、最多 1000 棵、种子 42（同 walk-forward） |
+| 特征标准化 | 只有基线模板做 | 加了新因子的模板也做同样的 RobustZScoreNorm + Fillna，两边比的是同一个模型 |
 | 成交价 | close | open |
 | 买入成本 | 0.05% | 0.03%（佣金） |
 | 卖出成本 | 0.15% | 0.13%（佣金 + 0.1% 印花税） |
@@ -80,8 +85,15 @@ LLM 写的代码可能读到未来数据（`shift(-5)`、`bfill`、用全样本�
 `<workdir>/git_ignore_folder/rquant_baseline_factors.parquet`，并把 3 个模板里的 Alpha158DL 换成只读标签的 QlibDataLoader
 加一个读这份文件的 StaticDataLoader（只删 feature 两行不行：Alpha158DL 没有 feature 时会退回它自带的因子）。
 `--baseline-set ''` 保留 RD-Agent 原来的 20 个 Alpha158 表达式。jq240 基线一次回测 WSL 内存峰值约 26 GB，
-2020 至 2021 年测试期 IC 0.062、扣费超额 27.4%（原 Alpha158 基线 0.044、19.6%），新因子要在 jq240 之上有增量才会被采纳。它只用来给候选因子排序，不替代 RQuant 的组合回测。标签用 10 日：1 日收益噪声
-太大，好坏因子难以区分；挖到的因子最后仍在 RQuant 的 1 日 walk-forward 里检验。
+新因子要在 jq240 之上有增量才会被采纳。它只用来给候选因子排序，不替代 RQuant 的组合回测。
+
+**采纳规则（main_v3 起）**：RD-Agent 1.0.0 让 LLM 看测试段扣费年化超额决定新因子是否替换当前最优。main_v2 的 19 次回测
+IC 都在 0.059 至 0.067，超额却从 18.6% 到 33.2%，超额和 IC 的相关只有 0.2，挑出来的是运气最好的一次；在 jq240 基线上加
+3 列纯随机数，2020 至 2021 年超额掉 4.8 个百分点，Rank IC 只掉 0.0008。所以准备脚本改了 RD-Agent 的
+`read_exp_res.py`（按年记 `Rank IC <年份>`，取自 qlib 的 `sig_analysis/ric.pkl`）、`developer/feedback.py`
+（`.env` 里 `RQUANT_RANKIC_RULE=1` 时由 `rdagent_novelty.sota_decision` 决定：每个测试年的 Rank IC 都要比当前最优高，
+且平均至少高 `RQUANT_MIN_RANKIC_GAIN`，默认 0.002，约为噪声的两倍；没设这个变量的运行，例如同一环境里的做T挖掘，仍由 LLM 决定）
+和 `prompts.yaml`（告诉 LLM 规则、显示 Rank IC 和扣费结果）。导出的 README 也写了这条规则。
 
 ### 1.5 新颖度筛选
 
@@ -94,6 +106,8 @@ RD-Agent 1.0.0 只在新因子和它已采纳的因子日均相关达到 0.99 �
   所以简单地把某个分钟线统计量取滚动均值（`hf_min` 已经做了）会被拒；
 - 在参考样本（各抽样日的股票池成员）上有值的比例不到 70% 也拒绝；
 - 读未来数据的拒绝（见 1.3）；
+- 代码里训练模型的拒绝（sklearn、lightgbm、statsmodels、`.fit(`、`.predict(`、`lstsq(`、Ridge 等）：main_v1 的第 4 个因子是
+  因子里套滚动岭回归，后面几轮又换成 LightGBM、ElasticNet，这样的"因子"只是另一个收益预测；
 - 同一天各股票几乎取同一个值（全市场的偏度、状态权重，或恒等于 1 的比值）也拒绝；
 - 一轮的因子全被拒时，拒绝原因作为报错交给 RD-Agent，作为下一轮的反馈；
 - 不再删除有缺失值的行，qlib 的数据加载把这些因子左连接到基线因子上，LightGBM 自己处理缺失。
@@ -146,6 +160,13 @@ RD-Agent 只支持 Linux。
 conda activate rquant
 cd F:\项目\RQuant2.0
 rquant --universe main rdagent export      # 写入 data\rdagent\，约 10 分钟
+```
+
+加新数据（资金流、融资融券、龙虎榜）要先下载，再在导出时加 `--alt-data`：
+
+```powershell
+rquant data sync-alt     # 2015 年起到 data.through，每个交易日每个接口一次请求，约 1 万次，190 次/分钟约 1 小时；以后做成因子库也用这份
+rquant --universe main rdagent export --alt-data moneyflow,margin,top_list
 ```
 
 `--reference-sets` 换参考因子集（传空字符串 `--reference-sets ""` 则只和本次已采纳的因子比），

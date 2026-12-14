@@ -100,6 +100,66 @@ A day's value may use all of that day's bars (the model trades at the next day's
 Loading this file takes a few GB of memory: read it whole, keep only the columns you need right away, and avoid
 Python loops over stock-days.
 """
+ALT_DESCRIPTIONS = {
+    "moneyflow": "Daily buy and sell volume and value of each stock by order size.",
+    "margin": "Daily margin-trading balances and flows of margin-eligible stocks.",
+    "top_list": "Dragon-Tiger list: the top seats' buying and selling on listed stock-days.",
+}
+ALT_README = {
+    "moneyflow": """
+## Money flow by order size
+`moneyflow.h5` has one row per stock and trading day from {start}, on the (datetime, instrument) index of
+`daily_pv.h5` (rows are missing on days the stock did not trade). Each trade is classed by the size of its order:
+small (below 50,000 CNY), medium (50,000 to 200,000), large (200,000 to 1,000,000) and extra large (1,000,000 and
+more). Published the evening of the trading day, so a day's values are known before the next open.
+
+$buy_sm_vol, $sell_sm_vol, $buy_md_vol, $sell_md_vol, $buy_lg_vol, $sell_lg_vol, $buy_elg_vol, $sell_elg_vol: volume
+bought or sold by orders of that size, in lots of 100 shares (not adjusted for splits).
+$buy_sm_amount, $sell_sm_amount, ... $sell_elg_amount: the same in value, in 10,000 CNY.
+$net_mf_vol, $net_mf_amount: net inflow (buys minus sells over all sizes) in lots and in 10,000 CNY.
+Compare sizes through ratios (e.g. extra-large net buying over the day's total amount) rather than raw levels.
+""",
+    "margin": """
+## Margin trading
+`margin.h5` has one row per margin-eligible stock and trading day from {start}, on the (datetime, instrument) index
+of `daily_pv.h5`. Only stocks eligible for margin trading (about two thirds of the universe, mostly larger ones)
+have rows; other stocks are missing, not zero. Exchanges publish a day's figures the next morning, so each row is
+dated the trading day AFTER the one it describes: the value on day t is known at day t's close.
+
+$rzye: financing (margin buying) balance in CNY.  $rzmre: financing buys in CNY.  $rzche: financing repaid in CNY.
+$rqye: short-selling balance in CNY.  $rqyl: shares sold short outstanding.  $rqmcl: shares sold short that day.
+$rqchl: short shares repaid that day.  $rzrqye: financing plus short-selling balance in CNY.
+Scale by size or trading (e.g. $rzye over the 20-day mean $amount, or the change of $rzye) rather than raw levels.
+""",
+    "top_list": """
+## Dragon-Tiger list
+`top_list.h5` has a row only for the stock-days on the exchanges' Dragon-Tiger list (a disclosure triggered by an
+unusual move, turnover or a limit hit) from {start}; on all other stock-days the stock was not listed. Published the
+evening of the trading day. A stock can be listed under several reasons a day: $lhb_entries counts them and the other
+columns are averaged over them.
+
+$lhb_entries: number of reasons the stock was listed under that day.
+$lhb_buy, $lhb_sell: value bought and sold by the five most active seats, in CNY.
+$lhb_amount: their total turnover in CNY.  $lhb_net_amount: their net buying in CNY.
+$lhb_net_rate: net buying as a percentage of the day's turnover.  $lhb_amount_rate: their turnover as a percentage of
+the day's turnover.
+Most stock-days have no row, so a factor built on it must cover non-listed days itself, e.g. count listings or sum net
+buying over the last 20 trading days on the `daily_pv.h5` index with missing days as zero; a factor that is missing on
+most stock-days is rejected.
+""",
+}
+JUDGING_README = """
+# How factors are judged
+The model learns the next day's open-to-open return ($open two days ahead over $open one day ahead) and the portfolio
+is rebalanced every day, so a factor should carry information about the next one or two days. New factors are added to
+the {count} factors of {baseline}, so a factor only helps if it says something those do not. Whether factors are kept
+is decided by a fixed rule, not by return: adding them must raise the Rank IC in every test year and by at least 0.002
+on average. Returns over two test years are mostly noise and are not used.
+
+A factor must be a fixed formula of the data. Factors that fit a model (scikit-learn, LightGBM, statsmodels, a rolling
+regression that predicts returns, `.fit(`) are rejected: the model that uses the factors is already a LightGBM. A
+rolling beta or correlation computed by formula is fine.
+"""
 NOVELTY_README = """
 # Novelty requirement
 Every new factor is compared with {count} existing factors ({libraries}). A factor whose daily cross-sectional rank
@@ -223,6 +283,8 @@ def env_template(window: MiningWindow) -> str:
         "MODEL_CoSTEER_ENV_TYPE=conda",
         "# rdagent4qlib installs MLflow 3.x, which refuses qlib's ./mlruns file store without this.",
         "MLFLOW_ALLOW_FILE_STORE=true",
+        "# A fixed rule on the Rank IC of each test year decides which factors are kept, not the LLM (rdagent_setup).",
+        "RQUANT_RANKIC_RULE=1",
         "",
         "# Mining split. Everything after QLIB_FACTOR_TEST_END is held out for RQuant walk-forward.",
         *(f"{key}={value}" for key, value in window.env().items()),
@@ -251,6 +313,8 @@ class RDAgentExporter:
         intraday_minutes: int = 0,
         workers: int = 8,
         baseline_set: str | None = None,
+        alt_root: str | Path | None = None,
+        alt_data: tuple[str, ...] = (),
     ) -> None:
         self.qlib_root = Path(qlib_root)
         self.output_root = Path(output_root)
@@ -266,6 +330,15 @@ class RDAgentExporter:
             raise ValueError("reference_sets and baseline_set need a factor_root")
         if intraday_minutes and self.raw_root is None:
             raise ValueError("intraday bars need a raw_root")
+        from rquant.data.alt_daily import ALT_NAMES
+
+        unknown = sorted(set(alt_data) - set(ALT_NAMES))
+        if unknown:
+            raise ValueError(f"Unknown alternative data {', '.join(unknown)}; choose from {', '.join(ALT_NAMES)}")
+        if alt_data and alt_root is None:
+            raise ValueError("alternative data needs an alt_root")
+        self.alt_root = Path(alt_root) if alt_root is not None else None
+        self.alt_data = alt_data
 
     def export(
         self, window: MiningWindow, *, debug_instruments: int = 100, reference_dates: int = DEFAULT_REFERENCE_DATES
@@ -331,6 +404,18 @@ class RDAgentExporter:
                 ends=", ".join(bar_end_times(self.intraday_minutes)),
             )
 
+        if self.alt_data:
+            from rquant.data.alt_daily import ALT_NAMES, load_alt_daily
+
+            assert self.alt_root is not None
+            days = [day.date() for day in calendar]
+            for name in self.alt_data:
+                frame = load_alt_daily(self.alt_root, ALT_NAMES[name], members, start.date(), window.test_end, days)
+                full[name] = frame
+                first = frame.index.get_level_values("datetime").min()
+                extra_rows.append(f'| "{name}.h5" | {ALT_DESCRIPTIONS[name]} |')
+                extra_readme += ALT_README[name].format(start=f"{first:%Y-%m-%d}")
+
         # Debug data: the last two years of an even spread of members (both exchanges, not just the first codes).
         debug_start = pd.Timestamp(date(window.test_end.year - 1, 1, 1))
         recent = sorted(
@@ -362,11 +447,23 @@ class RDAgentExporter:
                 summaries[key][name] = _summary(frame, path)
         # RD-Agent reads this file on Linux; Windows line endings would leave a CR at the end of every value.
         (self.output_root / "rdagent.env").write_text(env_template(window), encoding="utf-8", newline="\n")
+        baseline_summary = None
+        if self.baseline_set is not None:
+            baseline, baseline_summary = self._baseline(window)
+            baseline_path = self.output_root / BASELINE_FILE
+            baseline.to_parquet(baseline_path)
+            baseline_summary.update(_summary(baseline, baseline_path))
+            del baseline
         readme = DATA_README.format(
             universe=UNIVERSE_DESCRIPTIONS.get(self.universe, self.universe),
             extra_rows="".join(row + "\n" for row in extra_rows),
         )
         readme += extra_readme
+        if baseline_summary is not None:
+            set_name = REFERENCE_SET_NAMES.get(self.baseline_set, self.baseline_set)
+            readme += JUDGING_README.format(count=baseline_summary["factors"], baseline=set_name)
+        else:
+            readme += JUDGING_README.format(count=20, baseline="RD-Agent's Alpha158 baseline")
         reference_summary = None
         if reference is not None:
             reference_path = self.output_root / "reference_factors.parquet"
@@ -375,13 +472,6 @@ class RDAgentExporter:
             readme += NOVELTY_README.format(count=reference.shape[1], libraries=libraries)
             reference_summary = {**_summary(reference, reference_path), "sets": reference_manifest}
         (self.output_root / "README.md").write_text(readme, encoding="utf-8", newline="\n")
-        baseline_summary = None
-        if self.baseline_set is not None:
-            baseline, baseline_summary = self._baseline(window)
-            baseline_path = self.output_root / BASELINE_FILE
-            baseline.to_parquet(baseline_path)
-            baseline_summary.update(_summary(baseline, baseline_path))
-            del baseline
         shutil.copyfile(SETUP_SCRIPT, self.output_root / SETUP_SCRIPT.name)
         shutil.copyfile(NOVELTY_MODULE, self.output_root / NOVELTY_MODULE.name)
 
@@ -395,6 +485,7 @@ class RDAgentExporter:
             "qlib_fingerprint": qlib_fingerprint,
             "fields": list(PV_FIELDS),
             "intraday_minutes": self.intraday_minutes,
+            "alt_data": list(self.alt_data),
             "files": sorted(full),
             "full": summaries["full"]["daily_pv"],
             "debug": summaries["debug"]["daily_pv"],

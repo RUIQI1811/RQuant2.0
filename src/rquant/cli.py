@@ -110,6 +110,24 @@ def build_parser() -> argparse.ArgumentParser:
     sync_minutes.add_argument("--force", action="store_true", help="Refetch validated partitions")
     sync_minutes.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
     sync_minutes.set_defaults(handler=_data_sync_minutes, run_category="data")
+    sync_alt = data_commands.add_parser(
+        "sync-alt",
+        help="Fetch Tushare money flow, margin trading and Dragon-Tiger list data, one request per trading day",
+    )
+    sync_alt.add_argument(
+        "--endpoints",
+        default="moneyflow,margin_detail,top_list",
+        help="Comma-separated Tushare endpoints (default moneyflow,margin_detail,top_list)",
+    )
+    sync_alt.add_argument("--start", type=_date, default=date(2015, 1, 1), help="First day (default 2015-01-01)")
+    sync_alt.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
+    sync_alt.add_argument(
+        "--max-requests-per-minute", type=int, help="Tushare request budget (default: data.max_requests_per_minute)"
+    )
+    sync_alt.add_argument("--workers", type=int, help="Concurrent requests (default: data.sync_workers)")
+    sync_alt.add_argument("--force", action="store_true", help="Refetch validated partitions")
+    sync_alt.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
+    sync_alt.set_defaults(handler=_data_sync_alt, run_category="data")
     build_minute_daily = data_commands.add_parser(
         "build-minute-daily", help="Turn the synced minute bars into daily intraday statistics for hf_min"
     )
@@ -263,6 +281,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=30,
         help="Also export one-minute bars aggregated to bars of this length as intraday_bars.h5; 0 for none "
         "(default 30)",
+    )
+    rdagent_export.add_argument(
+        "--alt-data",
+        default="",
+        help="Also export synced alternative data as <name>.h5, comma-separated from moneyflow, margin, top_list "
+        "(default none; needs `rquant data sync-alt`)",
     )
     rdagent_export.add_argument(
         "--train-start",
@@ -588,6 +612,28 @@ def _data_sync_minutes(args: argparse.Namespace) -> int:
     return _run(args, action)
 
 
+def _data_sync_alt(args: argparse.Namespace) -> int:
+    from rquant.data.alt_daily import sync_alt_daily, trading_days
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        data = config.get("data", {})
+        through = _through(args, config)
+        endpoints = [name.strip() for name in args.endpoints.split(",") if name.strip()]
+        rate = args.max_requests_per_minute or int(data.get("max_requests_per_minute", 190))
+        workers = args.workers or int(data.get("sync_workers", 8))
+        days = trading_days(paths.qlib, args.start, through)
+        run.add_input("endpoints", endpoints)
+        run.add_input("start", args.start.isoformat())
+        run.add_input("through", through.isoformat())
+        run.add_input("trading_days", len(days))
+        collector = TushareCollector(paths.raw, max_requests_per_minute=rate)
+        return sync_alt_daily(
+            collector, endpoints, days, workers=workers, force=args.force, show_progress=not args.no_progress
+        )
+
+    return _run(args, action)
+
+
 def _data_build_minute_daily(args: argparse.Namespace) -> int:
     from rquant.data.minutes import MinuteDailyBuilder
 
@@ -833,6 +879,9 @@ def _rdagent_export(args: argparse.Namespace) -> int:
             run.add_input("minute_daily", _fingerprint(paths.canonical / "minute_daily" / "manifest.json"))
         if args.intraday_minutes:
             run.add_input("stk_mins", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        alt_data = tuple(name.strip() for name in args.alt_data.split(",") if name.strip())
+        if alt_data:
+            run.add_input("alt_daily", _fingerprint(paths.raw / "alt_daily_manifest.json"))
         exporter = RDAgentExporter(
             paths.qlib,
             output,
@@ -844,6 +893,8 @@ def _rdagent_export(args: argparse.Namespace) -> int:
             intraday_minutes=args.intraday_minutes,
             workers=args.workers,
             baseline_set=baseline_set,
+            alt_root=paths.raw if alt_data else None,
+            alt_data=alt_data,
         )
         manifest = exporter.export(
             window, debug_instruments=args.debug_instruments, reference_dates=args.reference_dates

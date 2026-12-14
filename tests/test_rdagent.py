@@ -17,13 +17,21 @@ from rquant.integrations.rdagent import (
     minute_mining_window,
 )
 from rquant.integrations.rdagent_setup import (
+    COMBINED_LOADER_END,
     DEDUPLICATION_ORIGINAL,
     EMBEDDING_ORIGINAL,
+    FEEDBACK_DECISION_ORIGINAL,
+    FEEDBACK_METRICS_ORIGINAL,
+    ORIGINAL_LGB,
+    PROMPT_JUDGING_ORIGINAL,
+    PROMPT_RESULT_ORIGINAL,
+    YEARLY_IC_ORIGINAL,
     check_qlib,
     convert_data,
     label_expression,
     patch_embedding_batches,
     patch_factor_runner,
+    patch_ic_decision,
     patch_template_text,
     patch_templates,
     static_baseline,
@@ -117,12 +125,15 @@ class MiningWindowTests(unittest.TestCase):
         self.assertIn("DASHSCOPE_API_KEY=", lines)
         self.assertIn("# EMBEDDING_MODEL=litellm_proxy/BAAI/bge-m3", lines)
         self.assertIn("EMBEDDING_MAX_STR_NUM=10", lines)
+        self.assertIn("RQUANT_RANKIC_RULE=1", lines)
 
 
 class TemplatePatchTests(unittest.TestCase):
     def test_patch_switches_to_next_open_conventions(self) -> None:
         patched = patch_template_text(TEMPLATE_EXCERPT, threads=4)
-        self.assertIn('["Ref($open, -11)/Ref($open, -1) - 1"]', patched)
+        self.assertIn('["Ref($open, -2)/Ref($open, -1) - 1"]', patched)
+        ten_day = patch_template_text(TEMPLATE_EXCERPT, threads=4, label_days=10)
+        self.assertIn('["Ref($open, -11)/Ref($open, -1) - 1"]', ten_day)
         self.assertIn("deal_price: open", patched)
         self.assertIn("open_cost: 0.0003", patched)
         self.assertIn("close_cost: 0.0013", patched)
@@ -130,6 +141,19 @@ class TemplatePatchTests(unittest.TestCase):
         self.assertNotIn("$close", patched)
         self.assertIn("market: &market csi300\n", patched)
         self.assertEqual(patched, patch_template_text(patched, threads=4))
+
+    def test_patch_matches_walk_forward_lightgbm_and_normalizes_both_backtests(self) -> None:
+        combined = TEMPLATE_EXCERPT + '                    config: "' + COMBINED_LOADER_END + ORIGINAL_LGB
+        patched = patch_template_text(combined, threads=4)
+        self.assertIn("learning_rate: 0.0421\n", patched)
+        self.assertIn("early_stopping_rounds: 50\n", patched)
+        self.assertIn("seed: 42\n", patched)
+        self.assertNotIn("learning_rate: 0.2\n", patched)
+        self.assertEqual(1, patched.count("    infer_processors:\n        - class: RobustZScoreNorm"))
+        self.assertEqual(patched, patch_template_text(patched, threads=4))
+        # A template that already normalizes (the baseline) gets no second block.
+        baseline = TEMPLATE_EXCERPT + "    infer_processors:\n" + '    config: "' + COMBINED_LOADER_END
+        self.assertEqual(1, patch_template_text(baseline, threads=4).count("infer_processors:"))
 
     def test_patch_points_the_backtest_at_the_bundle_universe(self) -> None:
         patched = patch_template_text(TEMPLATE_EXCERPT, threads=16, market="main")
@@ -217,6 +241,59 @@ class FactorRunnerPatchTests(unittest.TestCase):
         self.assertIn(label_expression(5), patch_template_text(TEMPLATE_EXCERPT, threads=4, label_days=5))
 
 
+class DecisionRuleTests(unittest.TestCase):
+    def test_patch_records_yearly_ic_and_hands_the_decision_to_the_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            qlib_root = Path(temporary) / "qlib"
+            experiment = qlib_root / "experiment"
+            (experiment / "factor_template").mkdir(parents=True)
+            (qlib_root / "developer").mkdir()
+            reader = experiment / "factor_template" / "read_exp_res.py"
+            feedback = qlib_root / "developer" / "feedback.py"
+            prompts = qlib_root / "prompts.yaml"
+            reader.write_text("if True:\n" + YEARLY_IC_ORIGINAL + "    metrics.to_csv(path)\n", encoding="utf-8")
+            feedback.write_text(
+                "def f():\n" + FEEDBACK_METRICS_ORIGINAL + "    if True:\n" + FEEDBACK_DECISION_ORIGINAL
+                + "        return decision\n",
+                encoding="utf-8",
+            )
+            prompts.write_text(
+                "a: |\n" + PROMPT_RESULT_ORIGINAL + "b: |\n" + PROMPT_RESULT_ORIGINAL + "judging: |\n"
+                + PROMPT_JUDGING_ORIGINAL,
+                encoding="utf-8",
+            )
+            patch_ic_decision(experiment)
+            patch_ic_decision(experiment)
+            reader_text = reader.read_text(encoding="utf-8")
+            self.assertEqual(1, reader_text.count('metrics[f"Rank IC {year}"] = float(value)'))
+            feedback_text = feedback.read_text(encoding="utf-8")
+            self.assertEqual(1, feedback_text.count("decision, rule = sota_decision(current_result, sota_result)"))
+            # Only runs that set RQUANT_RANKIC_RULE=1 use the rule; other runs in the environment keep the LLM's call.
+            self.assertIn('if os.environ.get("RQUANT_RANKIC_RULE") == "1":', feedback_text)
+            self.assertIn('startswith("Rank IC 20")', feedback_text)
+            prompt_text = prompts.read_text(encoding="utf-8")
+            self.assertNotIn("annualized return improves", prompt_text)
+            self.assertEqual(2, prompt_text.count('"Rank IC", "1day.excess_return_with_cost.annualized_return"'))
+            compile(reader_text, str(reader), "exec")
+            compile(feedback_text, str(feedback), "exec")
+
+    def test_rule_keeps_factors_only_when_every_year_improves_clearly(self) -> None:
+        from rquant.integrations.rdagent_novelty import sota_decision
+
+        sota = {"IC": 0.06, "Rank IC 2020": 0.060, "Rank IC 2021": 0.050}
+        keep, rule = sota_decision({"Rank IC 2020": 0.063, "Rank IC 2021": 0.052}, sota)
+        self.assertTrue(keep)
+        self.assertIn("2020 0.0630 vs 0.0600 (+0.0030)", rule)
+        self.assertIn("kept as the new SOTA", rule)
+        # One year down, however large the other gain.
+        self.assertFalse(sota_decision({"Rank IC 2020": 0.080, "Rank IC 2021": 0.049}, sota)[0])
+        # Every year up, but by less than the margin (the calibration's noise moved the Rank IC by 0.0008).
+        self.assertFalse(sota_decision({"Rank IC 2020": 0.0615, "Rank IC 2021": 0.0515}, sota)[0])
+        self.assertFalse(sota_decision({"Rank IC 2020": 0.07, "Rank IC 2021": float("nan")}, sota)[0])
+        self.assertFalse(sota_decision({"IC": 0.07}, sota)[0])
+        self.assertFalse(sota_decision({"Rank IC 2020": 0.07}, None)[0])
+
+
 @unittest.skipUnless(HAS_QLIB, "pandas is required")
 class NoveltyScreenTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -275,6 +352,25 @@ class NoveltyScreenTests(unittest.TestCase):
         self.assertTrue(rejected[0].startswith("market_skew: on a typical day only 2% of stocks"))
         self.assertTrue(rejected[1].startswith("amount_ratio: its values are practically identical"))
         self.assertIn("reads future rows ('shift(-')", rejected[2])
+
+    def test_rejects_factors_that_fit_a_model(self) -> None:
+        import numpy as np
+
+        from rquant.integrations.rdagent_novelty import screen_new_factors
+
+        rng = np.random.default_rng(2)
+        new = self.pd.DataFrame(
+            {name: rng.normal(size=len(self.index)) for name in ("ridge", "lstsq", "fresh")}, index=self.index
+        )
+        codes = {
+            "ridge": "from sklearn.linear_model import Ridge\nmodel = Ridge().fit(x, y)\n",
+            "lstsq": "beta = np.linalg.lstsq(x, y, rcond=None)[0]\n",
+            "fresh": "x.rolling(20).cov(y) / y.rolling(20).var()\n",
+        }
+        kept, rejected = screen_new_factors(new, None, self.reference, codes=codes)
+        self.assertEqual(["fresh"], list(kept.columns))
+        self.assertEqual(2, len(rejected))
+        self.assertTrue(all("fits a model" in reason for reason in rejected))
 
     def test_compares_with_accepted_factors_without_reference(self) -> None:
         from rquant.integrations.rdagent_novelty import screen_new_factors
@@ -519,6 +615,7 @@ class ExportTests(unittest.TestCase):
         self.assertLessEqual(reference_days.max(), self.pd.Timestamp("2020-03-13"))
         self.assertEqual({"fingerprint": "alpha158-v1", "factors": 1}, manifest["reference"]["sets"]["qlib_alpha158"])
         self.assertIn("compared with 1 existing factors (Qlib Alpha158)", readme)
+        self.assertIn("the 20 factors of RD-Agent's Alpha158 baseline", readme)
         self.assertTrue((output / "rdagent_novelty.py").exists())
 
     def test_export_writes_the_baseline_set_as_static_loader_features(self) -> None:
@@ -650,6 +747,30 @@ class ExportTests(unittest.TestCase):
         self.assertIn("10:00, 10:30, 11:00, 11:30, 13:30, 14:00, 14:30, 15:00", readme)
         self.assertIn("**The factor must be daily.**", readme)
         self.assertIn("Passing `columns=` or `where=` to `pd.read_hdf`", readme)
+
+    def test_export_adds_synced_alternative_data(self) -> None:
+        from test_alt_daily import sync_fake
+
+        days = [day.date() for day in self.pd.bdate_range("2020-01-01", "2020-03-31")]
+        raw = self.root / "raw"
+        sync_fake(raw, days, ["600000.SH", "000001.SZ", "000002.SZ"])
+        output = self.root / "bundle"
+        exporter = RDAgentExporter(self.qlib, output, alt_root=raw, alt_data=("moneyflow", "margin", "top_list"))
+        manifest = exporter.export(self.window, debug_instruments=1, reference_dates=10)
+
+        self.assertEqual(["daily_pv", "margin", "moneyflow", "top_list"], manifest["files"])
+        self.assertEqual(["moneyflow", "margin", "top_list"], manifest["alt_data"])
+        flow = self.pd.read_parquet(output / "factor_source_data" / "moneyflow.parquet")
+        self.assertEqual(["SH600000", "SZ000001"], sorted(flow.index.get_level_values("instrument").unique()))
+        self.assertEqual(self.pd.Timestamp("2020-03-13"), flow.index.get_level_values("datetime").max())
+        margin = self.pd.read_parquet(output / "factor_source_data" / "margin.parquet")
+        self.assertEqual(self.pd.Timestamp("2020-01-02"), margin.index.get_level_values("datetime").min())
+        readme = (output / "README.md").read_text(encoding="utf-8")
+        self.assertIn('"moneyflow.h5"', readme)
+        self.assertIn("dated the trading day AFTER the one it describes", readme)
+        self.assertIn("## Dragon-Tiger list", readme)
+        with self.assertRaises(ValueError):
+            RDAgentExporter(self.qlib, output, alt_root=raw, alt_data=("northbound",))
 
     def test_export_rejects_mining_end_beyond_data(self) -> None:
         window = MiningWindow(
