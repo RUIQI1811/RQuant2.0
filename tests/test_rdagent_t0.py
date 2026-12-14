@@ -4,7 +4,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 import pandas as pd
@@ -314,7 +314,7 @@ class SetupTests(unittest.TestCase):
             keys = key_lines(Path(temporary) / "missing.env", daily)
             self.assertEqual(["CHAT_MODEL=deepseek/deepseek-v4-pro", "DEEPSEEK_API_KEY=sk-1"], keys)
             text = env_text("CHAT_MODEL=x\nDEEPSEEK_API_KEY=\nQLIB_FACTOR_TEST_END=2021-12-31\n", keys,
-                            Path("/w"), 8, "11:00")
+                            PurePosixPath("/w"), 8, "11:00")
         lines = text.splitlines()
         self.assertEqual(1, sum(line.startswith("DEEPSEEK_API_KEY=") for line in lines))
         self.assertIn("DEEPSEEK_API_KEY=sk-1", lines)

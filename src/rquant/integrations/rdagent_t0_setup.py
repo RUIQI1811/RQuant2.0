@@ -240,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {module} is missing. Run: pip install {package}", file=sys.stderr)
             return 2
 
-    package_root = Path(rdagent.__file__).resolve().parent
+    # rdagent 1.0.0 installs without an __init__.py, so it is a namespace package and __file__ is None.
+    package_root = Path(next(iter(rdagent.__path__))).resolve()
     import hashlib
 
     settings = {
