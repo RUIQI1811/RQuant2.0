@@ -31,6 +31,8 @@ from rquant_t0_novelty import load_reference, screen_new_factors
 qlib_feedback.IMPORTANT_METRICS[:] = list(t0.PROMPT_METRICS)
 
 DEFAULT_BASE = Path("git_ignore_folder") / "rquant_t0_base.parquet"
+# Names of an experiment's factors that the screen rejected in its own round.
+REJECTED_ATTR = "rquant_t0_rejected"
 _BASE: dict[str, pd.DataFrame] = {}
 
 
@@ -61,10 +63,40 @@ def _on_reference(frame: pd.DataFrame, reference: pd.DataFrame) -> pd.DataFrame:
     return aligned
 
 
+def _accepted_factors(sota: list[QlibFactorExperiment]) -> pd.DataFrame | None:
+    """The factors of the best experiments so far, without the ones the screen rejected in their own round.
+
+    RD-Agent keeps every implemented factor of an experiment, so a factor the screen dropped came back here once its
+    round became the best result. Each experiment is processed on its own, so a later factor that reuses a rejected
+    name is kept.
+    """
+    frames = []
+    for base in sota:
+        if not base.sub_tasks:  # the baseline: the minute model's own features, no factor code
+            continue
+        frame = process_factor_data(base)
+        rejected = set(getattr(base, REJECTED_ATTR, ()))
+        frames.append(frame[[column for column in frame.columns if column not in rejected]])
+    if not frames:
+        return None
+    accepted = pd.concat(frames, axis=1)
+    return accepted.loc[:, ~accepted.columns.duplicated(keep="last")]
+
+
+def _assign_cached_result(
+    runner: CachedRunner, exp: QlibFactorExperiment, cached_res: QlibFactorExperiment
+) -> QlibFactorExperiment:
+    """RD-Agent's cache hit copies only the result; the rejected names are needed once the round becomes the best."""
+    exp = CachedRunner.assign_cached_result(runner, exp, cached_res)
+    if hasattr(cached_res, REJECTED_ATTR):
+        setattr(exp, REJECTED_ATTR, getattr(cached_res, REJECTED_ATTR))
+    return exp
+
+
 class T0FactorRunner(QlibFactorRunner):
     """Join the factors onto the T0 minute model's rows, screen the new ones, and score the model."""
 
-    @cache_with_pickle(CachedRunner.get_cache_key, CachedRunner.assign_cached_result)
+    @cache_with_pickle(CachedRunner.get_cache_key, _assign_cached_result)
     def develop(self, exp: QlibFactorExperiment) -> QlibFactorExperiment:
         if exp.based_experiments and exp.based_experiments[-1].result is None:
             logger.info("Baseline experiment execution ...")
@@ -76,7 +108,7 @@ class T0FactorRunner(QlibFactorRunner):
             sota = [base for base in exp.based_experiments if isinstance(base, QlibFactorExperiment)]
             if len(sota) > 1:
                 logger.info("SOTA factor processing ...")
-                accepted = process_factor_data(sota)
+                accepted = _accepted_factors(sota)
             logger.info("New factor processing ...")
             new = process_factor_data(exp)
             if new.empty:
@@ -97,6 +129,7 @@ class T0FactorRunner(QlibFactorRunner):
                 new = new[[column for column in new.columns if column not in rejected_names]]
             else:
                 new, rejected = screen_new_factors(new, accepted, None, codes)
+            setattr(exp, REJECTED_ATTR, sorted({line.split(":", 1)[0] for line in rejected}))
             if rejected:
                 logger.info("RQuant T0 screen rejected: " + "; ".join(rejected))
             if new.empty:
