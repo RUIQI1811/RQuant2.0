@@ -283,13 +283,15 @@ def test_research_bundle_runs_on_the_fake_market(capsys) -> None:
 
 
 class BlendLive(ptl.Live):
-    """The main-board blend live bundle on the fake market."""
+    """The main-board blend live bundle on the fake market (the micro-cap one with MICROCAP)."""
+
+    MICROCAP = False
 
     def __init__(self, positions: dict, cash: float = 50_000.0, dry_run: bool = False) -> None:
         super().__init__(positions, cash=cash, dry_run=dry_run)
         self.fake = ValuationFake()
         names: dict = {"log": self.logger, "g": self.g}
-        exec(compile(build_main_blend.build_live(), str(build_main_blend.LIVE_OUTPUT), "exec"), names)  # noqa: S102
+        exec(compile(build_main_blend.build_live(self.MICROCAP), "live_bundle", "exec"), names)  # noqa: S102
         for name in pti.API:
             names[name] = getattr(self.fake, name)
         kept = {key: self.names[key] for key in ("beijing_clock", "get_snapshot", "order", "get_all_orders",
@@ -407,3 +409,70 @@ def test_committed_main_blend_bundles_are_current() -> None:
     assert live == build_main_blend.build_live()
     for word in ("import os", "import sys", "import traceback", "globals(", "__import__", "\ndef log("):
         assert word not in live
+
+
+class MicrocapLive(SnapshotBlendLive):
+    """The micro-cap live bundle on the fake market, with a pool of ``pool`` stocks and no turnover floor."""
+
+    MICROCAP = True
+
+    def __init__(self, positions: dict, pool: int = 2, cash: float = 50_000.0) -> None:
+        super().__init__(positions, cash=cash)
+        self.names.update(MICROCAP_POOL=pool, MICROCAP_MIN_AMOUNT=0.0)
+
+
+def _pool_inputs() -> dict:
+    """Five stocks over 25 days: A smallest but under the price floor, B suspended today, C thin turnover, D and E fine,
+    F not in the universe (ST)."""
+    dates = pd.bdate_range("2026-01-01", periods=25)
+    codes = ["A", "B", "C", "D", "E", "F"]
+    amount = pd.DataFrame(1e7, index=dates, columns=codes)
+    amount["C"] = 1e6
+    amount.loc[dates[-1], "B"] = np.nan
+    price = pd.DataFrame(10.0, index=dates, columns=codes)
+    price["A"] = 1.5
+    cap = pd.DataFrame({"A": 1e8, "B": 2e8, "C": 3e8, "D": 5e8, "E": 4e8, "F": 1e7}, index=dates)
+    universe = pd.DataFrame(True, index=dates, columns=codes)
+    universe["F"] = False
+    return {"close": price, "amount": amount, "basic_close": price, "cap": cap, "universe": universe}
+
+
+# Break caught: the live pool drifting from the backtested one (rule_strategies.tradable_base + microcap_pool):
+# a screen dropped, the turnover mean taken over the wrong days, or the pool cut from the largest end.
+def test_microcap_pool_applies_the_backtested_screens() -> None:
+    names: dict = {"np": np, "pd": pd}
+    exec(build_main_blend.jq.pick(build_main_blend.RUNTIME / "microcap_live.py", build_main_blend.MICROCAP_POOL_NAMES),  # noqa: S102
+         names)
+    inputs = _pool_inputs()
+    last = inputs["close"].index[-1]
+    assert names["microcap_pool"](inputs, last) == ["E", "D"]  # smallest first; A, B, C and F screened out
+    names["MICROCAP_POOL"] = 1
+    assert names["microcap_pool"](inputs, last) == ["E"]
+    names["MICROCAP_MIN_AMOUNT"] = 1e6
+    assert names["microcap_pool"](inputs, last) == ["C"]
+
+
+def test_microcap_bundle_keeps_the_blend_strategy_and_narrows_its_scores() -> None:
+    blend, micro = build_main_blend.build_live(), build_main_blend.build_live(microcap=True)
+    assert micro.startswith(blend[: blend.rindex("\ndef plan_scores(")])
+    assert "LIVE_DRY_RUN = True" in micro and "MICROCAP_POOL = 300" in micro
+    assert micro.rindex("\ndef plan_scores(") > micro.index("\ndef microcap_pool(")  # the micro-cap one comes last
+
+
+def test_microcap_live_bundle_buys_only_inside_the_pool() -> None:
+    live = MicrocapLive({"600002.SS": (300, 300)}, pool=2)
+    live.run("initialize", "20110701080000")
+    live.run("rq_session_close", "20110701151000")
+    lines = live.lines()
+    assert not any("error" in line for line in lines), lines[-8:]
+    pool_line = next(line for line in lines if line.startswith("[RQ] live.microcap_pool="))
+    assert pool_line.startswith("[RQ] live.microcap_pool=2 stocks, 2 scored")
+    live.run("rq_auction", "20110704092100")
+    buys = {code for code, amount, _ in live.sent if amount > 0}
+    top = next(line for line in live.lines() if line.startswith("[RQ] live.top10_microcap="))
+    picked = {code.replace(".SH", ".SS") for code in top.split("=")[1].split(",")}
+    assert buys and buys <= picked
+
+
+def test_committed_microcap_bundle_is_current() -> None:
+    assert build_main_blend.MICROCAP_OUTPUT.read_text(encoding="ascii") == build_main_blend.build_live(microcap=True)
