@@ -122,8 +122,10 @@ Compare sizes through ratios (e.g. extra-large net buying over the day's total a
     "margin": """
 ## Margin trading
 `margin.h5` has one row per margin-eligible stock and trading day from {start}, on the (datetime, instrument) index
-of `daily_pv.h5`. Only stocks eligible for margin trading (about two thirds of the universe, mostly larger ones)
-have rows; other stocks are missing, not zero. Exchanges publish a day's figures the next morning, so each row is
+of `daily_pv.h5`. Only stocks eligible for margin trading (about two thirds of the universe today, fewer before 2019)
+have rows. A stock without a row cannot be bought on margin or sold short, so it has no margin activity: reindex a
+margin factor to the `daily_pv.h5` index and fill those stock-days with 0 (or another value meaning "no margin
+trading"), since a factor missing on more than 30% of stock-days is rejected. Exchanges publish a day's figures the next morning, so each row is
 dated the trading day AFTER the one it describes: the value on day t is known at day t's close.
 
 $rzye: financing (margin buying) balance in CNY.  $rzmre: financing buys in CNY.  $rzche: financing repaid in CNY.
