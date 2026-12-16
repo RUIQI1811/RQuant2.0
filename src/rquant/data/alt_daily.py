@@ -256,6 +256,71 @@ def load_alt_daily(
     return result.astype("float32")
 
 
+# Panels ``alt_daily_panels`` serves: reference input -> (endpoint, column of ``load_alt_daily``).
+ALT_PANELS = {
+    "alt_buy_sm": ("moneyflow", "$buy_sm_amount"),
+    "alt_sell_sm": ("moneyflow", "$sell_sm_amount"),
+    "alt_buy_lg": ("moneyflow", "$buy_lg_amount"),
+    "alt_sell_lg": ("moneyflow", "$sell_lg_amount"),
+    "alt_buy_elg": ("moneyflow", "$buy_elg_amount"),
+    "alt_sell_elg": ("moneyflow", "$sell_elg_amount"),
+    "alt_net_mf": ("moneyflow", "$net_mf_amount"),
+    "alt_rzye": ("margin_detail", "$rzye"),
+    "alt_rzmre": ("margin_detail", "$rzmre"),
+    "alt_rqye": ("margin_detail", "$rqye"),
+    "alt_lhb_entries": ("top_list", "$lhb_entries"),
+    "alt_lhb_net": ("top_list", "$lhb_net_amount"),
+}
+# Tushare reports money flow in 10,000 CNY; every panel is in CNY (``alt_lhb_entries`` is a count).
+MONEYFLOW_UNIT = 10_000.0
+
+
+def alt_daily_panels(
+    raw_root: str | Path, dates: Any, instruments: Any, names: Iterable[str] = tuple(ALT_PANELS)
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """``names`` panels (``ALT_PANELS``) on ``dates`` x ``instruments`` and the fingerprints of the endpoints read.
+
+    A stock without a margin row is not eligible for margin trading and one without a Dragon-Tiger row was not listed
+    that day, so both are 0 on every day the endpoint covers. Days before the first synced day stay missing, and so
+    do stock-days without a money-flow row. Margin figures sit on the day they became known (``load_alt_daily``).
+    """
+    pd = _dependencies()
+    import numpy as np
+
+    dates = pd.DatetimeIndex(dates)
+    instruments = pd.Index(instruments)
+    names = tuple(names)
+    unknown = sorted(set(names) - set(ALT_PANELS))
+    if unknown:
+        raise DataContractError(f"Unknown alternative data panels: {', '.join(unknown)}")
+    manifest = load_alt_manifest(raw_root)
+    calendar = [day.date() for day in dates]
+    panels: dict[str, Any] = {}
+    hashes: dict[str, str] = {}
+    for endpoint, spec in ALT_ENDPOINTS.items():
+        wanted = [name for name in names if ALT_PANELS[name][0] == endpoint]
+        if not wanted:
+            continue
+        frame = load_alt_daily(raw_root, endpoint, instruments, calendar[0], calendar[-1], calendar)
+        entry = manifest["endpoints"][endpoint]
+        hashes[f"alt_{spec.name}"] = entry["fingerprint"]
+        rows = dates.get_indexer(frame.index.get_level_values("datetime"))
+        columns = instruments.get_indexer(frame.index.get_level_values("instrument"))
+        keep = (rows >= 0) & (columns >= 0)
+        # The grid days the endpoint has data for, after the next-day shift of the margin figures.
+        synced = dates.isin(pd.to_datetime(sorted({item["date"] for item in entry["files"]})))
+        covered = np.r_[False, synced[:-1]] if spec.published_next_day else synced
+        for name in wanted:
+            values = np.full((len(dates), len(instruments)), np.nan)
+            if endpoint != "moneyflow":
+                values[covered] = 0.0
+            data = frame[ALT_PANELS[name][1]].to_numpy(dtype=np.float64)
+            data = data * MONEYFLOW_UNIT if endpoint == "moneyflow" else np.nan_to_num(data, nan=0.0)
+            values[rows[keep], columns[keep]] = data[keep]
+            panels[name] = pd.DataFrame(values, index=dates, columns=instruments)
+    return panels, hashes
+
+
 def trading_days(qlib_root: str | Path, start: date, through: date) -> list[date]:
     """Trading days of the Qlib calendar from ``start`` through ``through``."""
     path = Path(qlib_root) / "calendars" / "day.txt"

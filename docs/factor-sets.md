@@ -326,3 +326,43 @@ rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_
 
 `tests/test_hf_min.py` 用逐项直接定义核对日内统计量、用截断数据重算检查无前视，并用假的 Tushare 客户端走一遍
 计划、下载、建库、读取的全流程。
+
+## 资金流、融资融券、龙虎榜因子集 alt_flow
+
+来源是券商研报里这三类公开数据的常见构造，2026-12-16 独立写定，清单在看任何回测之前固定，不按收益挑。起因是 RD-Agent 第四轮
+`main_v4` 用同样的数据没有采纳因子，但 20 轮里有 13 轮回测当时被杀，说明不了数据本身有没有用，所以直接做一次检验。
+
+**数据**（`rquant data sync-alt`，2015-01-05 起，读取在 `src/rquant/data/alt_daily.py` 的 `alt_daily_panels`）：
+
+- `moneyflow`：按单笔金额分小单（5 万以下）、中单、大单（20 万至 100 万）、超大单（100 万以上）。每笔买对应一笔卖，四档净买入加起来
+  是 0；`net_mf_amount` 是 Tushare 按主动买卖方向另算的净流入。2018 年以前各档合计和成交额略有出入，所以分母用日线成交额；
+- `margin_detail`：交易所次日早上公布，所以放在下一个交易日，分母也用它描述的那一天的成交额或市值。不能融资融券的股票填 0；
+- `top_list`：没上榜的日子填 0，一天多个上榜原因时席位金额取平均、次数累加。
+
+**因子**（`src/rquant/factors/libraries/alt_flow.py`，`altf_001` 至 `altf_018`）：
+
+| 列 | 定义 |
+| --- | --- |
+| 001–003 | 超大单净买入 ÷ 成交额，1、5、20 日 |
+| 004–006 | 主力（大单 + 超大单）净买入 ÷ 成交额，1、5、20 日 |
+| 007 | 主力减小单净买入 ÷ 成交额，5 日 |
+| 008 | 当日主力净买入占比的 20 日 z 分数 |
+| 009 | 主动净流入 ÷ 成交额，5 日 |
+| 010–011 | 融资余额 5、20 日变化 ÷ 20 日平均成交额 |
+| 012–013 | 融资买入额 ÷ 成交额，5、20 日 |
+| 014 | 融资余额 ÷ 总市值 |
+| 015–016 | 融券余额 5、20 日变化 ÷ 20 日平均成交额 |
+| 017 | 龙虎榜席位净买入 ÷ 成交额，20 日 |
+| 018 | 20 日上榜次数 |
+
+融资、融券余额有一端是 0 时变化记 0，所以调入调出两融名单不算资金流。017、018 对大多数股票是 0，很稀疏，单看 Rank IC 意义不大。
+`jq240_alt_flow` 是 jq240 233 列加 alt_flow 18 列的并集，从两个已建好的因子库复制。
+
+```powershell
+rquant data sync-alt --through 2026-12-08
+rquant --universe main factors build --factor-set alt_flow
+rquant --universe main factors validate --factor-set alt_flow
+rquant --universe main factors build --factor-set jq240_alt_flow   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_alt_flow --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```

@@ -75,3 +75,9 @@ Economics 2015), bipower variation (Barndorff-Nielsen and Shephard, 2004), and t
 "smart money" and high-volume-minute return constructions from Chinese broker research reports (东吴证券, 开源证券,
 长江证券) and the 2026 BigQuant high-frequency factor competitions. Only the published definitions were used; no code
 or data from those sources is included.
+
+## alt_flow money-flow, margin and Dragon-Tiger factors
+
+`src/rquant/factors/libraries/alt_flow.py` implements constructions that are common to Chinese broker research on
+order-size money flow, margin trading and the Dragon-Tiger list. Only the general definitions were used; no code or
+data from any report is included.
