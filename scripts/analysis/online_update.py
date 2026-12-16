@@ -14,8 +14,12 @@ windows and saved boosters and, for every prediction year, writes ``<work_dir>/y
   number of epochs on the window's validation months, then trains that many epochs on the whole window;
 - ``mlp_online_<lr>``: the same networks with one gradient step before every day.
 
-Years already written are skipped. ``collect`` prints the Rank IC of every variant by year and writes each variant as
-``<base_run>-online-<variant>``, which ``rquant report`` can read.
+Years already written are skipped. Memory grows from year to year within one process, so on a large universe run one
+process per year (``--years``). ``collect`` prints the Rank IC of every variant by year and writes each variant as
+``<base_run>-online-<variant>``, which ``rquant report`` can read. With ``--only main`` it keeps only the rows of that
+universe, for models trained on more stocks than are traded, and writes ``<base_run>-online-<variant>-in-main``.
+
+``--data-root`` names another data folder under the project root (as ``project.data_root`` in the configuration).
 """
 
 from __future__ import annotations
@@ -39,7 +43,8 @@ MAX_EPOCHS = 30
 SELECTION_END = "2021-12-31"  # settings are chosen on the years up to here only
 
 
-def score_window(root: Path, run: Path, window: dict[str, Any], manifest: dict[str, Any]) -> pd.DataFrame:
+def score_window(data: Path, run: Path, window: dict[str, Any], manifest: dict[str, Any]) -> pd.DataFrame:
+    from rquant.config import factor_root_for
     from rquant.qlib_ext.loader import KunQuantDataLoader
     from rquant.workflow.lgb_window import Segment, process_panel, segment_rows
     from rquant.workflow.online import DailyMLP, LeafRefit, online_scores
@@ -47,8 +52,7 @@ def score_window(root: Path, run: Path, window: dict[str, Any], manifest: dict[s
 
     horizon, universe = manifest["horizon"], manifest["universe"]
     segments = window["segments"]
-    factor_root = root / "data" / ("factors" if universe == "csi300" else f"factors-{universe}")
-    loader = KunQuantDataLoader(str(factor_root), manifest["factor_set"], horizon)
+    loader = KunQuantDataLoader(str(factor_root_for(data, universe)), manifest["factor_set"], horizon)
     panel = loader.load(universe, segments["train"][0], segments["test"][1])
     label, _ = process_panel(panel, fit_start=segments["train"][0], fit_end=segments["train"][1])
     index, y = panel.index, label.to_numpy()
@@ -127,14 +131,26 @@ def daily_rank_ic(scores: pd.DataFrame, variants: list[str]) -> pd.DataFrame:
     ).T.rename_axis("datetime")
 
 
-def write_runs(scores: pd.DataFrame, variants: list[str], run: Path) -> list[str]:
-    """Write every variant as a run folder next to ``run`` and return the folder names."""
+def keep_members(scores: pd.DataFrame, instruments: Path) -> pd.DataFrame:
+    """The rows whose stock is, on that day, inside one of its spans in a Qlib ``instruments`` file."""
+    spans = pd.read_csv(instruments, sep="\t", names=["instrument", "start", "end"], parse_dates=["start", "end"])
+    rows = scores[["datetime", "instrument"]].reset_index(drop=True).rename_axis("row").reset_index()
+    inside = rows.merge(spans, on="instrument")
+    inside = inside[inside["datetime"].between(inside["start"], inside["end"])]
+    return scores.iloc[np.sort(inside["row"].unique())]
+
+
+def write_runs(scores: pd.DataFrame, variants: list[str], run: Path, *, traded: str | None = None) -> list[str]:
+    """Write every variant as a run folder next to ``run`` and return the folder names.
+
+    ``traded`` names the universe ``scores`` were cut to when it is not the one ``run`` was trained on.
+    """
     manifest = json.loads((run / "walk_forward.json").read_text(encoding="utf-8"))
     for key in ("windows", "mlflow_tracking_uri", "model_config"):
         manifest.pop(key, None)
     names = []
     for variant in variants:
-        output = run.with_name(f"{run.name}-online-{variant}")
+        output = run.with_name(f"{run.name}-online-{variant}" + (f"-in-{traded}" if traded else ""))
         output.mkdir()
         scores[[*KEYS, variant]].rename(columns={variant: "score"}).to_parquet(
             output / "predictions.parquet", index=False
@@ -145,6 +161,9 @@ def write_runs(scores: pd.DataFrame, variants: list[str], run: Path) -> list[str
             "prediction_rows": len(scores),
             "online_update": {"base_run": run.name, "variant": variant},
         }
+        if traded:
+            entry["online_update"]["trained_on"] = manifest["universe"]
+            entry["universe"] = traded
         (output / "walk_forward.json").write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
         names.append(output.name)
     return names
@@ -156,9 +175,12 @@ def main() -> None:
     parser.add_argument("base_run")
     parser.add_argument("work_dir", type=Path)
     parser.add_argument("--root", type=Path, default=Path("."), help="Project root with data/ and runs/")
+    parser.add_argument("--data-root", type=Path, default=Path("data"), help="Data folder under the project root")
     parser.add_argument("--years", type=int, nargs="*")
+    parser.add_argument("--only", metavar="UNIVERSE", help="collect: keep only this universe's rows")
     args = parser.parse_args()
     root = args.root.resolve()
+    data = root / args.data_root
     run = root / "runs" / "walk-forward" / args.base_run
     manifest = json.loads((run / "walk_forward.json").read_text(encoding="utf-8"))
 
@@ -168,7 +190,7 @@ def main() -> None:
 
         from rquant.qlib_ext.runtime import qlib_init_kwargs
 
-        qlib.init(provider_uri=str(root / "data" / "qlib"), region=REG_CN, **qlib_init_kwargs())
+        qlib.init(provider_uri=str(data / "qlib"), region=REG_CN, **qlib_init_kwargs())
         args.work_dir.mkdir(parents=True, exist_ok=True)
         for window in manifest["windows"]:
             path = args.work_dir / f"year={window['window']}.parquet"
@@ -176,19 +198,21 @@ def main() -> None:
                 continue
             started = time.time()
             print(f"{window['window']}:", flush=True)
-            score_window(root, run, window, manifest).to_parquet(path, index=False)
+            score_window(data, run, window, manifest).to_parquet(path, index=False)
             print(f"  done in {(time.time() - started) / 60:.1f} min", flush=True)
         return
 
     scores = pd.concat([pd.read_parquet(path) for path in sorted(args.work_dir.glob("year=*.parquet"))])
+    if args.only:
+        scores = keep_members(scores, data / "qlib" / "instruments" / f"{args.only}.txt")
     variants = [name for name in scores.columns if name not in (*KEYS, "label")]
     daily = daily_rank_ic(scores, variants)
-    daily.to_parquet(args.work_dir / "rank_ic.parquet")
+    daily.to_parquet(args.work_dir / (f"rank_ic-in-{args.only}.parquet" if args.only else "rank_ic.parquet"))
     table = daily.groupby(daily.index.year).mean()
     table.loc[f"to {SELECTION_END[:4]}"] = daily[:SELECTION_END].mean()
     table.loc["after"] = daily[daily.index > SELECTION_END].mean()
     print(table.T.round(4).to_string())
-    print("\n".join(write_runs(scores, variants, run)))
+    print("\n".join(write_runs(scores, variants, run, traded=args.only)))
 
 
 if __name__ == "__main__":

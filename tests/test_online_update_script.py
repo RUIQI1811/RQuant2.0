@@ -51,6 +51,31 @@ class OnlineUpdateScriptTest(unittest.TestCase):
             self.assertEqual(written["online_update"], {"base_run": "base", "variant": "mixed"})
             self.assertNotIn("windows", written)
 
+    def test_keep_members_drops_rows_outside_the_universe_on_their_day(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "main.txt"
+            # a is always a member, b leaves after 2020-12-30 and returns on 2021-01-04, c never is one.
+            path.write_text(
+                "a\t2020-01-01\t2021-12-31\nb\t2020-12-01\t2020-12-30\nb\t2021-01-04\t2021-01-05\n", encoding="utf-8"
+            )
+            kept = _load_script().keep_members(_scores(), path)
+        rows = [f"{day:%m-%d}{code}" for day, code in zip(kept["datetime"], kept["instrument"], strict=True)]
+        self.assertEqual(rows, ["12-30a", "12-30b", "12-31a", "01-04a", "01-04b"])
+
+    def test_runs_restricted_to_a_universe_are_named_after_it_and_backtested_on_it(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "base").mkdir()
+            manifest = {"universe": "a_share", "horizon": "1d", "factor_set": "jq240", "model": "lgb"}
+            (root / "base" / "walk_forward.json").write_text(json.dumps(manifest), encoding="utf-8")
+            names = _load_script().write_runs(_scores(), ["up"], root / "base", traded="main")
+            self.assertEqual(names, ["base-online-up-in-main"])
+            written = json.loads((root / names[0] / "walk_forward.json").read_text(encoding="utf-8"))
+            self.assertEqual(written["universe"], "main")
+            self.assertEqual(
+                written["online_update"], {"base_run": "base", "variant": "up", "trained_on": "a_share"}
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
