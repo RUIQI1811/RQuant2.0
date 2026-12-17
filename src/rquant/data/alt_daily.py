@@ -46,6 +46,11 @@ class AltEndpoint:
     name: str
     every_day: bool
     published_next_day: bool
+    # The query's date parameter, whether calendar days (announcements fall on weekends too) replace trading days,
+    # and the rows asked for per request (at most the endpoint's cap, or paging stops early).
+    query_field: str = "trade_date"
+    calendar_days: bool = False
+    page_rows: int = 5000
 
 
 ALT_ENDPOINTS = {
@@ -53,6 +58,25 @@ ALT_ENDPOINTS = {
     "margin_detail": AltEndpoint("margin_detail", "margin", every_day=True, published_next_day=True),
     "top_list": AltEndpoint("top_list", "top_list", every_day=False, published_next_day=False),
 }
+# Events and analyst data for ``rquant.data.event_panels``: one request per day of the date that makes a row public.
+EVENT_ENDPOINTS = {
+    name: AltEndpoint(name, name, every_day=False, published_next_day=True, query_field=field, calendar_days=calendar,
+                      page_rows=1000)
+    for name, field, calendar in (
+        ("report_rc", "report_date", True),
+        ("forecast", "ann_date", True),
+        ("express", "ann_date", True),
+        ("stk_holdernumber", "ann_date", True),
+        ("stk_holdertrade", "ann_date", True),
+        ("repurchase", "ann_date", True),
+        ("share_float", "ann_date", True),
+        ("pledge_stat", "end_date", True),
+        ("block_trade", "trade_date", False),
+        ("top_inst", "trade_date", False),
+        ("hk_hold", "trade_date", False),
+    )
+}
+SYNC_ENDPOINTS = {**ALT_ENDPOINTS, **EVENT_ENDPOINTS}
 ALT_NAMES = {spec.name: key for key, spec in ALT_ENDPOINTS.items()}
 # Dragon-Tiger seat columns kept per stock-day (the list also repeats the day's close, change, turnover and amount).
 TOP_LIST_VALUES = ("l_buy", "l_sell", "l_amount", "net_amount", "net_rate", "amount_rate")
@@ -89,16 +113,16 @@ def sync_alt_daily(
     if isinstance(workers, bool) or not isinstance(workers, int) or workers <= 0:
         raise DataContractError("sync workers must be a positive integer")
     endpoints = list(endpoints)
-    unknown = sorted(set(endpoints) - set(ALT_ENDPOINTS))
+    unknown = sorted(set(endpoints) - set(SYNC_ENDPOINTS))
     if unknown:
-        raise DataContractError(f"Unknown endpoints: {', '.join(unknown)}; choose from {', '.join(ALT_ENDPOINTS)}")
+        raise DataContractError(f"Unknown endpoints: {', '.join(unknown)}; choose from {', '.join(SYNC_ENDPOINTS)}")
     if not days:
         raise DataContractError("No trading days to sync")
     manifest_path = Path(collector.raw_root) / ALT_MANIFEST
     manifest = load_alt_manifest(collector.raw_root, missing_ok=True)
     lock = threading.Lock()
     for endpoint in endpoints:
-        spec = ALT_ENDPOINTS[endpoint]
+        spec = SYNC_ENDPOINTS[endpoint]
         progress = tqdm(
             total=len(days), desc=f"Tushare {endpoint}", unit="day", disable=not show_progress, file=sys.stderr
         )
@@ -107,7 +131,7 @@ def sync_alt_daily(
         def fetch(day: date, spec: AltEndpoint = spec, progress: Any = progress, counts: dict = counts) -> list:
             files = []
             for page in range(1000):
-                query = {"trade_date": f"{day:%Y%m%d}", "offset": page * PAGE_ROWS, "limit": PAGE_ROWS}
+                query = {spec.query_field: f"{day:%Y%m%d}", "offset": page * spec.page_rows, "limit": spec.page_rows}
                 partition = alt_partition(day, page)
                 artifact, cached = collector._fetch_partition(
                     spec.endpoint, query, partition, force=force, require_rows=spec.every_day and page == 0
@@ -123,7 +147,7 @@ def sync_alt_daily(
                 )
                 with lock:
                     counts["cached" if cached else "fetched"] += 1
-                if artifact.rows < PAGE_ROWS:
+                if artifact.rows < spec.page_rows:
                     break
             with lock:
                 progress.set_postfix_str(f"cached={counts['cached']} fetched={counts['fetched']}", refresh=False)

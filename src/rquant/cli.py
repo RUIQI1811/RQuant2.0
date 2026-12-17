@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from rquant.config import ProjectPaths, factor_root_for, load_config, resolve_paths
+from rquant.data.alt_daily import EVENT_ENDPOINTS
 from rquant.data.canonical import CanonicalBuilder
 from rquant.data.collector import TushareCollector
 from rquant.data.qlib_builder import QlibProviderBuilder
@@ -52,6 +53,7 @@ from rquant.workflow.backtest import (
 from rquant.workflow.runner import RollingWorkflowRunner
 from rquant.workflow.tasks import BUILT_IN_WORKFLOWS
 
+EVENT_ENDPOINT_NAMES = tuple(EVENT_ENDPOINTS)
 LOCKED_DEPENDENCIES = {"pyqlib": "0.9.7", "KunQuant": "0.1.11", "tushare": "1.4.29", "TA-Lib": "0.8.2"}
 
 
@@ -128,6 +130,24 @@ def build_parser() -> argparse.ArgumentParser:
     sync_alt.add_argument("--force", action="store_true", help="Refetch validated partitions")
     sync_alt.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
     sync_alt.set_defaults(handler=_data_sync_alt, run_category="data")
+    sync_events = data_commands.add_parser(
+        "sync-events",
+        help="Fetch Tushare analyst forecasts, earnings previews, holder events, block trades and northbound holdings",
+    )
+    sync_events.add_argument(
+        "--endpoints",
+        default=",".join(EVENT_ENDPOINT_NAMES),
+        help=f"Comma-separated Tushare endpoints (default {','.join(EVENT_ENDPOINT_NAMES)})",
+    )
+    sync_events.add_argument("--start", type=_date, default=date(2015, 1, 1), help="First day (default 2015-01-01)")
+    sync_events.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
+    sync_events.add_argument(
+        "--max-requests-per-minute", type=int, help="Tushare request budget (default: data.max_requests_per_minute)"
+    )
+    sync_events.add_argument("--workers", type=int, help="Concurrent requests (default: data.sync_workers)")
+    sync_events.add_argument("--force", action="store_true", help="Refetch validated partitions")
+    sync_events.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
+    sync_events.set_defaults(handler=_data_sync_events, run_category="data")
     build_minute_daily = data_commands.add_parser(
         "build-minute-daily", help="Turn the synced minute bars into daily intraday statistics for hf_min"
     )
@@ -630,6 +650,35 @@ def _data_sync_alt(args: argparse.Namespace) -> int:
         return sync_alt_daily(
             collector, endpoints, days, workers=workers, force=args.force, show_progress=not args.no_progress
         )
+
+    return _run(args, action)
+
+
+def _data_sync_events(args: argparse.Namespace) -> int:
+    from rquant.data.alt_daily import sync_alt_daily, trading_days
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        data = config.get("data", {})
+        through = _through(args, config)
+        endpoints = [name.strip() for name in args.endpoints.split(",") if name.strip()]
+        unknown = sorted(set(endpoints) - set(EVENT_ENDPOINTS))
+        if unknown:
+            raise ValueError(f"Unknown event endpoints: {', '.join(unknown)}")
+        rate = args.max_requests_per_minute or int(data.get("max_requests_per_minute", 190))
+        workers = args.workers or int(data.get("sync_workers", 8))
+        traded = trading_days(paths.qlib, args.start, through)
+        every_day = [args.start + timedelta(days=offset) for offset in range((through - args.start).days + 1)]
+        run.add_input("endpoints", endpoints)
+        run.add_input("start", args.start.isoformat())
+        run.add_input("through", through.isoformat())
+        collector = TushareCollector(paths.raw, max_requests_per_minute=rate)
+        result: dict[str, Any] = {}
+        for endpoint in endpoints:
+            days = every_day if EVENT_ENDPOINTS[endpoint].calendar_days else traded
+            result = sync_alt_daily(
+                collector, [endpoint], days, workers=workers, force=args.force, show_progress=not args.no_progress
+            )
+        return result
 
     return _run(args, action)
 
