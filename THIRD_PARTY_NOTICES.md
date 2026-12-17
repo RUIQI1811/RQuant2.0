@@ -66,3 +66,18 @@ The independent parity reference uses the `TA-Lib==0.8.2` Python package
 The Python wrapper is licensed under the BSD 2-Clause License and the C library
 under the BSD 3-Clause License. See `licenses/TA-Lib-0.8.2-LICENSE.txt` for the
 license text shipped with the installed package.
+
+## hf_min intraday statistics
+
+`src/rquant/data/minutes.py` and `src/rquant/factors/libraries/hf_min.py` implement intraday statistics described in
+public sources: realised skewness and kurtosis (Amaya, Christoffersen, Jacobs and Vasquez, Journal of Financial
+Economics 2015), bipower variation (Barndorff-Nielsen and Shephard, 2004), and the price-volume correlation,
+"smart money" and high-volume-minute return constructions from Chinese broker research reports (东吴证券, 开源证券,
+长江证券) and the 2026 BigQuant high-frequency factor competitions. Only the published definitions were used; no code
+or data from those sources is included.
+
+## alt_flow money-flow, margin and Dragon-Tiger factors
+
+`src/rquant/factors/libraries/alt_flow.py` implements constructions that are common to Chinese broker research on
+order-size money flow, margin trading and the Dragon-Tiger list. Only the general definitions were used; no code or
+data from any report is included.

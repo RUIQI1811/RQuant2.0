@@ -290,3 +290,79 @@ rquant walk-forward --model lgb --horizon 1d --factor-set jkp153
 ```
 
 `barra_cne6`、`tushare_tech` 与 `jkp153` 与其他库一样在 KunQuant 中计算：财报公式在季度图中计算并按公告日发布，指数加权窗口、滚动回归、截面排名与标准化由逐股或逐日 C++ 算子完成，`tushare_tech` 的指标是逐股序列 C++ 内核；原 Pandas 实现保留在 `tests/panel_reference/` 中，测试逐列对齐。
+
+## 分钟线因子集 hf_min
+
+`hf_min` 把 Tushare `stk_mins` 1 分钟线先算成每只股票每天一行的日内统计量，再在 KunQuant 里做成日频因子
+（「高频因子低频化」，2026 年蝶威杯、高顿 CFA 等高频因子比赛和券商分钟线研报的做法）。实盘仍是每天一次、09:21 竞价下单。
+
+**日内统计量**（`src/rquant/data/minutes.py` 的 `MINUTE_DAILY_FIELDS`，26 个）：每天 241 根 bar，按 Tushare 的结束时间
+标记：09:30 是开盘集合竞价，09:31–11:30、13:01–15:00 是连续竞价，15:00 那根含收盘集合竞价。分钟收益是 bar 收盘价的对数收益，
+从竞价价开始，共 240 个。统计量包括已实现波动、偏度、峰度、下行方差占比、跳跃占比（二次幂变差）、开盘 30 分钟收益、
+尾盘 30 分钟收益、午后收益、开盘/收盘竞价量占比、首尾 30 分钟量占比、分钟成交量集中度、价量相关、收益与量相关、
+|收益| 与量相关、聪明钱 Q 值（按 |r|/√量 排序取前 20% 成交量的 VWAP 除以全天 VWAP）、路径效率、高量 24 分钟收益与其余分钟收益、
+收盘价相对 VWAP、分钟非流动性、最大/最小分钟收益、上涨分钟占比、有成交分钟占比。成交分钟不足 20 个时分布类统计量为空。
+所有统计量都只是当天分钟价格或成交量的比值，不复权也一样，当天收盘就已知。
+
+**因子**（`src/rquant/factors/libraries/hf_min.py`，`hfm_001` 至 `hfm_044`）：26 个统计量的 20 日均值（至少 10 个有效值），
+4 个快变量的 5 日均值，9 个当日值，4 个 20 日标准差，以及当日已实现波动除以 20 日均值。没有截面运算，不按收益挑选。
+`jq240_hf_min` 是 jq240 233 列加 hf_min 44 列的并集，从两个已建好的因子库复制，不重算。
+
+**数据量**：一只股票一个月一次请求（约 5,500 行，Tushare 一页上限 8,000 行）。沪深主板从 2016-07 起约 3,000 只股票、
+约 33 万次请求，原始分钟线约几十 GB（`data/raw/stk_mins/`），日内统计量每月一个文件（`data/canonical/minute_daily/`）。
+`sync-minutes` 可以中断后重跑，已下的分区按哈希跳过；`build-minute-daily` 只重算输入变了的月份。
+
+```powershell
+# 先试 200 次请求看速度和权限，再去掉 --limit 下全部
+rquant --universe main data sync-minutes --start 2016-07-01 --through 2026-12-08 --limit 200
+rquant --universe main data sync-minutes --start 2016-07-01 --through 2026-12-08
+rquant data build-minute-daily --workers 8
+rquant --universe main factors build --factor-set hf_min
+rquant --universe main factors validate --factor-set hf_min
+rquant --universe main factors build --factor-set jq240_hf_min   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set hf_min --first-year 2020 --through 2026-12-08
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_hf_min --first-year 2020 --through 2026-12-08
+```
+
+`tests/test_hf_min.py` 用逐项直接定义核对日内统计量、用截断数据重算检查无前视，并用假的 Tushare 客户端走一遍
+计划、下载、建库、读取的全流程。
+
+## 资金流、融资融券、龙虎榜因子集 alt_flow
+
+来源是券商研报里这三类公开数据的常见构造，2026-12-16 独立写定，清单在看任何回测之前固定，不按收益挑。起因是 RD-Agent 第四轮
+`main_v4` 用同样的数据没有采纳因子，但 20 轮里有 13 轮回测当时被杀，说明不了数据本身有没有用，所以直接做一次检验。
+
+**数据**（`rquant data sync-alt`，2015-01-05 起，读取在 `src/rquant/data/alt_daily.py` 的 `alt_daily_panels`）：
+
+- `moneyflow`：按单笔金额分小单（5 万以下）、中单、大单（20 万至 100 万）、超大单（100 万以上）。每笔买对应一笔卖，四档净买入加起来
+  是 0；`net_mf_amount` 是 Tushare 按主动买卖方向另算的净流入。2018 年以前各档合计和成交额略有出入，所以分母用日线成交额；
+- `margin_detail`：交易所次日早上公布，所以放在下一个交易日，分母也用它描述的那一天的成交额或市值。不能融资融券的股票填 0；
+- `top_list`：没上榜的日子填 0，一天多个上榜原因时席位金额取平均、次数累加。
+
+**因子**（`src/rquant/factors/libraries/alt_flow.py`，`altf_001` 至 `altf_018`）：
+
+| 列 | 定义 |
+| --- | --- |
+| 001–003 | 超大单净买入 ÷ 成交额，1、5、20 日 |
+| 004–006 | 主力（大单 + 超大单）净买入 ÷ 成交额，1、5、20 日 |
+| 007 | 主力减小单净买入 ÷ 成交额，5 日 |
+| 008 | 当日主力净买入占比的 20 日 z 分数 |
+| 009 | 主动净流入 ÷ 成交额，5 日 |
+| 010–011 | 融资余额 5、20 日变化 ÷ 20 日平均成交额 |
+| 012–013 | 融资买入额 ÷ 成交额，5、20 日 |
+| 014 | 融资余额 ÷ 总市值 |
+| 015–016 | 融券余额 5、20 日变化 ÷ 20 日平均成交额 |
+| 017 | 龙虎榜席位净买入 ÷ 成交额，20 日 |
+| 018 | 20 日上榜次数 |
+
+融资、融券余额有一端是 0 时变化记 0，所以调入调出两融名单不算资金流。017、018 对大多数股票是 0，很稀疏，单看 Rank IC 意义不大。
+`jq240_alt_flow` 是 jq240 233 列加 alt_flow 18 列的并集，从两个已建好的因子库复制。
+
+```powershell
+rquant data sync-alt --through 2026-12-08
+rquant --universe main factors build --factor-set alt_flow
+rquant --universe main factors validate --factor-set alt_flow
+rquant --universe main factors build --factor-set jq240_alt_flow   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_alt_flow --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```

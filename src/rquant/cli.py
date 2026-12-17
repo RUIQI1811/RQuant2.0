@@ -28,7 +28,15 @@ from rquant.factors.engine import (
     validate_factor_frame,
 )
 from rquant.factors.evaluation import FactorEvaluationConfig, FactorEvaluator
-from rquant.integrations.rdagent import RDAgentExporter, default_mining_window
+from rquant.integrations.rdagent import (
+    DEFAULT_REFERENCE_DATES,
+    DEFAULT_REFERENCE_SETS,
+    MAIN_REFERENCE_SETS,
+    MiningWindow,
+    RDAgentExporter,
+    default_mining_window,
+    minute_mining_window,
+)
 from rquant.io import atomic_write_json, sha256_file, stable_hash
 from rquant.reporting import build_report
 from rquant.runs import RunContext
@@ -87,6 +95,44 @@ def build_parser() -> argparse.ArgumentParser:
         "build-reference", help="Rebuild only the point-in-time reference data next to the canonical bars"
     )
     build_reference.set_defaults(handler=_data_build_reference, run_category="data")
+    sync_minutes = data_commands.add_parser(
+        "sync-minutes", help="Fetch Tushare one-minute bars (stk_mins) of the universe's boards, one request per month"
+    )
+    sync_minutes.add_argument("--start", type=_date, default=date(2016, 7, 1), help="First day (default 2016-07-01)")
+    sync_minutes.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
+    sync_minutes.add_argument(
+        "--max-requests-per-minute",
+        type=int,
+        help="Tushare request budget (default: data.minute_requests_per_minute, else data.max_requests_per_minute)",
+    )
+    sync_minutes.add_argument("--workers", type=int, help="Concurrent requests (default: data.sync_workers)")
+    sync_minutes.add_argument("--limit", type=int, help="Fetch only the first N planned requests (a trial run)")
+    sync_minutes.add_argument("--force", action="store_true", help="Refetch validated partitions")
+    sync_minutes.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
+    sync_minutes.set_defaults(handler=_data_sync_minutes, run_category="data")
+    sync_alt = data_commands.add_parser(
+        "sync-alt",
+        help="Fetch Tushare money flow, margin trading and Dragon-Tiger list data, one request per trading day",
+    )
+    sync_alt.add_argument(
+        "--endpoints",
+        default="moneyflow,margin_detail,top_list",
+        help="Comma-separated Tushare endpoints (default moneyflow,margin_detail,top_list)",
+    )
+    sync_alt.add_argument("--start", type=_date, default=date(2015, 1, 1), help="First day (default 2015-01-01)")
+    sync_alt.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
+    sync_alt.add_argument(
+        "--max-requests-per-minute", type=int, help="Tushare request budget (default: data.max_requests_per_minute)"
+    )
+    sync_alt.add_argument("--workers", type=int, help="Concurrent requests (default: data.sync_workers)")
+    sync_alt.add_argument("--force", action="store_true", help="Refetch validated partitions")
+    sync_alt.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
+    sync_alt.set_defaults(handler=_data_sync_alt, run_category="data")
+    build_minute_daily = data_commands.add_parser(
+        "build-minute-daily", help="Turn the synced minute bars into daily intraday statistics for hf_min"
+    )
+    build_minute_daily.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
+    build_minute_daily.set_defaults(handler=_data_build_minute_daily, run_category="data")
 
     factors = commands.add_parser("factors", help="Inspect, build and validate factor stores")
     factor_commands = factors.add_subparsers(dest="factor_command", required=True)
@@ -210,6 +256,63 @@ def build_parser() -> argparse.ArgumentParser:
     rdagent_export.add_argument(
         "--debug-instruments", type=int, default=100, help="Instruments in RD-Agent's quick debug data (default 100)"
     )
+    rdagent_export.add_argument(
+        "--reference-sets",
+        default="auto",
+        help="Built factor sets RD-Agent's new factors must differ from, comma-separated ('' for none; default "
+        f"{','.join(MAIN_REFERENCE_SETS)} on main/sh_main, else {','.join(DEFAULT_REFERENCE_SETS)})",
+    )
+    rdagent_export.add_argument(
+        "--baseline-set",
+        default="jq240",
+        help="Built factor set RD-Agent's backtests use in place of its 20 Alpha158 features ('' keeps Alpha158; "
+        "default jq240)",
+    )
+    rdagent_export.add_argument(
+        "--minute-daily",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Export the daily statistics of one-minute bars as minute_daily.h5 (default on; needs "
+        "`rquant data build-minute-daily`)",
+    )
+    rdagent_export.add_argument(
+        "--intraday-minutes",
+        type=int,
+        default=30,
+        help="Also export one-minute bars aggregated to bars of this length as intraday_bars.h5; 0 for none "
+        "(default 30)",
+    )
+    rdagent_export.add_argument(
+        "--alt-data",
+        default="",
+        help="Also export synced alternative data as <name>.h5, comma-separated from moneyflow, margin, top_list "
+        "(default none; needs `rquant data sync-alt`)",
+    )
+    rdagent_export.add_argument(
+        "--train-start",
+        type=_date,
+        help="First training day (default 2016-10-01 with minute data, else data.formal_start)",
+    )
+    rdagent_export.add_argument(
+        "--valid-start",
+        type=_date,
+        help="First validation day (default: two years before the mining end's year with minute data, else four)",
+    )
+    rdagent_export.add_argument(
+        "--test-start",
+        type=_date,
+        help="First test day; RD-Agent picks factors on the test years (default: the year before the mining end's "
+        "with minute data, else two years before)",
+    )
+    rdagent_export.add_argument(
+        "--workers", type=int, default=8, help="Processes aggregating minute bars (default 8)"
+    )
+    rdagent_export.add_argument(
+        "--reference-dates",
+        type=int,
+        default=DEFAULT_REFERENCE_DATES,
+        help=f"Trading days sampled for the novelty screen's correlations (default {DEFAULT_REFERENCE_DATES})",
+    )
     rdagent_export.set_defaults(handler=_rdagent_export, run_category="rdagent-export")
     return parser
 
@@ -328,7 +431,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1696,
+        len(get_catalog().specs) == 1769,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -460,6 +563,83 @@ def _data_build_reference(args: argparse.Namespace) -> int:
         if canonical_raw != _fingerprint(paths.raw / "sync_manifest.json"):
             raise DataContractError("Raw sync changed after the canonical build; run `rquant data build-qlib` instead")
         return ReferenceBuilder(paths.raw, paths.canonical).build()
+
+    return _run(args, action)
+
+
+def _data_sync_minutes(args: argparse.Namespace) -> int:
+    from rquant.data.minutes import plan_minute_months, sync_minutes
+    from rquant.universe import BOARD_PREFIXES
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        data = config.get("data", {})
+        universe = _universe(config)
+        if universe == "csi300":
+            raise DataContractError("Minute bars are synced by board; pass --universe main (or sh_main / all)")
+        prefixes = BOARD_PREFIXES.get(universe)
+        through = _through(args, config)
+        rate = args.max_requests_per_minute or int(
+            data.get("minute_requests_per_minute", data.get("max_requests_per_minute", 190))
+        )
+        workers = args.workers or int(data.get("sync_workers", 8))
+        requests = plan_minute_months(paths.canonical, prefixes, args.start, through)
+        planned = len(requests)
+        if args.limit is not None:
+            requests = requests.head(args.limit)
+        run.add_input("universe", universe)
+        run.add_input("start", args.start.isoformat())
+        run.add_input("through", through.isoformat())
+        run.add_input("max_requests_per_minute", rate)
+        run.add_input("sync_workers", workers)
+        run.add_input("planned_requests", planned)
+        collector = TushareCollector(paths.raw, max_requests_per_minute=rate)
+        manifest = sync_minutes(
+            collector,
+            requests,
+            workers=workers,
+            force=args.force,
+            show_progress=not args.no_progress,
+            describe={
+                "universe": universe,
+                "start": args.start.isoformat(),
+                "through": through.isoformat(),
+                "planned_requests": planned,
+                "limited": args.limit is not None,
+            },
+        )
+        return manifest
+
+    return _run(args, action)
+
+
+def _data_sync_alt(args: argparse.Namespace) -> int:
+    from rquant.data.alt_daily import sync_alt_daily, trading_days
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        data = config.get("data", {})
+        through = _through(args, config)
+        endpoints = [name.strip() for name in args.endpoints.split(",") if name.strip()]
+        rate = args.max_requests_per_minute or int(data.get("max_requests_per_minute", 190))
+        workers = args.workers or int(data.get("sync_workers", 8))
+        days = trading_days(paths.qlib, args.start, through)
+        run.add_input("endpoints", endpoints)
+        run.add_input("start", args.start.isoformat())
+        run.add_input("through", through.isoformat())
+        run.add_input("trading_days", len(days))
+        collector = TushareCollector(paths.raw, max_requests_per_minute=rate)
+        return sync_alt_daily(
+            collector, endpoints, days, workers=workers, force=args.force, show_progress=not args.no_progress
+        )
+
+    return _run(args, action)
+
+
+def _data_build_minute_daily(args: argparse.Namespace) -> int:
+    from rquant.data.minutes import MinuteDailyBuilder
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        return MinuteDailyBuilder(paths.raw, paths.canonical).build(workers=args.workers, log=run.log)
 
     return _run(args, action)
 
@@ -672,16 +852,75 @@ def _walk_forward(args: argparse.Namespace) -> int:
 def _rdagent_export(args: argparse.Namespace) -> int:
     def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
         formal_start = _date_value(config.get("data", {}).get("formal_start", "2010-01-01"))
-        window = default_mining_window(formal_start, args.mining_end)
+        minutes = bool(args.minute_daily or args.intraday_minutes)
+        if minutes:
+            window = minute_mining_window(args.mining_end)
+        else:
+            window = default_mining_window(formal_start, args.mining_end)
+        window = _override_window(window, args.train_start, args.valid_start, args.test_start)
+        universe = _universe(config)
         output = Path(args.output).expanduser() if args.output else paths.data / "rdagent"
         if not output.is_absolute():
             output = paths.root / output
         run.add_input("qlib_manifest", _fingerprint(paths.qlib / "manifest.json"))
-        exporter = RDAgentExporter(paths.qlib, output, universe=_universe(config))
-        manifest = exporter.export(window, debug_instruments=args.debug_instruments)
+        if args.reference_sets == "auto":
+            reference_sets = MAIN_REFERENCE_SETS if universe in ("main", "sh_main") else DEFAULT_REFERENCE_SETS
+        else:
+            reference_sets = tuple(name.strip() for name in args.reference_sets.split(",") if name.strip())
+        unknown = sorted(set(reference_sets) - set(_factor_sets()))
+        if unknown:
+            raise ValueError(f"Unknown factor sets: {', '.join(unknown)}")
+        baseline_set = args.baseline_set.strip() or None
+        if baseline_set is not None and baseline_set not in _factor_sets():
+            raise ValueError(f"Unknown factor set: {baseline_set}")
+        for name in sorted({*reference_sets, *([baseline_set] if baseline_set else [])}):
+            run.add_input(f"factors_{name}", _fingerprint(paths.factors / name / "manifest.json"))
+        if args.minute_daily:
+            run.add_input("minute_daily", _fingerprint(paths.canonical / "minute_daily" / "manifest.json"))
+        if args.intraday_minutes:
+            run.add_input("stk_mins", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        alt_data = tuple(name.strip() for name in args.alt_data.split(",") if name.strip())
+        if alt_data:
+            run.add_input("alt_daily", _fingerprint(paths.raw / "alt_daily_manifest.json"))
+        exporter = RDAgentExporter(
+            paths.qlib,
+            output,
+            universe=universe,
+            factor_root=paths.factors,
+            reference_sets=reference_sets,
+            canonical_root=paths.canonical if args.minute_daily else None,
+            raw_root=paths.raw if args.intraday_minutes else None,
+            intraday_minutes=args.intraday_minutes,
+            workers=args.workers,
+            baseline_set=baseline_set,
+            alt_root=paths.raw if alt_data else None,
+            alt_data=alt_data,
+        )
+        manifest = exporter.export(
+            window, debug_instruments=args.debug_instruments, reference_dates=args.reference_dates
+        )
         return {"output": str(output), **manifest}
 
     return _run(args, action)
+
+
+def _override_window(
+    window: MiningWindow, train_start: date | None, valid_start: date | None, test_start: date | None
+) -> MiningWindow:
+    """Move the starts of the mining segments; each segment then ends the day before the next one starts."""
+    from datetime import timedelta
+
+    train_start = train_start or window.train_start
+    valid_start = valid_start or window.valid_start
+    test_start = test_start or window.test_start
+    return MiningWindow(
+        train_start=train_start,
+        train_end=valid_start - timedelta(days=1),
+        valid_start=valid_start,
+        valid_end=test_start - timedelta(days=1),
+        test_start=test_start,
+        test_end=window.test_end,
+    )
 
 
 def _resolve_report_run_directory(runs_root: str | Path, run_id: str) -> Path:
