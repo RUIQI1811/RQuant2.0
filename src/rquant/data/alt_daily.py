@@ -50,7 +50,7 @@ class AltEndpoint:
     # and the rows asked for per request (at most the endpoint's cap, or paging stops early).
     query_field: str = "trade_date"
     calendar_days: bool = False
-    page_rows: int = 5000
+    page_rows: int | None = None  # None: PAGE_ROWS
 
 
 ALT_ENDPOINTS = {
@@ -130,8 +130,9 @@ def sync_alt_daily(
 
         def fetch(day: date, spec: AltEndpoint = spec, progress: Any = progress, counts: dict = counts) -> list:
             files = []
+            page_rows = spec.page_rows or PAGE_ROWS
             for page in range(1000):
-                query = {spec.query_field: f"{day:%Y%m%d}", "offset": page * spec.page_rows, "limit": spec.page_rows}
+                query = {spec.query_field: f"{day:%Y%m%d}", "offset": page * page_rows, "limit": page_rows}
                 partition = alt_partition(day, page)
                 artifact, cached = collector._fetch_partition(
                     spec.endpoint, query, partition, force=force, require_rows=spec.every_day and page == 0
@@ -147,7 +148,7 @@ def sync_alt_daily(
                 )
                 with lock:
                     counts["cached" if cached else "fetched"] += 1
-                if artifact.rows < spec.page_rows:
+                if artifact.rows < page_rows:
                     break
             with lock:
                 progress.set_postfix_str(f"cached={counts['cached']} fetched={counts['fetched']}", refresh=False)
