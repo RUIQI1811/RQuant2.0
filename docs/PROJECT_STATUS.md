@@ -150,14 +150,13 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 | --- | --- | --- |
 | #49 | 事件数据下载和 `event_alpha` 因子集（业绩预告、股东事件、解禁、大宗、北向），叠在 #48 的分支上 | 草稿 |
 | #47 | 每天在线更新模型（Kaggle 第 8 名做法移植到 jq240） | 草稿，好处很小 |
-| #46 | 滚动因子筛选：所有因子库按训练期汇总成一个因子集（沪深主板） | 待审阅 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |
 
 2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
-已合并的重要 PR：#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
+已合并的重要 PR：#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#46（2026-12-17，滚动因子筛选：`src/rquant/factors/rolling_screen.py`、`scripts/factor_selection/rolling_screen.py`、`docs/rolling-factor-screen.md`，结论见第 7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
 #24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）。
@@ -175,6 +174,12 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   胜率约 13%，盈利平均 +5R、亏损平均 -1.1R，四分之三的交易被止损打掉。
   放宽止损（run `runs/jlaw/20261114T135300Z`）好一些但仍为负：3 倍 ATR（5%–15%）全期 -0.4%/-0.08/-23.6%，2022 年以后 -0.5%/-0.19；
   2 倍 ATR -1.7%/-0.32；固定 8% -1.1%/-0.17；2 倍 ATR + 50 日 EMA 出场 -1.8%/-0.33。平均仓位只有 6%–9%。不用于实盘。
+- 滚动因子筛选（PR #46 已合并，`docs/rolling-factor-screen.md`，`main`，10 个库约 1180 列，每年只用前 3 年训练期做中性化 IC/ICIR、
+  换手、单调性、0.7 去重和噪声探针，tag `s1`）：研究口径 top50 换 5，2022 年以后 Sharpe 筛选 + 探针 0.98、分域子模型等权 1.00、
+  基本面子模型 1.08，对 jq240 基线 0.75；2015–2021 年不比 jq240 好，Rank IC 只高约 0.002–0.007，差距在误差内且比了 10 个方案。
+  线性 ICIR 加权最差（0.28）。放进实盘的微盘池（最小 300 只，tag `mc-*`，2026-12-16）后五个模型日收益相关 ≥ 0.97，
+  2022 年以后 Sharpe 筛选 + 探针 1.41、jq240 1.32、基本面 1.32、合并版 1.30、分域等权 1.28，筛选版对合并版 +2.3%/年（t = 0.65），
+  不显著。不换 jq240 和实盘。
 - `report` 会覆盖原 run 目录；换参数重跑报告前先复制目录（如 `<run>-top30-drop3`）。
 
 ## 怎么维护
