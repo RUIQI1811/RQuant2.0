@@ -366,3 +366,46 @@ rquant --universe main factors build --factor-set jq240_alt_flow   # 需要 main
 rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_alt_flow --first-year 2015 --through 2026-12-08
 rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
+
+## 事件因子集 event_alpha
+
+来源是券商研报和学术文献里业绩预告漂移、股东户数、董监高增减持、回购、限售解禁、大宗交易、龙虎榜机构席位、北向持股、股权质押的
+常见构造，2026-12-17 独立写定，清单在看任何回测之前固定，不按收益挑。起因是用户要求把 Tushare 账号能读、项目还没用过的数据都试一遍；
+先用手写因子检验这些数据对 jq240 有没有增量，再决定是否让 RD-Agent 去挖。
+
+**数据**（`rquant data sync-events`，2015-01-01 起，每个公布日一次请求、按页翻；读取在 `src/rquant/data/event_panels.py`）：
+
+- 公告类（`forecast`、`express`、`stk_holdernumber`、`stk_holdertrade`、`repurchase`、`share_float`）按 `ann_date` 放在公告当天，
+  周末公告放到下一个交易日，第二天开盘才交易；
+- `block_trade`、`top_inst` 当天晚上公布，放在当天；`hk_hold` 次日早上公布，放到下一个交易日（2024-08 以后港交所改成季度披露）；
+- `pledge_stat` 是周五的统计，没有公布日，等 5 个交易日；
+- 分析师盈利预测 `report_rc` Tushare 限每小时 10 次，按月下载（`--endpoints report_rc`，约一天），不在本因子集里。
+
+**因子**（`src/rquant/factors/libraries/event_alpha.py`，`evta_001` 至 `evta_019`）：
+
+| 列 | 定义 |
+| --- | --- |
+| 001–002 | 最近一次业绩预告的净利润变动（区间中点，带符号对数）和类型（好 +1、坏 -1），保留 180 天 |
+| 003 | 20 个交易日内业绩预告类型之和 |
+| 004 | 最近一次业绩快报的净利润增长（带符号对数），保留 180 天 |
+| 005–006 | 股东户数比上一期 / 上两期的变化，保留 200 天 |
+| 007–008 | 90 天内全部股东 / 180 天内高管净增持（占总股本 %） |
+| 009 | 20 个交易日内增持公告减减持公告 |
+| 010–011 | 180 天内回购公告次数；180 天内最大回购金额 ÷ 市值 |
+| 012–013 | 未来 30 天（按已公告）将解禁 / 过去 30 天已解禁的股份比例 |
+| 014–015 | 大宗交易额 ÷ 成交额（20 日）；20 日内有大宗交易的天数 |
+| 016 | 龙虎榜机构专用席位净买入 ÷ 成交额，20 日 |
+| 017–018 | 北向持股比例（不在港股通填 0）及其 20 行变化 |
+| 019 | 质押比例（不在统计里填 0） |
+
+没有事件的股票在计数和求和类因子上是 0；「最近一次」类因子过期后是缺失。数据开始以前都是缺失。
+`jq240_event_alpha` 是 jq240 233 列加 event_alpha 19 列的并集。
+
+```powershell
+rquant data sync-events --through 2026-12-08 --max-requests-per-minute 190
+rquant --universe main factors build --factor-set event_alpha
+rquant --universe main factors validate --factor-set event_alpha
+rquant --universe main factors build --factor-set jq240_event_alpha   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_event_alpha --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```

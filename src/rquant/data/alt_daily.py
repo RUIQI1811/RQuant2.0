@@ -185,6 +185,8 @@ def sync_alt_daily(
                     executor.shutdown(wait=True, cancel_futures=True)
         finally:
             progress.close()
+        # Another sync may have written other endpoints meanwhile (report_rc runs for a day): read the file again.
+        manifest = load_alt_manifest(collector.raw_root, missing_ok=True)
         previous = {item["date"]: item for item in manifest["endpoints"].get(endpoint, {}).get("files", [])}
         merged: dict[str, dict[str, Any]] = {}
         for item in previous.values():
@@ -206,9 +208,11 @@ def sync_alt_daily(
             "fingerprint": stable_hash([[item["path"], item["sha256"]] for item in files]),
             "files": files,
         }
-    manifest["status"] = "complete"
-    manifest["fingerprint"] = stable_hash({name: item["fingerprint"] for name, item in manifest["endpoints"].items()})
-    atomic_write_json(manifest_path, manifest)
+        manifest["status"] = "complete"
+        manifest["fingerprint"] = stable_hash(
+            {name: item["fingerprint"] for name, item in manifest["endpoints"].items()}
+        )
+        atomic_write_json(manifest_path, manifest)
     return {
         "status": "complete",
         "endpoints": {
