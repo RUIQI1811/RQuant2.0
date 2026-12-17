@@ -379,7 +379,7 @@ rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
   周末公告放到下一个交易日，第二天开盘才交易；
 - `block_trade`、`top_inst` 当天晚上公布，放在当天；`hk_hold` 次日早上公布，放到下一个交易日（2024-08 以后港交所改成季度披露）；
 - `pledge_stat` 是周五的统计，没有公布日，等 5 个交易日；
-- 分析师盈利预测 `report_rc` Tushare 限每小时 10 次，按月下载（`--endpoints report_rc`，约一天），不在本因子集里。
+- 分析师盈利预测 `report_rc` 本账号每天只能请求 10 次（2026-12-17 实测），从 2015 年起按月下载要几周，暂未下载，不在本因子集里。
 
 **因子**（`src/rquant/factors/libraries/event_alpha.py`，`evta_001` 至 `evta_019`）：
 

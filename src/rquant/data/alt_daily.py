@@ -80,7 +80,8 @@ EVENT_ENDPOINTS = {
         ("hk_hold", "trade_date", False),
     )
 }
-# Analyst forecasts: Tushare allows this endpoint 10 requests an hour, so whole months of 3,000-row pages.
+# Analyst forecasts: this account may call the endpoint only 10 times a day (checked 2026-12-17), so whole months of
+# 3,000-row pages; 2015 onwards needs weeks of daily runs. Each failed request is retried and spends the quota.
 EVENT_ENDPOINTS["report_rc"] = AltEndpoint(
     "report_rc", "report_rc", every_day=False, published_next_day=True, query_field="report_date",
     calendar_days=True, page_rows=3000, monthly=True, min_interval=370.0,
@@ -185,7 +186,7 @@ def sync_alt_daily(
                     executor.shutdown(wait=True, cancel_futures=True)
         finally:
             progress.close()
-        # Another sync may have written other endpoints meanwhile (report_rc runs for a day): read the file again.
+        # Another sync may have written other endpoints meanwhile (report_rc runs for hours): read the file again.
         manifest = load_alt_manifest(collector.raw_root, missing_ok=True)
         previous = {item["date"]: item for item in manifest["endpoints"].get(endpoint, {}).get("files", [])}
         merged: dict[str, dict[str, Any]] = {}

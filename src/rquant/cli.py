@@ -138,7 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--endpoints",
         default=",".join(name for name in EVENT_ENDPOINT_NAMES if name != "report_rc"),
         help=f"Comma-separated Tushare endpoints of {','.join(EVENT_ENDPOINT_NAMES)} (default all but report_rc, "
-        "which Tushare limits to 10 requests an hour and takes about a day)",
+        "which this account may call only 10 times a day: 2015 onwards takes weeks)",
     )
     sync_events.add_argument("--start", type=_date, default=date(2015, 1, 1), help="First day (default 2015-01-01)")
     sync_events.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
