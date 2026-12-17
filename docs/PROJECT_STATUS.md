@@ -147,7 +147,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #48 | 资金流、融资融券、龙虎榜因子集 `alt_flow`（18 列）和并集 `jq240_alt_flow`（251 列），叠在 #43 上 | 草稿，回测已完成，2022 年以后没有提升（结论见第 3 节） |
+| #48 | 资金流、融资融券、龙虎榜因子集 `alt_flow`（18 列）和并集 `jq240_alt_flow`（251 列），叠在 #43 上 | 2026-12-16 合并进 #43 的分支，随 #43 进 `main`；2022 年以后没有提升（结论见第 3 节） |
 | #43 | RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek（含 #15 的修复；截短数据重算的前视检查），叠在 #41 上；RD-Agent 挑出的因子做成 `rdagent_v1`（3 列）、`rdagent_v2`（8 列）和并集 `jq240_rdagent_v1`（236 列）、`jq240_rdagent_v2`（241 列）；挖掘对照组默认换成 jq240（`--baseline-set`），分钟日统计量加了 `bar_vol_asym`（版本 2，要重建 `minute_daily`，hf_min 也要重建）；第三轮起按每年 Rank IC 的固定规则采纳、1 日标签、LightGBM 同 walk-forward、禁止因子里训练模型；新数据下载 `rquant data sync-alt`（资金流、融资融券、龙虎榜）和导出 `--alt-data` | 草稿，rdagent_v1、rdagent_v2 都没有提升；第三轮 `main_v3`、第四轮 `main_v4`（加资金流、融资融券、龙虎榜）都没采纳任何因子（结论见第 7 节） |
 | #41 | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
