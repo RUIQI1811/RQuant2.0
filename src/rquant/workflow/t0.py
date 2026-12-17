@@ -88,6 +88,8 @@ COSTS = (
     CostSchedule("default", 0.0003, 5.0),
     # A low-commission account (0.01%, no minimum), for comparison.
     CostSchedule("low", 0.0001, 0.0),
+    # The user's account (Guojin, 2026-12-10): 0.01% commission, 5 yuan minimum.
+    CostSchedule("user", 0.0001, 5.0),
 )
 
 

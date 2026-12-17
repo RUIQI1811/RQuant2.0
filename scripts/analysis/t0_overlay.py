@@ -11,6 +11,11 @@ Each ``--book`` is ``label=run_dir`` under ``runs/walk-forward``; the run needs 
 ``stk_mins_index.parquet`` that ``data sync-minutes`` writes), the volatility scale from ``data/canonical/minute_daily``
 and the previous close and ST flag from the canonical bars.
 
+``--position-value 20000`` replaces the books' share counts by a fixed position: every stock-day a book holds
+overnight is traded as if it held ``lots(20000 / previous close)`` shares, with ``--position-cash`` yuan of cash per
+stock for the buy-first trips (0 by default: a fully invested account can only sell first). The overlay's return is
+then the net yuan over the fixed positions held that day (``holdings x position value``).
+
 Writes ``runs/t0/<tag>/``: ``trades.parquet`` (every simulated round trip of every book and rule), ``daily.parquet``
 (per book, rule, cost schedule and day: the overlay's net yuan and its return on the previous close's account),
 ``summary.md`` and ``params.json``.
@@ -61,6 +66,8 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--predictions", help="minute-model forecasts (scripts/analysis/t0_model.py train)")
     parser.add_argument("--only-model", action="store_true", help="skip the VWAP-deviation rules")
+    parser.add_argument("--position-value", type=float, help="trade a fixed position of this many yuan per stock")
+    parser.add_argument("--position-cash", type=float, default=0.0, help="cash per stock with --position-value")
     args = parser.parse_args()
     rules = [] if args.only_model else [rule.name for rule in RULES]
     if args.predictions:
@@ -90,6 +97,8 @@ def main() -> None:
         need = need.merge(part, on=["datetime", "instrument"], how="left")
     need = need.fillna({c: 0.0 for c in need.columns if c.startswith(("overnight__", "cash__"))})
     need = _attach_daily(root / "data" / "canonical", need)
+    if args.position_value:
+        need = fixed_positions(need, list(books), args.position_value, args.position_cash)
     need["month"] = need["datetime"].dt.strftime("%Y%m")
     print(f"{len(need)} stock-days, {need['month'].nunique()} months; inputs in {time.time() - began:.0f}s", flush=True)
 
@@ -133,7 +142,7 @@ def main() -> None:
     trades = pd.concat(frames, ignore_index=True)
     trades.to_parquet(out / "trades.parquet", index=False)
 
-    daily, summary = _summarise(trades, books, need, rules)
+    daily, summary = _summarise(trades, books, need, rules, args.position_value)
     daily.to_parquet(out / "daily.parquet", index=False)
     (out / "summary.md").write_text(summary, encoding="utf-8")
     params = {
@@ -142,6 +151,8 @@ def main() -> None:
         "end": args.end,
         "rules": [asdict(rule) for rule in (*RULES, *MODEL_RULES) if rule.name in rules],
         "predictions": args.predictions,
+        "position_value": args.position_value,
+        "position_cash": args.position_cash if args.position_value else None,
         "costs": [asdict(cost) for cost in COSTS],
         "entry_slots": [ENTRY_FIRST, ENTRY_LAST],
         "force_exit_slot": FORCE_EXIT,
@@ -153,6 +164,19 @@ def main() -> None:
     (out / "params.json").write_text(json.dumps(params, indent=2, ensure_ascii=False), encoding="utf-8")
     print(summary)
     print(f"done in {time.time() - began:.0f}s -> {out}", flush=True)
+
+
+def fixed_positions(need: pd.DataFrame, labels: list[str], value: float, cash: float) -> pd.DataFrame:
+    """Each held stock-day's shares become ``lots(value / previous raw close)`` and its cash ``cash`` yuan."""
+    need = need.copy()
+    pre = need["raw_pre_close"].to_numpy(dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        shares = np.where(pre > 0, lots(np.where(pre > 0, value / pre, 0.0)), 0.0)
+    for label in labels:
+        held = need[f"overnight__{label}"].to_numpy(dtype=float) > 0
+        need[f"overnight__{label}"] = np.where(held, shares, 0.0)
+        need[f"cash__{label}"] = np.where(held, cash, 0.0)
+    return need
 
 
 def _attach_daily(canonical: Path, need: pd.DataFrame) -> pd.DataFrame:
@@ -240,23 +264,35 @@ def _month_job(job: tuple) -> pd.DataFrame:
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame()
 
 
-def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame, rules: list[str]) -> tuple[pd.DataFrame, str]:
+def _summarise(
+    trades: pd.DataFrame, books: dict, need: pd.DataFrame, rules: list[str], position_value: float | None = None
+) -> tuple[pd.DataFrame, str]:
     lines = [
         "# 底仓做 T 回测",
         "",
         "规则见 `src/rquant/workflow/t0.py`：09:45 至 14:30 价格偏离当日 VWAP 超过 k 倍 rv20 时开一笔，",
         "回到 VWAP 平掉，14:55 起强制平；下一分钟 VWAP 成交，单分钟成交量的 20% 以内；每只股票每天最多一个来回。",
-        "`default` 是回测用的费率（佣金万 3、最低 5 元、卖出印花税），`low` 是万 1 免五对比。",
+        "`default` 是回测用的费率（佣金万 3、最低 5 元、卖出印花税），`low` 是万 1 免五对比，",
+        "`user` 是用户实际费率（万 1、最低 5 元）。",
         "做 T 收益 = 每天做 T 净盈亏 / 前一天收盘账户市值；合计 = 底仓净收益 + 做 T 收益。",
         "`model_cN_*`：分钟模型（`rquant.workflow.t0_model`）预测之后 30 分钟收益超过 N bp 才做，",
         "持有 30 分钟（最晚 14:55）平。",
         "",
     ]
+    if position_value:
+        lines += [
+            f"仓位按每只股票固定 {position_value:,.0f} 元算（底仓只决定哪天持有哪只）：做 T 收益 = 每天做 T 净盈亏 / "
+            f"(当天持有只数 × {position_value:,.0f} 元)，也就是每只 {position_value:,.0f} 元底仓的做 T 收益率。",
+            "",
+        ]
     daily_frames = []
     for label, book in books.items():
         port = book["portfolio"].set_index("datetime").sort_index()
         base = (port["return"] - port["cost"]).rename("base")
         account = port["account"].shift(1)
+        if position_value:
+            held_count = need[need[f"overnight__{label}"] > 0].groupby("datetime").size()
+            account = (held_count.reindex(port.index) * position_value).where(lambda x: x > 0)
         held_days = int((need[f"overnight__{label}"] > 0).sum())
         lines += [f"## {label}（`{book['run']}`，{held_days} 个可做 T 的股票日）", ""]
         for cost in COSTS:
@@ -294,10 +330,11 @@ def _summarise(trades: pd.DataFrame, books: dict, need: pd.DataFrame, rules: lis
                 rows.append(row)
             table = pd.DataFrame(rows).set_index("rule")
             lines += [f"### 费率 {cost.name}", "", _markdown(table), ""]
-        lines += ["### 按年做 T 收益（default 费率）", ""]
+        lines += ["### 按年做 T 收益（user 费率：万 1、最低 5 元）", ""]
         yearly = {}
         for name in rules:
-            rule_trades = trade_costs(trades[(trades["book"] == label) & (trades["rule"] == name)], COSTS[0])
+            user = next(cost for cost in COSTS if cost.name == "user")
+            rule_trades = trade_costs(trades[(trades["book"] == label) & (trades["rule"] == name)], user)
             per_day = rule_trades.groupby("datetime")["net"].sum()
             addon = (per_day.reindex(port.index).fillna(0.0) / account).fillna(0.0)
             addon = addon[addon.index >= need["datetime"].min()]
