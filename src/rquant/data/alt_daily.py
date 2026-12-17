@@ -87,8 +87,9 @@ EVENT_ENDPOINTS["report_rc"] = AltEndpoint(
     calendar_days=True, page_rows=3000, monthly=True, min_interval=370.0,
 )
 SYNC_ENDPOINTS = {**ALT_ENDPOINTS, **EVENT_ENDPOINTS}
-# A page counts as full at this share of the page size: the collector drops duplicate rows before counting.
-FULL_PAGE = 0.95
+# Partitions cached before the collector recorded the rows it was sent count as full at this share of the page size
+# (the collector drops duplicate rows before counting; Tushare's stk_holdertrade repeats up to ~45% of a page).
+FULL_PAGE = 0.2
 ALT_NAMES = {spec.name: key for key, spec in ALT_ENDPOINTS.items()}
 # Dragon-Tiger seat columns kept per stock-day (the list also repeats the day's close, change, turnover and amount).
 TOP_LIST_VALUES = ("l_buy", "l_sell", "l_amount", "net_amount", "net_rate", "amount_rate")
@@ -167,7 +168,8 @@ def sync_alt_daily(
                 )
                 with lock:
                     counts["cached" if cached else "fetched"] += 1
-                if artifact.rows < page_rows * FULL_PAGE:
+                sent = artifact.fetched_rows
+                if (artifact.rows < page_rows * FULL_PAGE) if sent is None else (sent < page_rows):
                     break
             with lock:
                 progress.set_postfix_str(f"cached={counts['cached']} fetched={counts['fetched']}", refresh=False)

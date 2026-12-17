@@ -35,9 +35,11 @@ class EventAlphaCatalogTests(unittest.TestCase):
 
 
 class FakeCollector:
-    def __init__(self, root: Path, rows: dict[str, int]) -> None:
+    def __init__(self, root: Path, rows: dict[str, int], duplicates: float | None = None) -> None:
         self.raw_root = root
         self.rows = rows
+        # With ``duplicates``, artifacts report the rows sent and keep only this share after dropping repeats.
+        self.duplicates = duplicates
         self.queries: list[dict] = []
 
     def _fetch_partition(self, endpoint, query, partition, *, force=False, require_rows=False):
@@ -49,7 +51,10 @@ class FakeCollector:
         path = self.raw_root / endpoint / partition / "data.parquet"
         path.parent.mkdir(parents=True, exist_ok=True)
         pd.DataFrame({"ts_code": ["600000.SH"] * count}).to_parquet(path)
-        return FetchArtifact(endpoint, query, str(path), count, None, None, sha256_file(path)), False
+        if self.duplicates is None:
+            return FetchArtifact(endpoint, query, str(path), count, None, None, sha256_file(path)), False
+        kept = int(count * self.duplicates)
+        return FetchArtifact(endpoint, query, str(path), kept, None, None, sha256_file(path), fetched_rows=count), False
 
 
 class EventSyncTests(unittest.TestCase):
@@ -68,6 +73,14 @@ class EventSyncTests(unittest.TestCase):
             self.assertEqual([0, 3000, 6000], [query["offset"] for query in january])
             self.assertEqual("20240131", january[0]["end_date"])
             self.assertEqual(["20240101", "20240201"], sorted({query["start_date"] for query in collector.queries}))
+
+
+    # Break caught: a full page that loses repeated rows (stk_holdertrade repeats up to ~45%) ending paging early.
+    def test_pages_follow_the_rows_sent_not_the_rows_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            collector = FakeCollector(Path(temporary), {"20240105": 2500}, duplicates=0.55)
+            sync_alt_daily(collector, ["stk_holdertrade"], [date(2024, 1, 5)])
+            self.assertEqual([0, 1000, 2000], [query["offset"] for query in collector.queries])
 
 
 class EventPanelTests(unittest.TestCase):
