@@ -54,6 +54,13 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   jq240_hf_min 25.7%/0.89/-40.1%、2022 年以后 15.8%/0.61（`20261210T231549Z-ca1d410a`）。
   并集的 Rank IC 每年最高（2020 年以后 0.059 对 jq240 0.054、hf_min 0.045），但收益没变好；差距都在噪声内，分钟线因子没有明显提升，实盘不变。
   汇总在 Windows 的 `runs\hfmin\summary.md`。
+- 资金流、融资融券、龙虎榜因子集 `alt_flow`（2026-12-16，PR #48，18 列，清单在看回测前定死）和并集 `jq240_alt_flow`（251 列）；目录总数 1769。
+  回测（`main`，LGB 1d，`--first-year 2015`，数据到 2026-12-08，top50 每天换 5，研究口径），并集对 jq240：
+  2015 年以后 36.1%/1.11/-42.2% 对 33.9%/1.06/-42.2%，2020 年以后 26.5%/0.90/-36.6% 对 26.1%/0.90/-38.2%，
+  2022 年以后 21.3%/0.75/-36.6% 对 21.1%/0.75/-38.2%（`20261216T110823Z-0f61f472` 对 `20261211T224640Z-f1f25484`）。
+  Rank IC 平均日差 2016 年以后 +0.0014（t 3.4），主要来自 2017 至 2020 年；2022 年以后 +0.0001（t 0.2）。**近几年没有提升，不加进 jq240，实盘不变。**
+  单独 alt_flow（`20261216T113417Z-03d42eb2`）2020 年以后 25.7%/1.07/-34.6%，2022 年以后 19.9%/0.84/-34.6%，但 Rank IC 只有约 0.034，
+  和 jq240 日收益相关 0.88，日收益差 t -0.4，不能说比 jq240 好。汇总在 Windows 的 `runs\factor_sets\alt_flow\summary.md`。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -140,6 +147,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
+| #48 | 资金流、融资融券、龙虎榜因子集 `alt_flow`（18 列）和并集 `jq240_alt_flow`（251 列），叠在 #43 上 | 2026-12-16 合并进 #43 的分支，随 #43 进 `main`；2022 年以后没有提升（结论见第 3 节） |
 | #43 | RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek（含 #15 的修复；截短数据重算的前视检查），叠在 #41 上；RD-Agent 挑出的因子做成 `rdagent_v1`（3 列）、`rdagent_v2`（8 列）和并集 `jq240_rdagent_v1`（236 列）、`jq240_rdagent_v2`（241 列）；挖掘对照组默认换成 jq240（`--baseline-set`），分钟日统计量加了 `bar_vol_asym`（版本 2，要重建 `minute_daily`，hf_min 也要重建）；第三轮起按每年 Rank IC 的固定规则采纳、1 日标签、LightGBM 同 walk-forward、禁止因子里训练模型；新数据下载 `rquant data sync-alt`（资金流、融资融券、龙虎榜）和导出 `--alt-data` | 草稿，rdagent_v1、rdagent_v2 都没有提升；第三轮 `main_v3`、第四轮 `main_v4`（加资金流、融资融券、龙虎榜）都没采纳任何因子（结论见第 7 节） |
 | #41 | 分钟线因子集 `hf_min`（44 列，Tushare 1 分钟线算日内统计量）和 `jq240_hf_min` 并集；`data sync-minutes`、`data build-minute-daily` | 草稿，回测已完成（结论见第 3 节） |
 | #37 | 目录整理：`trading/`（原 `qmt/`、`ptrade/`）、`scripts/factor_selection/`、`docs/archive/`、运行记录分类目录、`.gitignore` 补漏 | 草稿 |
