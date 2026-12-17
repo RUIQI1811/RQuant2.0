@@ -81,3 +81,10 @@ or data from those sources is included.
 `src/rquant/factors/libraries/alt_flow.py` implements constructions that are common to Chinese broker research on
 order-size money flow, margin trading and the Dragon-Tiger list. Only the general definitions were used; no code or
 data from any report is included.
+
+## event_alpha event and holder factors
+
+`src/rquant/factors/libraries/event_alpha.py` implements constructions common to Chinese broker research and the
+academic literature on earnings preannouncements, shareholder counts, insider trades, repurchases, lock-up expiries,
+block trades, institutional Dragon-Tiger seats, Stock Connect holdings and share pledges. Only the general definitions
+were used; no code or data from any report or paper is included.
