@@ -85,7 +85,7 @@ def build(root: Path, workers: int) -> None:
 def load_bars(root: Path, start: pd.Timestamp, end: pd.Timestamp) -> tuple[pd.DataFrame, np.ndarray]:
     keys, blocks = [], []
     for month in pd.period_range(start, end, freq="M"):
-        path = root / "data" / BARS_DIR / f"month={month:%Y%m}.npz"
+        path = root / "data" / BARS_DIR / f"month={month.strftime('%Y%m')}.npz"
         if not path.exists():
             continue
         with np.load(path, allow_pickle=False) as data:
