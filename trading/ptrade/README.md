@@ -15,6 +15,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `probe_research.py` | 研究模块里跑的只读探测（库版本、取数接口和耗时） |
+| `probe_minutes.py` | 研究模块里跑的只读探测：当天全主板 1 分钟线能否取到、耗时，numpy 版 GRU 耗时（`docs/minute-gru.md` 第 4 节） |
 | `runtime/ptrade_inputs.py` | 用 PTrade 自带数据拼出 jq240 的输入（与 QMT 适配器口径一致，测试对齐） |
 | `runtime/research_parity.py` → `generated/jq240_research_parity.py` | 研究模块里的对账：给定日期的 top30 |
 | `runtime/ptrade_live.py` → `generated/jq240_ptrade_live.py` | 实盘策略（交易模块） |
