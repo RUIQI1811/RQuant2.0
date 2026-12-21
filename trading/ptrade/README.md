@@ -117,12 +117,14 @@
 | `runtime/gru_core.py` | 1 分钟线拼 48 根 5 分钟线、9 个特征、训练期均值方差标准化、截断 ±5、numpy 版 GRU、种子平均、和 jq240 按百分位各半 |
 | `runtime/gru_live.py` | 实盘打分：取当天分钟线（`GRU_MINUTE_SOURCE`），打 GRU 和 jq240，合并；`microcap_live.py` 再缩到池内 |
 | `runtime/gru_parity.py` | 研究模块对账：AS_OF 2026-12-08，比 jq240、GRU、合并分数（排序相关、top50）、候选池和池内 top50 |
-| `build_microcap_gru.py` → `generated/microcap_gru_{research_parity,ptrade_live}.py` | 生成对账文件和实盘文件（`LIVE_DRY_RUN = True`）；文件每个种子约 3 MB，不进 git，用这个脚本重建 |
+| `build_microcap_gru.py` → `generated/microcap_gru_{research_parity,ptrade_live}.py` | 生成对账文件和实盘文件（`LIVE_DRY_RUN = True`）；文件每个种子约 3 MB；它们和 `models/gru_minute_*.json` 都不进 git，在 Windows 上用 `export_gru.py`（读 `runs/minute_gru/export/`）和这个脚本重建 |
 
 - 分钟线来源 `GRU_MINUTE_SOURCE`：`"after_close"`（默认）在收盘后打分时用 `get_price(frequency="1m")` 一次取全主板当天分钟线；
   `"intraday"` 在盘中每 5 分钟用 `get_history` 攒一次，打分时用攒到的，不够再用 `get_price`。PTrade 文档没写当天分钟线收盘后多久能取到，
   由 `probe_minutes.py` 的结果决定默认值。不到 90% 的股票有分钟线就报 `live.error`、不出计划，下一个打分时间再试。
 - 和回测的差别：市场通道（全市场平均收益和成交量占比）是当天有分钟线的股票池成员的平均，回测里是有标签行的成员，两者基本是同一批股票。
 - 日志多几行：`gru.minutes`（多少只有分钟线、耗时）、`gru.scored`、`live.top10_jq240`、`live.top10_gru`、`live.blend_stocks`。
+- 导出核对（2026-12-21）：重训的 3 个种子（13、14、9 个 epoch）和回测的 2026 年分数每天排序相关 1.000；numpy 版（float16 权重）对 PyTorch 在 2026-12-08 的 3,049 只上排序相关 0.9999998、top50 50/50、最大差 1.4e-4（分数标准差约 0.06）。
+- 1 个还是 3 个种子（2026 年，`runs/minute_gru/seeds_2026.txt`）：单个种子和 3 个平均每天排序相关 0.93（两个种子之间 0.83），合并分 0.97；2026 年 Rank IC 单个种子略高（主板 +0.003，t 1.1；池内 +0.002，t 0.8），只一年，在噪声内。默认用回测过的 3 个种子（实盘文件 8.5 MB）；PTrade 粘贴不了这么大的文件时用 `_1seed` 版（3.0 MB）。
 - 对账（待跑）：研究模块里粘贴 `generated/microcap_gru_research_parity.py`，看 `compare.gru.rank_corr`、`compare.blend.top50_overlap`、
   `compare.microcap_pool.stocks` 和 `compare.microcap.top50_overlap`。
