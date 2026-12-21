@@ -118,6 +118,20 @@ RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因�
 
 两个门槛可以在 `.env` 里用 `RQUANT_MAX_CORRELATION`、`RQUANT_MIN_COVERAGE` 覆盖。
 
+### 1.6 按因子自身 IC 采纳（`--decision standalone`，第五轮 `main_v5` 起）
+
+前四轮按「加进基线后模型 Rank IC 每年都升」或回测超额采纳，几乎什么都没留下。用户 2026-12-21 要求改看因子**自身**的 IC 和 Rank IC。
+准备工作目录时加 `--decision standalone`，并在 `.env` 里设 `RQUANT_STANDALONE_IC=1`，筛选在相关性检查之后再加一步：
+对下一开盘到再下一开盘的收益（和 walk-forward 的 1 日标签相同，由 `daily_pv.h5` 的 `$open` 算），在 2019 至 2021 年
+（`RQUANT_IC_YEARS`，挖掘窗口的验证和测试年，2022 年以后仍留出）逐日算截面 IC 和 Rank IC，要求
+
+- 日均 Rank IC 绝对值 ≥ 0.03（`RQUANT_MIN_ABS_RANKIC`），Rank IC IR（日均 / 标准差）绝对值 ≥ 0.3（`RQUANT_MIN_RANKIC_IR`）；
+- 日均 IC 绝对值 ≥ 0.015（`RQUANT_MIN_ABS_IC`）且和 Rank IC 同号；
+- 每一年的 Rank IC 都和总体同号。正负方向都可以，模型会自己用。
+
+没过的因子带着它的 IC 数字被拒，作为下一轮的反馈；过了的进回测，SOTA 由 `standalone_decision` 决定：只要有因子过了筛选就采纳，
+模型回测只作参考。采纳的因子之后要单独在 2022 年以后检查 IC 是否还在。
+
 ## 2. 在 Windows 上准备 WSL2（只做一次）
 
 RD-Agent 只支持 Linux。

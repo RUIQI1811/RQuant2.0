@@ -295,6 +295,59 @@ class DecisionRuleTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_QLIB, "pandas is required")
+class StandaloneICTests(unittest.TestCase):
+    """The standalone gate: a factor's own IC and Rank IC against the next open-to-open return."""
+
+    def setUp(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        rng = np.random.default_rng(3)
+        days = pd.bdate_range("2019-01-02", "2021-12-31")
+        stocks = [f"SH{600000 + index}" for index in range(80)]
+        index = pd.MultiIndex.from_product([days, stocks], names=["datetime", "instrument"])
+        returns = rng.normal(0, 0.02, len(index))
+        opens = pd.Series(np.exp(np.cumsum(returns.reshape(len(days), -1), axis=0)).ravel(), index=index)
+        self.frame = pd.DataFrame({"$open": opens})
+        from rquant.integrations.rdagent_novelty import label_from_opens
+
+        self.label = label_from_opens(self.frame["$open"])
+        future = self.label.reindex(index).to_numpy()
+        self.good = pd.Series(np.where(np.isnan(future), 0.0, future) + rng.normal(0, 0.06, len(index)), index=index)
+        self.noise = pd.Series(rng.normal(size=len(index)), index=index)
+
+    def test_label_is_next_open_to_the_open_after(self) -> None:
+        opens = self.frame["$open"].xs("SH600000", level="instrument")
+        expected = opens.iloc[2] / opens.iloc[1] - 1.0
+        self.assertAlmostEqual(expected, self.label.loc[(opens.index[0], "SH600000")])
+
+    def test_gate_keeps_a_predictive_factor_and_rejects_noise(self) -> None:
+        from rquant.integrations.rdagent_novelty import standalone_failure, standalone_ic
+
+        good = standalone_ic(self.good, self.label)
+        self.assertGreater(good["rank_ic"], 0.1)
+        self.assertEqual({2019, 2020, 2021}, set(good["rank_ic_by_year"]))
+        self.assertIsNone(standalone_failure(good))
+        noise = standalone_ic(self.noise, self.label)
+        self.assertIn("too weak", standalone_failure(noise))
+        # A negative factor is as good as a positive one; the model can use either sign.
+        self.assertIsNone(standalone_failure(standalone_ic(-self.good, self.label)))
+        flipped = dict(good, rank_ic_by_year={2019: -0.05, 2020: 0.2, 2021: 0.2})
+        self.assertIn("other sign in 2019", standalone_failure(flipped))
+
+    def test_decision_keeps_what_the_screen_passed(self) -> None:
+        from rquant.integrations import rdagent_novelty
+
+        rdagent_novelty.LAST_KEPT.clear()
+        self.assertFalse(rdagent_novelty.standalone_decision({"IC": 0.05})[0])
+        rdagent_novelty.LAST_KEPT["f"] = rdagent_novelty.standalone_ic(self.good, self.label)
+        keep, rule = rdagent_novelty.standalone_decision({"IC": 0.05})
+        self.assertTrue(keep)
+        self.assertIn("f: IC", rule)
+        rdagent_novelty.LAST_KEPT.clear()
+
+
+@unittest.skipUnless(HAS_QLIB, "pandas is required")
 class NoveltyScreenTests(unittest.TestCase):
     def setUp(self) -> None:
         import numpy as np
