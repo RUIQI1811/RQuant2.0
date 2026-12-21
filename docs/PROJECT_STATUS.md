@@ -126,7 +126,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   2026-11-18 起 PTrade 策略另加 `LIVE_EXIT_RANK_PCT = 0.7`（持仓排名跌出 sh_main 前 70% 就卖，PR #32），需要用户重新粘贴文件才生效。
   **2026-11-23 起实盘换成沪深主板合并版**（jq240 + size_value_china，top50 换 5，`trading/ptrade/generated/main_blend_ptrade_live.py`，研究模块对账已通过，用户跳过只打印直接上线，JQ2.0 停掉）。PTrade 前一天日线 09:10 才到、早上打分约 16 分钟，赶不上 09:21 竞价（11-25、11-26 都在 09:31 开盘后补单）；用户要开盘价同时买卖，2026-11-26 改成当天 15:10 用收盘快照拼当天日线、下午就打好分，第二天 09:21 竞价（`LIVE_SNAPSHOT_AT`，见 `trading/ptrade/README.md`），需要用户重新粘贴文件。以下是 QMT 的记录。
   **2026-12-08 用户决定换成「微盘池 + 模型」**：沪深主板能交易的最小 300 只里按合并分数选 top50、每天最多换 5（回测 `rules-r1-microcap_model-live200k`，20 万从 2020 年起 48.4%/1.46/-43.6%），实盘文件 `trading/ptrade/generated/microcap_blend_ptrade_live.py`（`trading/ptrade/README.md`「微盘池 + 模型」）。研究模块对账 2026-12-09 通过（AS_OF 2026-10-21：候选池 300/300、池内 top50 50/50）。数据更新到 2026-12-08 后（tag `r2`），20 万 top50 换 5 从 2020 年起：微盘池 + 合并版 43.0%/1.33/-43.6%，微盘池 + jq240 44.6%/1.38，纯微盘 38.1%/1.20，合并版 25.1%/0.89；10-22 至 12-08 微盘各版本约 -17%、合并版 -14.5%、主板等权 -7.4%。
-  **2026-12-21 用户要求把打分换成 5 分钟线 GRU 和 jq240 各一半**（候选池和交易规则不变，回测 `rules-mc-grujq-microcap_model-live200k-from2020` 2022 年以后 49.0%/1.41/-41.1%，对实盘 44.1%/1.30）：PTrade 代码在 `trading/ptrade/build_microcap_gru.py`（`trading/ptrade/README.md`「微盘池 + GRU/jq240 各半」），研究模块对账还没跑，**对账通过前实盘不换**。
+  **2026-12-21 用户要求把打分换成 5 分钟线 GRU 和 jq240 各一半**（候选池和交易规则不变，回测 `rules-mc-grujqlive-microcap_model-live200k-from2020` 2022 年以后 50.5%/1.44/-40.7%，对实盘 44.1%/1.30，收益差 t 1.3）：PTrade 代码在 `trading/ptrade/build_microcap_gru.py`（`trading/ptrade/README.md`「微盘池 + GRU/jq240 各半」），研究模块对账还没跑，**对账通过前实盘不换**。
 
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
   打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
