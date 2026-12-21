@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import math
 import unittest
 
@@ -83,6 +84,7 @@ class FeatureTest(unittest.TestCase):
         self.assertTrue(np.all(features[..., FEATURES.index("time")][:, -1] == 1.0))
 
 
+@unittest.skipUnless(importlib.util.find_spec("torch") is not None, "PyTorch is required")
 class DailyGRUTest(unittest.TestCase):
     def test_the_gru_learns_a_signal_in_the_last_bar(self) -> None:
         from rquant.workflow.minute_gru import DailyGRU
