@@ -114,7 +114,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 ## 5. 实盘（国金证券，2026-11-13 起用 PTrade，2026-11-23 起是沪深主板合并版）
 
 - 代码在 `trading/`（见 `trading/README.md`）：`trading/ptrade/` 是在用的 PTrade 策略，`trading/qmt/` 是停用的 QMT 策略，但 PTrade 的构建脚本、模型和打分代码也在里面。
-- 交给用户实盘的文件（`LIVE_DRY_RUN = False`）放在新机本地 `F:\项目\RQuant2.0\live\current\`，旧版本在 `liverchive\`，说明在 `live\README.md`（不进 git）。现在实盘的是 `live\current\ptrade_main_blend_live.py`（与提交 `ec38e66` 的生成文件只差 `LIVE_DRY_RUN`）。
+- 交给用户实盘的文件（`LIVE_DRY_RUN = False`）放在新机本地 `F:\项目\RQuant2.0\live\current\`，旧版本在 `liverchive\`，说明在 `live\README.md`（不进 git）。现在实盘的是 `live\current\ptrade_microcap_live.py`（微盘池 + 模型，2026-12-08 起；与提交 `8108fe8` 的 `microcap_blend_ptrade_live.py` 只差 `LIVE_DRY_RUN`），之前的主板合并版 `ec38e66` 在 `live\archive\`。
 
 - **2026-11-11 起迁到 PTrade**（策略跑在券商服务器上，不用开电脑）。说明在 `trading/ptrade/README.md`。
   研究模块对账已通过（2026-11-12）：用 2026-11-10 数据打分，top30 与 QMT 11-11 实盘的 `live.top30` 同一组股票。
@@ -184,7 +184,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   同样佣金和实盘合并版比（2026-12-21，`main-blend-…-to20261208-samecost-*`）：2022 年以后实盘合并版研究口径 25.8%/0.87、20 万 25.3%/0.86；
   GRU + jq240 各半 30.4%/1.01、30.2%/1.01；GRU + 实盘合并版各半（事先定的权重）30.2%/0.98/-41.4%、30.7%/1.00；Rank IC 0.0640 对 0.0503（t 6.4），
   但收益差对实盘合并版 t 只有 0.6 到 1.0（2020 年以后 1.1 到 1.8），还不能说更好。20 万口径每笔都按最低 5 元收，万 1 和万 3 几乎没差别。
-  run 目录 `20261211T224640Z-f1f25484-gru-<方案>-{top50-drop5,live200k-from2020}`。没进实盘：PTrade 文档说 `get_price` 支持 1 分钟线，但没说当天的收盘后多久能取到；
+  run 目录 `20261211T224640Z-f1f25484-gru-<方案>-{top50-drop5,live200k-from2020}`。这里的「实盘合并版」指主板上的合并版（2026-12-08 以前的实盘）；现在实盘是微盘池 + 合并版，GRU 在微盘池里的对比还没做。没进实盘：PTrade 文档说 `get_price` 支持 1 分钟线，但没说当天的收盘后多久能取到；
   numpy 版 GRU 3000 只一个种子单线程约 2.4 秒，3 个种子的权重约 9 MB（现在实盘文件 0.37 MB）。研究模块的只读探测 `trading/ptrade/probe_minutes.py` 还没请用户跑。没做微盘池对比。- J Law 策略（美股波段冠军，放量突破 + 紧止损 + 每笔风险 0.3%）没有公开的机械规则，PR #33（已合并）把他公开讲过的原则改写成 16 条规则
   （每条注明是原话还是近似，见 `docs/jlaw-rules.md`），用 `scripts/analysis/jlaw_backtest.py` 在 canonical 日线上回测。
   sh_main、25 万、2013-01-04 至 2026-10-21（run `runs/jlaw/20261114T132653Z`）：base 年化 -5.5%、Sharpe -0.76、最大回撤 -53%；

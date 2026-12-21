@@ -81,6 +81,8 @@ LightGBM 0.26（约 40 亿），合并版 0.28（约 41 亿）。GRU 和 LightGB
 
 ## 3. 同样佣金和实盘合并版比（2026-12-21）
 
+这里的「实盘合并版」是主板上的 jq240 + size_value_china 合并版，也就是 2026-12-08 以前的实盘。2026-12-08 起实盘是微盘池（主板能交易的最小 300 只）+ 合并分数，GRU 在微盘池里还没比。
+
 实盘合并版（jq240 + size_value_china，`main-blend-jq240-size_value_china-to20261208` 的分数，和实盘同一个合并规则）
 按这里的两个口径重跑：`main-blend-jq240-size_value_china-to20261208-samecost-{top50-drop5,live200k-from2020}`。
 另加 GRU + 实盘合并版：**看结果前定为每天截面百分位各半**（和 GRU + jq240 同一规则），
