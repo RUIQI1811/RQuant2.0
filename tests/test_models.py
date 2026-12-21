@@ -52,50 +52,59 @@ class ModelConstructionTests(unittest.TestCase):
         self.assertEqual(0.2, ensemble.params["learning_rate"])
 
     # Break caught: a tuning workflow that silently leaves the lean path (and so trains through DatasetH, which IC
-    # early stopping refuses), loses its label normalisation, or names a parameter its model cannot take.
+    # early stopping refuses), loses its label normalisation, or names a parameter its model cannot take. The variants
+    # are the built-in lgb workflow with the rolling keys and label of the (rejected, deleted) docs/lgb-tuning.md runs.
     def test_tuning_workflows_take_the_lean_path_with_their_label_and_ic_early_stopping(self) -> None:
+        import yaml
         from qlib.utils import init_instance_by_config
 
         from rquant.workflow.tasks import BUILT_IN_WORKFLOWS, load_workflow, rolling_template
         from rquant.workflow.trainer import lean_window
 
-        paths = sorted((Path(__file__).resolve().parents[1] / "config" / "workflows").glob("jq240_lgb_*.yaml"))
-        self.assertEqual(10, len(paths))
-        half_lives = {"jq240_lgb_q": None, "jq240_lgb_q_hl1": 1, "jq240_lgb_q_hl2": 2}
-        for path in paths:
-            with self.subTest(workflow=path.name):
-                workflow = load_workflow(path)
-                rolling = workflow["rolling"]
-                if path.stem == "jq240_lgb_y6_hl1":
-                    # Yearly retraining on six years: the last three at full weight, older ones halving every year.
-                    self.assertEqual(
-                        ("loss", 12, 3, 1, 3),
-                        (rolling["early_stopping_metric"], rolling["retrain_months"], rolling["older_train_years"],
-                         rolling["sample_half_life_years"], rolling["sample_full_weight_years"]),
+        variants = {
+            "base_ic": ({"early_stopping_metric": "ic"}, False),
+            "base_ic_rank": ({"early_stopping_metric": "ic"}, True),
+            "q_hl2": ({"retrain_months": 3, "sample_half_life_years": 2}, False),
+            "y6_hl1": ({"older_train_years": 3, "sample_half_life_years": 1, "sample_full_weight_years": 3}, False),
+        }
+        expected_rolling = {
+            "base_ic": ("ic", 12, None), "base_ic_rank": ("ic", 12, None), "q_hl2": ("loss", 3, 2),
+            "y6_hl1": ("loss", 12, 1),
+        }
+        base = yaml.safe_load(BUILT_IN_WORKFLOWS["lgb"].read_text(encoding="utf-8"))
+        built_in_model = load_workflow(BUILT_IN_WORKFLOWS["lgb"])["task"]["model"]
+        with tempfile.TemporaryDirectory() as temporary:
+            for name, (rolling_keys, rank_label) in variants.items():
+                with self.subTest(workflow=name):
+                    raw = yaml.safe_load(BUILT_IN_WORKFLOWS["lgb"].read_text(encoding="utf-8"))
+                    raw["rolling"].update(rolling_keys)
+                    if rank_label:
+                        handler = raw["task"]["dataset"]["kwargs"]["handler"]["kwargs"]
+                        for processor in handler["learn_processors"]:
+                            if processor["class"] == "CSZScoreNorm":
+                                processor["class"] = "CSRankNorm"
+                    path = Path(temporary) / f"jq240_lgb_{name}.yaml"
+                    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+                    workflow = load_workflow(path)
+                    rolling = workflow["rolling"]
+                    self.assertEqual(expected_rolling[name], (
+                        rolling["early_stopping_metric"], rolling["retrain_months"], rolling["sample_half_life_years"]
+                    ))
+                    if name == "y6_hl1":
+                        self.assertEqual((3, 3), (rolling["older_train_years"], rolling["sample_full_weight_years"]))
+                    self.assertEqual(built_in_model, workflow["task"]["model"])
+                    self.assertTrue(rolling["refit"])
+                    task = rolling_template(
+                        workflow["task"], factor_root="data/factors-main", factor_set=None, horizon=None,
+                        universe="main",
                     )
-                    built_in = load_workflow(BUILT_IN_WORKFLOWS["lgb"])["task"]["model"]
-                    self.assertEqual(built_in, workflow["task"]["model"])
-                elif path.stem in half_lives:
-                    # The retraining variants change only the windows and weights of the built-in lgb workflow.
-                    self.assertEqual(("loss", 3), (rolling["early_stopping_metric"], rolling["retrain_months"]))
-                    self.assertEqual(half_lives[path.stem], rolling["sample_half_life_years"])
-                    built_in = load_workflow(BUILT_IN_WORKFLOWS["lgb"])["task"]["model"]
-                    self.assertEqual(built_in, workflow["task"]["model"])
-                else:
-                    self.assertEqual("ic", rolling["early_stopping_metric"])
-                    self.assertEqual((12, None), (rolling["retrain_months"], rolling["sample_half_life_years"]))
-                self.assertTrue(rolling["refit"])
-                task = rolling_template(
-                    workflow["task"], factor_root="data/factors-sh_main", factor_set=None, horizon=None,
-                    universe="sh_main",
-                )
-                lean = lean_window(task)
-                self.assertIsNotNone(lean)
-                expected = "CSRankNorm" if path.stem.endswith("_rank") else "CSZScoreNorm"
-                self.assertEqual(expected, lean["label_norm"])
-                model = init_instance_by_config(task["model"])
-                self.assertEqual("LGBModel", type(model).__name__)
-                self.assertEqual(42, model.params["seed"])
+                    lean = lean_window(task)
+                    self.assertIsNotNone(lean)
+                    self.assertEqual("CSRankNorm" if rank_label else "CSZScoreNorm", lean["label_norm"])
+                    model = init_instance_by_config(task["model"])
+                    self.assertEqual("LGBModel", type(model).__name__)
+                    self.assertEqual(42, model.params["seed"])
+        self.assertNotIn("early_stopping_metric", base["rolling"])
 
     # Break caught: a workflow whose rolling keys take values the windows or the weighting cannot honour.
     def test_load_workflow_rejects_bad_rolling_values(self) -> None:

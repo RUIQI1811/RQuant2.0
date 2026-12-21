@@ -1,5 +1,5 @@
 """The PTrade live strategy (trading/ptrade/runtime/ptrade_live.py, bundled as
-trading/ptrade/generated/jq240_ptrade_live.py) against a fake PTrade trading module: the synthetic market of the QMT
+``build_jq240.build_ptrade_live()``) against a fake PTrade trading module: the synthetic market of the QMT
 tests, a fake account, snapshots and order capture."""
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ class Live:
         self.g = Holder()
         names: dict = {"log": self.logger, "g": self.g}
         source = build_jq240.build_ptrade_live()
-        exec(compile(source, str(build_jq240.PTRADE_LIVE_OUTPUT), "exec"), names)  # noqa: S102 - our own file
+        exec(compile(source, "jq240_ptrade_live", "exec"), names)  # noqa: S102 - our own file
         for name in pti.API:
             names[name] = getattr(self.fake, name)
         features = [f"jq_{ordinal:03d}" for ordinal in range(1, 234)]
@@ -221,9 +221,8 @@ def test_a_new_day_plans_again_and_the_cache_spares_old_lookups() -> None:
     assert live.names["_pt"]["plan"]["made"] == "20110701"
 
 
-def test_committed_ptrade_live_bundle_is_current() -> None:
-    source = build_jq240.PTRADE_LIVE_OUTPUT.read_text(encoding="ascii")
-    assert source == build_jq240.build_ptrade_live()
+def test_ptrade_live_bundle_avoids_banned_words() -> None:
+    source = build_jq240.build_ptrade_live()
     for word in ("import os", "import sys", "import traceback", "globals(", "__import__", "\ndef log("):
         assert word not in source
     assert "LIVE_DRY_RUN = True" in source

@@ -39,7 +39,7 @@ GTJA191 由 KunQuant 编译执行，首次构建需要本机 C++ 编译器，编
 china_chars 109），只去掉重复：
 
 - 相似度：两两因子的截面 Spearman 相关系数绝对值，在 sh_main 因子库上从 2008-05-12 到 2026-10-20 每 5 个交易日取
-  一天（897 天）求平均（`scripts/factor_selection/select_remove_duplicates.py`，用
+  一天（897 天）求平均（`scripts/factor_selection/select_remove_duplicates.py`，2026-12-21 已删除，可从 git 历史 `147851d` 取回；用
   `rquant.factors.selection.RankCorrelationAccumulator` 的矩阵乘法计算，与 pandas 的逐对 Spearman 一致）；
 - 同类里留哪个：先留覆盖率高的（保留两位小数），再按因子库顺序，不用任何收益、IC 或做多端信息，所以 2020 年及
   以后对它仍是样本外；
