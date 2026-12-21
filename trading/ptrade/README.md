@@ -104,3 +104,25 @@
 - 换上后池外的主板持仓没有分数、排在最后先卖，每天最多卖 5 只买 5 只（不是主板的持仓不动）。合并版的 top50 有 43 只在池里（2026-10-21），但持仓更新慢：回测里合并版 2026-12-07 的 50 只持仓只有 24 只在 12-08 的池子里，所以大约 5 到 6 个交易日换完。
 - **对账已通过（2026-12-09，AS_OF 2026-10-21，研究模块约 30 分钟）**：候选池 300/300 和回测相同，池内 top50 50/50；jq240 0.9996、50/50，size_value_china 0.9967、49/50，合并 0.9986、49/50（和 11-20 相同）。
 - 风险：回测没算冲击成本；微盘股成交额小（下限 500 万元/天），20 万的单只 4000 元左右影响不大；退市新规后的风险历史数据反映不出来。
+
+## 微盘池 + GRU/jq240 各半（2026-12-21 用户要求，对账前不上线）
+
+用户 2026-12-21 要求把实盘打分换成 5 分钟线 GRU 和 jq240 各一半（`docs/minute-gru.md`）：每天两个分数各取沪深主板 `main`
+股票池内的截面百分位，取平均，再只留上面的微盘池（最小 300 只），top50 每天最多换 5。候选池、09:21 竞价、收盘快照、下单规模都不变。
+回测（`rules-mc-grujq-microcap_model-live200k-from2020`，20 万万 1）2022 年以后 49.0%/1.41/-41.1%，对现在实盘 44.1%/1.30/-43.6%，收益差 t 1.1。
+
+| 文件 | 用途 |
+| --- | --- |
+| `export_gru.py` → `models/gru_minute_2026.json` | 2026 年窗口 GRU（训练 2023-01-03 至 2025-12-30，3 个种子）的权重，float16 + zlib + base64；同时写对账用的 `tests/data/gru_parity_20261208.parquet` 和 `microcap_pool_20261208.txt` |
+| `runtime/gru_core.py` | 1 分钟线拼 48 根 5 分钟线、9 个特征、训练期均值方差标准化、截断 ±5、numpy 版 GRU、种子平均、和 jq240 按百分位各半 |
+| `runtime/gru_live.py` | 实盘打分：取当天分钟线（`GRU_MINUTE_SOURCE`），打 GRU 和 jq240，合并；`microcap_live.py` 再缩到池内 |
+| `runtime/gru_parity.py` | 研究模块对账：AS_OF 2026-12-08，比 jq240、GRU、合并分数（排序相关、top50）、候选池和池内 top50 |
+| `build_microcap_gru.py` → `generated/microcap_gru_{research_parity,ptrade_live}.py` | 生成对账文件和实盘文件（`LIVE_DRY_RUN = True`）；文件每个种子约 3 MB，不进 git，用这个脚本重建 |
+
+- 分钟线来源 `GRU_MINUTE_SOURCE`：`"after_close"`（默认）在收盘后打分时用 `get_price(frequency="1m")` 一次取全主板当天分钟线；
+  `"intraday"` 在盘中每 5 分钟用 `get_history` 攒一次，打分时用攒到的，不够再用 `get_price`。PTrade 文档没写当天分钟线收盘后多久能取到，
+  由 `probe_minutes.py` 的结果决定默认值。不到 90% 的股票有分钟线就报 `live.error`、不出计划，下一个打分时间再试。
+- 和回测的差别：市场通道（全市场平均收益和成交量占比）是当天有分钟线的股票池成员的平均，回测里是有标签行的成员，两者基本是同一批股票。
+- 日志多几行：`gru.minutes`（多少只有分钟线、耗时）、`gru.scored`、`live.top10_jq240`、`live.top10_gru`、`live.blend_stocks`。
+- 对账（待跑）：研究模块里粘贴 `generated/microcap_gru_research_parity.py`，看 `compare.gru.rank_corr`、`compare.blend.top50_overlap`、
+  `compare.microcap_pool.stocks` 和 `compare.microcap.top50_overlap`。

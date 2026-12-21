@@ -136,7 +136,11 @@ def window_data(root: Path, window: dict[str, Any]) -> tuple[pd.DataFrame, np.nd
     return rows.drop(columns="position"), x
 
 
-def score_window(root: Path, window: dict[str, Any], lag: int) -> pd.DataFrame:
+def score_window(root: Path, window: dict[str, Any], lag: int, *, save: Path | None = None,
+                 online: bool = True) -> pd.DataFrame:
+    """Scores of the window's test rows; with ``save``, each seed's weights (``seed<k>.npz``, the PyTorch state dict)
+    and the training mean and std of the features (``scaling.npz``) go there and each seed's scores are kept as
+    ``gru_seed<k>``. ``online=False`` skips the daily-update copies."""
     import torch
 
     from rquant.workflow.lgb_window import Segment, segment_rows
@@ -155,8 +159,12 @@ def score_window(root: Path, window: dict[str, Any], lag: int) -> pd.DataFrame:
     train = labelled(segments["train"])
     mean = x[train].mean(axis=(0, 1))
     std = x[train].std(axis=(0, 1))
+    std = np.where(std > 0, std, 1.0)
     x -= mean
-    x /= np.where(std > 0, std, 1.0)
+    x /= std
+    if save is not None:
+        save.mkdir(parents=True, exist_ok=True)
+        np.savez(save / "scaling.npz", mean=mean, std=std, features=np.array(FEATURES))
     inner, valid = labelled(window["inner_segments"]["train"]), labelled(window["inner_segments"]["valid"])
     test = segment_rows(dates, Segment(*segments["test"]))
     after = slice(segment_rows(dates, Segment(*segments["train"])).stop, test.stop)
@@ -176,7 +184,11 @@ def score_window(root: Path, window: dict[str, Any], lag: int) -> pd.DataFrame:
         model.fit(x[train], y[train], dates[train], epochs=best)
         epochs.append(best)
         outputs = {"gru_static": model.predict(x[test])}
-        for lr in LEARNING_RATES:
+        if save is not None:
+            np.savez(save / f"seed{seed}.npz", epochs=best,
+                     **{name: value.detach().cpu().numpy() for name, value in model.net.state_dict().items()})
+            frame[f"gru_seed{seed}"] = outputs["gru_static"]
+        for lr in LEARNING_RATES if online else ():
             outputs[f"gru_online_{lr:g}"] = online_scores(model.online_copy(lr), **walk)
         for name, values in outputs.items():
             totals[name] = totals.get(name, 0.0) + values / len(SEEDS)
@@ -230,6 +242,8 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=Path("."), help="Project root with data/ and runs/")
     parser.add_argument("--years", type=int, nargs="*")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--save-models", type=Path, help="score: keep each seed's weights and scores here")
+    parser.add_argument("--static-only", action="store_true", help="score: skip the daily-update copies")
     args = parser.parse_args()
     root = args.root.resolve()
     if args.action == "build":
@@ -253,7 +267,8 @@ def main() -> None:
                 continue
             began = time.time()
             print(f"{time.strftime('%H:%M:%S')} {year}", flush=True)
-            frame = score_window(root, windows[year], TRUNC_DAYS["1d"])
+            save = None if args.save_models is None else args.save_models / f"year={year}"
+            frame = score_window(root, windows[year], TRUNC_DAYS["1d"], save=save, online=not args.static_only)
             frame.to_parquet(output, index=False)
             print(f"{time.strftime('%H:%M:%S')} {year} done in {(time.time() - began) / 60:.1f} min", flush=True)
         return
