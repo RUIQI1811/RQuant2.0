@@ -148,7 +148,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| 新 | 按 Ponytail 审查缩减仓库：默认配置改成实际口径，删掉 QMT 生成文件和探测脚本、已下线的 PTrade 生成文件、J Law、LightGBM 调参配置、select_remove_duplicates，README 的神经网络和增强指数两节移到 `docs/`（约 -1.24 万行） | 草稿 |
+| #51 | 按 Ponytail 审查缩减仓库：默认配置改成实际口径，删掉 QMT 生成文件和探测脚本、已下线的 PTrade 生成文件、J Law、LightGBM 调参配置、select_remove_duplicates，README 的神经网络和增强指数两节移到 `docs/`（约 -1.24 万行） | 草稿 |
 | #49 | 事件数据下载和 `event_alpha` 因子集（业绩预告、股东事件、解禁、大宗、北向），叠在 #48 的分支上 | 草稿 |
 | #47 | 每天在线更新模型（Kaggle 第 8 名做法移植到 jq240） | 草稿，好处很小 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
