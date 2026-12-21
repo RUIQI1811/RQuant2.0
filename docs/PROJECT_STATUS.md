@@ -148,7 +148,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| 新 PR | Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/` | 草稿 |
+| #50 | Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/` | 草稿 |
 | #49 | 事件数据下载和 `event_alpha` 因子集（业绩预告、股东事件、解禁、大宗、北向），叠在 #48 的分支上 | 草稿 |
 | #47 | 每天在线更新模型（Kaggle 第 8 名做法移植到 jq240） | 草稿，好处很小 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
