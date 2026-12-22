@@ -19,7 +19,8 @@
   删掉没推送的 `local/jkp153`、`codex/rquant-subagent-rules` 本地 WIP 提交、旧 stash 和未跟踪的 china_anomalies/jkp406 代码（用户说都不要了）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
   `.claude\worktrees` 和 `reports\*\worktree`，送进回收站）；它们独有的未提交文件保存在 `runs\_worktree-leftovers\<名字>\`。
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root F:\项目\RQuant2.0`；worktree 只建在
-  `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起，以前的 worktree 建在 `F:\项目\RQuant2.0-*`）。
+  `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起）。2026-12-21 按用户要求删了 `F:\项目\RQuant2.0-*` 和 `.claude\worktrees` 里已合并或已推送的 18 个 worktree，
+  `RQuant2.0-rda5` 移到 `.claude\worktrees\rda5`，未提交文件存在 `runs\_worktree-leftovers\`。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
 - 用户用中文交流。
