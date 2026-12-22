@@ -91,6 +91,10 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   池内 Rank IC 2022 年以后 0.0606 对 0.0546（NW t 6.45），但两边每天前 50 名有 42 只相同，收益差很小。不加 GRU 时 48.0%/1.37 对 43.3%/1.28（t 1.50）。
   34 列里 20 列要 1 分钟线（最多 20 个交易日历史），其中 10 列必须取整个主板的分钟线。
   run：`rules-pamc-gru-pa5-microcap_model-live200k-from2020` 对 `rules-pamc-gru-jq5-…`，表格在 Windows 的 `runs\factor_sets\paper_alpha\microcap.md`。
+- 论文因子集第二批 `paper_alpha2`（2026-12-22，23 列）和并集 `jq240_paper_alpha2`（jq240 + paper_alpha + paper_alpha2，290 列）：用户要求先找全
+  2020 年以后关于中国股票的因子论文再挖。检索约 6400 条记录、重点看 273 篇，取「A 股有实证、只用已有日频数据、其他库没有」的因子，
+  清单在算出任何一列之前定死，出处见 `docs/factor-sets.md`；目录总数 1845。**代码已完成，还没在真实数据上建库和回测。**
+  回测标准事先定死：对 `jq240_paper_alpha` 用种子 42 至 46 配对，2022 年以后年化差 5 个全为正且日收益差 Newey-West t ≥ 2 才算有提升。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。

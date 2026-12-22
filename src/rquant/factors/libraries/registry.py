@@ -141,12 +141,14 @@ def _default_registry() -> FactorLibraryRegistry:
     from rquant.factors.libraries.jq240_event_alpha import JQ240_EVENT_ALPHA_SELECTION
     from rquant.factors.libraries.jq240_hf_min import JQ240_HF_MIN_SELECTION
     from rquant.factors.libraries.jq240_paper_alpha import JQ240_PAPER_ALPHA_SELECTION
+    from rquant.factors.libraries.jq240_paper_alpha2 import JQ240_PAPER_ALPHA2_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v1 import JQ240_RDAGENT_V1_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v2 import JQ240_RDAGENT_V2_SELECTION
     from rquant.factors.libraries.oap import OAPLibrary
     from rquant.factors.libraries.oap_jq_cnc import OAP_JQ_CNC_SELECTION
     from rquant.factors.libraries.oap_jq_cnc_ic import OAP_JQ_CNC_IC_SELECTION
     from rquant.factors.libraries.paper_alpha import PaperAlphaLibrary
+    from rquant.factors.libraries.paper_alpha2 import PaperAlpha2Library
     from rquant.factors.libraries.rdagent_v1 import RDAgentV1Library
     from rquant.factors.libraries.rdagent_v2 import RDAgentV2Library
     from rquant.factors.libraries.size_value_china import SizeValueChinaLibrary
@@ -172,6 +174,7 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_library(AltFlowLibrary())
     registry.register_library(EventAlphaLibrary())
     registry.register_library(PaperAlphaLibrary())
+    registry.register_library(PaperAlpha2Library())
     registry.register_factor_selection(OAP_JQ_CNC_SELECTION)
     registry.register_factor_selection(OAP_JQ_CNC_IC_SELECTION)
     registry.register_factor_selection(JQ240_HF_MIN_SELECTION)
@@ -180,6 +183,7 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_factor_selection(JQ240_ALT_FLOW_SELECTION)
     registry.register_factor_selection(JQ240_EVENT_ALPHA_SELECTION)
     registry.register_factor_selection(JQ240_PAPER_ALPHA_SELECTION)
+    registry.register_factor_selection(JQ240_PAPER_ALPHA2_SELECTION)
     return registry
 
 
