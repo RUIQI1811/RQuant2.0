@@ -14,7 +14,12 @@ screen rejects a new factor when
   must be a formula, and the factors RD-Agent kept that way only refitted a return forecast,
 * its mean daily rank correlation, in absolute value, with a reference factor (Alpha158, WorldQuant 101, GTJA 191
   and TA-Lib values exported by RQuant) or an accepted RD-Agent factor reaches ``RQUANT_MAX_CORRELATION``
-  (default 0.7).
+  (default 0.7),
+* with ``RQUANT_STANDALONE_IC=1``: the factor on its own does not predict the next open-to-open return well enough
+  (``standalone_ic``): its mean daily Rank IC over ``RQUANT_IC_YEARS`` is below ``RQUANT_MIN_ABS_RANKIC`` in absolute
+  value, its Rank IC IR (mean over standard deviation of the daily values) below ``RQUANT_MIN_RANKIC_IR``, its IC
+  below ``RQUANT_MIN_ABS_IC`` or of the other sign, or the Rank IC of any of those years has the other sign. Only
+  days on which a stock is a member of the universe count (``RQUANT_MEMBERS``).
 
 Reference values are read from ``RQUANT_REFERENCE_FACTORS`` (default
 ``git_ignore_folder/rquant_reference_factors.parquet`` under the directory RD-Agent runs from); they hold a sample
@@ -43,6 +48,19 @@ MODEL_CODE = re.compile(
     r"\b(?:sklearn|lightgbm|lgb|xgboost|catboost|torch|tensorflow|keras|statsmodels)\b|\.fit\(|\.fit_transform\(|"
     r"\.predict\(|\blstsq\(|\b(?:LinearRegression|Ridge|Lasso|ElasticNet|LGBMRegressor)\b"
 )
+# standalone_ic: the years measured (the mining window's validation and test years; 2022 on stays held out) and the
+# thresholds. The Rank IC of the 1-day label of a good single price-volume factor on the main board is 0.03-0.08.
+DEFAULT_IC_YEARS = "2019,2020,2021"
+DEFAULT_MIN_ABS_RANKIC = 0.03
+DEFAULT_MIN_RANKIC_IR = 0.3
+DEFAULT_MIN_ABS_IC = 0.015
+DEFAULT_LABEL_DATA = Path("git_ignore_folder") / "factor_implementation_source_data" / "daily_pv.h5"
+# The universe's point-in-time members (a Qlib instruments file: code, first day, last day), put there by the setup
+# script. daily_pv.h5 has every row of any stock that was ever a member, including its ST and pre-entry days; measured
+# on those, run main_v5 rejected a factor (IC -0.007) that passes on the members (-0.017).
+DEFAULT_MEMBERS_PATH = Path("git_ignore_folder") / "rquant_members.txt"
+# Standalone statistics of the factors the last screen kept, for the SOTA decision's message.
+LAST_KEPT: dict[str, dict[str, Any]] = {}
 # sota_decision: new factors are kept only when the model's Rank IC rises in every test year and on average by at
 # least this. Adding three columns of pure noise to the jq240 baseline (1-day label, 2020-2021) moved the Rank IC by
 # -0.0008 and the excess return by -4.8 points, so the margin is about twice the noise.
@@ -94,6 +112,10 @@ def screen_new_factors(
 
     leak_check = os.environ.get("RQUANT_LEAK_CHECK", "1") != "0"
     leak_data = Path(os.environ.get("RQUANT_LEAK_DATA", DEFAULT_LEAK_DATA)).expanduser()
+    standalone = os.environ.get("RQUANT_STANDALONE_IC") == "1"
+    label = load_label() if standalone else None
+    LAST_KEPT.clear()
+    stats: dict[str, Any] = {}
     kept, rejected = [], []
     for column in new.columns:
         code = (codes or {}).get(column, "")
@@ -119,6 +141,12 @@ def screen_new_factors(
                     f"{row.idxmax()}"
                 )
                 continue
+        if label is not None:
+            stats = standalone_ic(new[column], label)
+            failure = standalone_failure(stats)
+            if failure:
+                rejected.append(f"{column}: {failure} ({describe_ic(stats)})")
+                continue
         leak, checked = None, False
         if code:
             if leak_check:
@@ -130,6 +158,8 @@ def screen_new_factors(
         if leak:
             rejected.append(f"{column}: {leak}; use only data up to and including each day")
             continue
+        if label is not None:
+            LAST_KEPT[column] = stats
         kept.append(column)
     return new[kept], rejected
 
@@ -165,6 +195,117 @@ def sota_decision(current: Any, sota: Any) -> tuple[bool, str]:
         f"in every test year and by at least {min_gain:.4f} on average. Rank IC per year, current vs SOTA: {detail}; "
         f"average gain {mean:+.4f}. Result: {verdict}. Returns are not used, because over two test years they are "
         "mostly noise."
+    )
+
+
+def load_label() -> Any:
+    """The next open-to-open return (open two days later over open the next day, minus 1) of the universe's members."""
+    import pandas as pd
+
+    path = Path(os.environ.get("RQUANT_LABEL_DATA", DEFAULT_LABEL_DATA)).expanduser()
+    members = Path(os.environ.get("RQUANT_MEMBERS", DEFAULT_MEMBERS_PATH)).expanduser()
+    if not members.exists():
+        raise FileNotFoundError(f"{members} is missing; rerun rdagent_setup.py to measure the IC on universe members")
+    return on_members(label_from_opens(pd.read_hdf(path, key="data")["$open"]), members)
+
+
+def on_members(label: Any, members: Path) -> Any:
+    """The rows of ``label`` (datetime, instrument) on which the stock is a member per the Qlib instruments file."""
+    import numpy as np
+    import pandas as pd
+
+    spans = pd.read_csv(members, sep="\t", header=None, names=["code", "start", "end"], usecols=[0, 1, 2])
+    days = pd.DatetimeIndex(label.index.get_level_values("datetime")).normalize()
+    codes = label.index.get_level_values("instrument")
+    rows = pd.Series(np.arange(len(label))).groupby(np.asarray(codes)).indices
+    keep = np.zeros(len(label), dtype=bool)
+    starts, ends = pd.to_datetime(spans["start"]), pd.to_datetime(spans["end"])
+    for code, start, end in zip(spans["code"], starts, ends, strict=True):
+        positions = rows.get(code)
+        if positions is not None:
+            keep[positions[(days[positions] >= start) & (days[positions] <= end)]] = True
+    return label[keep]
+
+
+def label_from_opens(opens: Any) -> Any:
+    """``load_label`` from a Series of opens indexed (datetime, instrument)."""
+    opens = opens.astype("float64")
+    opens = opens.swaplevel().sort_index() if opens.index.names[0] != "instrument" else opens.sort_index()
+    grouped = opens.groupby(level="instrument")
+    label = grouped.shift(-2) / grouped.shift(-1) - 1.0
+    return label.swaplevel().sort_index().rename("label")
+
+
+def standalone_ic(values: Any, label: Any) -> dict[str, Any]:
+    """Daily IC and Rank IC of ``values`` against ``label`` on the years ``RQUANT_IC_YEARS``: means, IR, per year."""
+    import numpy as np
+    import pandas as pd
+
+    years = [int(year) for year in os.environ.get("RQUANT_IC_YEARS", DEFAULT_IC_YEARS).split(",") if year.strip()]
+    values = pd.to_numeric(values, errors="coerce").astype("float64")
+    if values.index.names[0] != "datetime":
+        values = values.swaplevel()
+    frame = pd.concat([values.rename("factor"), label], axis=1, join="inner").dropna()
+    dates = frame.index.get_level_values("datetime")
+    frame = frame[np.isin(pd.DatetimeIndex(dates).year, years)]
+    days = frame.groupby(level="datetime")
+    counts = days.size()
+    frame = frame[frame.index.get_level_values("datetime").isin(counts[counts >= 30].index)]
+    days = frame.groupby(level="datetime")
+    ic = days.apply(lambda day: day["factor"].corr(day["label"]))
+    ranks = days.rank(pct=True)
+    rank_ic = ranks.groupby(level="datetime").apply(lambda day: day["factor"].corr(day["label"]))
+    ic, rank_ic = ic.dropna(), rank_ic.dropna()
+    if rank_ic.empty:
+        return {"days": 0}
+    by_year = rank_ic.groupby(pd.DatetimeIndex(rank_ic.index).year).mean()
+    deviation = rank_ic.std()
+    return {
+        "days": int(len(rank_ic)),
+        "ic": float(ic.mean()),
+        "rank_ic": float(rank_ic.mean()),
+        "rank_ic_ir": float(rank_ic.mean() / deviation) if deviation > 0 else 0.0,
+        "rank_ic_by_year": {int(year): float(value) for year, value in by_year.items()},
+    }
+
+
+def standalone_failure(stats: dict[str, Any]) -> str | None:
+    """Why a factor's standalone statistics are not good enough, or None."""
+    min_rank_ic = float(os.environ.get("RQUANT_MIN_ABS_RANKIC", DEFAULT_MIN_ABS_RANKIC))
+    min_ir = float(os.environ.get("RQUANT_MIN_RANKIC_IR", DEFAULT_MIN_RANKIC_IR))
+    min_ic = float(os.environ.get("RQUANT_MIN_ABS_IC", DEFAULT_MIN_ABS_IC))
+    if not stats.get("days"):
+        return "it has no days with values and next-day returns to measure its IC on"
+    rank_ic, ic = stats["rank_ic"], stats["ic"]
+    if abs(rank_ic) < min_rank_ic:
+        return f"its Rank IC on its own is too weak: |{rank_ic:+.4f}| < {min_rank_ic}"
+    if abs(stats["rank_ic_ir"]) < min_ir:
+        return f"its Rank IC is not stable enough: IR |{stats['rank_ic_ir']:+.2f}| < {min_ir}"
+    if abs(ic) < min_ic or ic * rank_ic < 0:
+        return f"its IC {ic:+.4f} is too weak or has the other sign than its Rank IC"
+    flipped = [year for year, value in stats["rank_ic_by_year"].items() if value * rank_ic <= 0]
+    if flipped:
+        return f"its Rank IC has the other sign in {', '.join(map(str, flipped))}"
+    return None
+
+
+def describe_ic(stats: dict[str, Any]) -> str:
+    if not stats.get("days"):
+        return "no IC"
+    years = ", ".join(f"{year} {value:+.4f}" for year, value in stats["rank_ic_by_year"].items())
+    return (f"IC {stats['ic']:+.4f}, Rank IC {stats['rank_ic']:+.4f}, Rank IC IR {stats['rank_ic_ir']:+.2f}; "
+            f"Rank IC by year {years}")
+
+
+def standalone_decision(current: Any) -> tuple[bool, str]:
+    """With ``RQUANT_STANDALONE_IC=1``: keep the factors the screen passed, judged on their own IC, not the model's."""
+    if current is None or not LAST_KEPT:
+        return False, "RQuant rule: no factor passed the standalone IC screen, so nothing is kept."
+    detail = "; ".join(f"{name}: {describe_ic(stats)}" for name, stats in LAST_KEPT.items())
+    return True, (
+        "RQuant rule (the only thing that decides SOTA): factors are judged on their own IC and Rank IC against the "
+        "next open-to-open return, and every factor that reached the backtest already passed the thresholds and is "
+        f"kept. Kept: {detail}. The backtest result is shown for information only."
     )
 
 

@@ -230,7 +230,9 @@ DEDUPLICATION_SCREENED = """            # RQuant patch: screen against RQuant's 
                 for task, workspace in zip(exp.sub_tasks, exp.sub_workspace_list)
                 if workspace is not None
             }
+            screened_columns = list(new_factors.columns)
             new_factors, rejected = screen_new_factors(new_factors, SOTA_factor, codes=codes)
+            exp.rquant_rejected_columns = [name for name in screened_columns if name not in new_factors.columns]
             if rejected:
                 logger.info("RQuant novelty screen rejected: " + "; ".join(rejected))
             if new_factors.empty:
@@ -244,6 +246,20 @@ DEDUPLICATION_SCREENED = """            # RQuant patch: screen against RQuant's 
             else:
                 combined_factors = new_factors
 """  # noqa: E501
+# An accepted experiment also holds the factors the screen rejected in its round. RD-Agent recomputes all of them as
+# accepted factors, so in runs up to main_v5 they entered later backtests and correlation checks.
+SOTA_FACTORS_ORIGINAL = """                SOTA_factor = process_factor_data(sota_factor_experiments_list)
+"""
+SOTA_FACTORS_SCREENED = """                # RQuant patch: leave out what the screen rejected in each accepted round.
+                accepted_factors = []
+                for base_exp in sota_factor_experiments_list:
+                    if base_exp.sub_tasks:
+                        rejected_columns = getattr(base_exp, "rquant_rejected_columns", [])
+                        accepted_factors.append(
+                            process_factor_data(base_exp).drop(columns=rejected_columns, errors="ignore")
+                        )
+                SOTA_factor = pd.concat(accepted_factors, axis=1) if accepted_factors else None
+"""
 NOVELTY_MODULE_NAME = "rquant_novelty.py"
 
 # RD-Agent 1.0.0 lets the LLM decide whether new factors replace the best result, and tells it to go by the test
@@ -272,7 +288,14 @@ FEEDBACK_DECISION_PATCHED = """        decision = convert2bool(response_json.get
         # IC decides, not the LLM's reading of the backtest return. Other runs sharing this environment are unchanged.
         import os
 
-        if os.environ.get("RQUANT_RANKIC_RULE") == "1":
+        if os.environ.get("RQUANT_STANDALONE_IC") == "1":
+            from rdagent.scenarios.qlib.developer.rquant_novelty import standalone_decision
+
+            decision, rule = standalone_decision(current_result)
+            logger.info(rule)
+            observations = f"{rule} {observations}"
+            reason = f"{rule} {reason}"
+        elif os.environ.get("RQUANT_RANKIC_RULE") == "1":
             from rdagent.scenarios.qlib.developer.rquant_novelty import sota_decision
 
             decision, rule = sota_decision(current_result, sota_result)
@@ -288,6 +311,11 @@ PROMPT_JUDGING_PATCHED = """      1. SOTA is decided by a fixed rule, not by you
       2. Judge the hypothesis by the Rank IC of each test year. A factor that raises the IC in one year and lowers it in the other has not shown anything.
       3. Factors must be fixed formulas of the data. Fitting a model inside a factor (regressions, machine learning, predicting returns) is rejected.
 """  # noqa: E501
+# ``--decision standalone``: the judging prompt for runs that keep factors on their own IC (``standalone_decision``).
+PROMPT_JUDGING_STANDALONE = """      1. SOTA is decided by a fixed rule, not by you: a factor is kept when, on its own, its mean daily Rank IC with the next open-to-open return is at least 0.03 in absolute value, its Rank IC IR at least 0.3, its IC at least 0.015 with the same sign, and its Rank IC has the same sign in 2019, 2020 and 2021; it must also correlate below 0.7 with every known factor. Set `Replace Best Result` by that rule.
+      2. Judge the hypothesis by the factor's own IC and Rank IC, shown in the screen's messages. The model backtest is for information only.
+      3. Factors must be fixed formulas of the data. Fitting a model inside a factor (regressions, machine learning, predicting returns) is rejected.
+"""  # noqa: E501
 PROMPT_RESULT_ORIGINAL = """  Backtest Result: {{ experiment.result.loc[["IC", "1day.excess_return_without_cost.annualized_return", "1day.excess_return_without_cost.max_drawdown"]] }}
 """  # noqa: E501
 PROMPT_RESULT_PATCHED = """  Backtest Result: {{ experiment.result.loc[["IC", "Rank IC", "1day.excess_return_with_cost.annualized_return", "1day.excess_return_with_cost.max_drawdown"]] }}
@@ -300,16 +328,23 @@ def patch_factor_runner(runner: Path, novelty_source: Path) -> None:
     text = novelty_source.read_text(encoding="utf-8")
     if not module.exists() or module.read_text(encoding="utf-8") != text:
         module.write_text(text, encoding="utf-8")
-    _patch_source(runner, DEDUPLICATION_ORIGINAL, DEDUPLICATION_SCREENED)
+    _patch_sources(
+        runner,
+        (
+            (SOTA_FACTORS_ORIGINAL, SOTA_FACTORS_SCREENED),
+            (DEDUPLICATION_ORIGINAL, DEDUPLICATION_SCREENED),
+        ),
+    )
 
 
-def patch_ic_decision(experiment_root: Path) -> list[Path]:
+def patch_ic_decision(experiment_root: Path, decision: str = "rankic-gain") -> list[Path]:
     """Record the yearly Rank IC of every backtest and let ``sota_decision`` decide which factors are kept.
 
     ``experiment_root`` is ``rdagent/scenarios/qlib/experiment``; the novelty module must already be installed next
     to the factor runner (``patch_factor_runner``), since the feedback imports ``sota_decision`` from it.
     """
     qlib_root = experiment_root.parent
+    judging = PROMPT_JUDGING_STANDALONE if decision == "standalone" else PROMPT_JUDGING_PATCHED
     reader = experiment_root / "factor_template" / "read_exp_res.py"
     feedback = qlib_root / "developer" / "feedback.py"
     prompts = qlib_root / "prompts.yaml"
@@ -323,7 +358,10 @@ def patch_ic_decision(experiment_root: Path) -> list[Path]:
     )
     _patch_sources(
         prompts,
-        ((PROMPT_JUDGING_ORIGINAL, PROMPT_JUDGING_PATCHED), (PROMPT_RESULT_ORIGINAL, PROMPT_RESULT_PATCHED)),
+        (
+            (PROMPT_JUDGING_ORIGINAL, judging),
+            (PROMPT_RESULT_ORIGINAL, PROMPT_RESULT_PATCHED),
+        ),
     )
     return [reader, feedback, prompts]
 
@@ -459,6 +497,13 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Return horizon RD-Agent's LightGBM learns, open to open (default {DEFAULT_LABEL_DAYS})",
     )
     parser.add_argument(
+        "--decision",
+        choices=("rankic-gain", "standalone"),
+        default="rankic-gain",
+        help="What keeps a factor: the model's Rank IC gain in every test year (default), or the factor's own IC "
+        "and Rank IC (also set RQUANT_STANDALONE_IC=1 in .env)",
+    )
+    parser.add_argument(
         "--check-llm", action="store_true", help="Only test the chat and embedding models configured in <workdir>/.env"
     )
     args = parser.parse_args(argv)
@@ -524,7 +569,7 @@ def main(argv: list[str] | None = None) -> int:
     factor_runner = experiment_root.parent / "developer" / "factor_runner.py"
     patch_factor_runner(factor_runner, bundle / "rdagent_novelty.py")
     patched.append(str(factor_runner))
-    patched.extend(str(path) for path in patch_ic_decision(experiment_root))
+    patched.extend(str(path) for path in patch_ic_decision(experiment_root, args.decision))
     import hashlib
 
     settings = {
@@ -536,6 +581,7 @@ def main(argv: list[str] | None = None) -> int:
         "yearly_ic": hashlib.sha256(YEARLY_IC_PATCHED.encode("utf-8")).hexdigest(),
         "novelty": hashlib.sha256((bundle / "rdagent_novelty.py").read_bytes()).hexdigest(),
         "bundle": manifest.get("fingerprint"),
+        "decision": args.decision,
     }
     retired = retire_stale_cache(workdir, settings)
     if retired is not None:
@@ -545,6 +591,12 @@ def main(argv: list[str] | None = None) -> int:
         target = workdir / "git_ignore_folder" / "rquant_reference_factors.parquet"
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(reference, target)
+    # The standalone IC screen counts only the universe's members of each day.
+    members = args.qlib_dir.expanduser() / "instruments" / f"{market}.txt"
+    if members.exists():
+        target = workdir / "git_ignore_folder" / "rquant_members.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(members, target)
     # The bundle's README describes RQuant's columns; bundles exported before it existed fall back to RD-Agent's.
     readme = bundle / "README.md"
     if not readme.exists():
