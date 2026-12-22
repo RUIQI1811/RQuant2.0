@@ -93,7 +93,10 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
 - `runs/data/<run-id>/`、`runs/factors-build/<run-id>/`、`runs/factors-validate/<run-id>/`、`runs/rdagent-export/<run-id>/`：
   数据同步与构建、因子构建与验证、RD-Agent 导出的运行清单和日志；
 - `THIRD_PARTY_NOTICES.md` 与 `licenses/`：迁入公式的来源、修改说明和第三方许可证；
-- Qlib 上游源码不属于本工程；需要查阅时使用独立于项目根目录的临时或同级 checkout。
+- Qlib 上游源码不属于本工程；需要查阅时在系统临时目录里临时 checkout。
+
+新文件放哪里（包括 git worktree、研究汇总、交给用户的实盘文件、临时文件）以 `docs/file-layout.md` 为准；
+git worktree 只建在 `.claude/worktrees/<名字>/`，不得在项目根目录外另建 checkout。
 
 不要手工编辑生成数据来“修好”结果。应修复生成逻辑，然后通过正式命令重建相应产物。
 

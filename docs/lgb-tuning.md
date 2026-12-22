@@ -55,10 +55,10 @@
 ```powershell
 cd D:\自己瞎搞\RQuant2.0
 git fetch origin claude/project-thread-406dhr
-git worktree add ..\RQuant2.0-tuning origin/claude/project-thread-406dhr
+git worktree add .claude\worktrees\tuning origin/claude/project-thread-406dhr
 conda activate rquant
-$env:PYTHONPATH = "D:\自己瞎搞\RQuant2.0-tuning\src"
-$W = "D:\自己瞎搞\RQuant2.0-tuning\config\workflows"
+$env:PYTHONPATH = "D:\自己瞎搞\RQuant2.0\.claude\worktrees\tuning\src"
+$W = "D:\自己瞎搞\RQuant2.0\.claude\worktrees\tuning\config\workflows"
 $R = "D:\自己瞎搞\RQuant2.0"
 ```
 
@@ -80,7 +80,7 @@ python -m rquant --root $R --universe sh_main report <run_id> --topk 50 --n-drop
 和基线对比 2013 至 2021 年（基线用已有的全期 run 截到 2021 年）：
 
 ```powershell
-python D:\自己瞎搞\RQuant2.0-tuning\scripts\analysis\window_metrics.py $R\runs 2013-01-01 2021-12-31 `
+python D:\自己瞎搞\RQuant2.0\.claude\worktrees\tuning\scripts\analysis\window_metrics.py $R\runs 2013-01-01 2021-12-31 `
   base=20261027T202921Z-41fb3dde-top50-drop5 base_ic=<run_id> mid=<run_id> small=<run_id> `
   base_ic_rank=<run_id> mid_rank=<run_id> small_rank=<run_id>
 ```
@@ -97,7 +97,7 @@ foreach ($seed in 43, 44, 45, 46) {
   python -m rquant --root $R --universe sh_main walk-forward --workflow "$W\jq240_lgb_<胜出>.yaml" `
     --last-year 2021 --through 2026-10-21 --seed $seed
 }
-python D:\自己瞎搞\RQuant2.0-tuning\scripts\analysis\blend_runs.py $R\runs <胜出>-5seeds-2021 `
+python D:\自己瞎搞\RQuant2.0\.claude\worktrees\tuning\scripts\analysis\blend_runs.py $R\runs <胜出>-5seeds-2021 `
   <seed42 的 run_id> <seed43> <seed44> <seed45> <seed46>
 python -m rquant --root $R --universe sh_main report <胜出>-5seeds-2021 --topk 50 --n-drop 5 --rebalance-days 1
 ```
@@ -110,7 +110,7 @@ python -m rquant --root $R --universe sh_main report <胜出>-5seeds-2021 --topk
 python -m rquant --root $R --universe sh_main walk-forward --workflow "$W\jq240_lgb_<胜出>.yaml" --through 2026-10-21
 # 用 5 个种子时再跑 --seed 43..46，并用 blend_runs.py 平均
 python -m rquant --root $R --universe sh_main report <run_id> --topk 50 --n-drop 5 --rebalance-days 1
-python D:\自己瞎搞\RQuant2.0-tuning\scripts\analysis\window_metrics.py $R\runs 2022-01-01 `
+python D:\自己瞎搞\RQuant2.0\.claude\worktrees\tuning\scripts\analysis\window_metrics.py $R\runs 2022-01-01 `
   base=20261027T202921Z-41fb3dde-top50-drop5 new=<run_id>
 ```
 
@@ -206,7 +206,7 @@ foreach ($name in "q", "q_hl1", "q_hl2") {
 }
 # 每个 run 出研究口径报告，再和基线比 2013 至 2021 年
 python -m rquant --root $R --universe sh_main report <run_id> --topk 50 --n-drop 5 --rebalance-days 1
-python D:\自己瞎搞\RQuant2.0-tuning\scripts\analysis\window_metrics.py $R\runs 2013-01-01 2021-12-31 `
+python D:\自己瞎搞\RQuant2.0\.claude\worktrees\tuning\scripts\analysis\window_metrics.py $R\runs 2013-01-01 2021-12-31 `
   base=20261027T202921Z-41fb3dde-top50-drop5 q=<run_id> q_hl1=<run_id> q_hl2=<run_id>
 ```
 
@@ -262,12 +262,12 @@ python D:\自己瞎搞\RQuant2.0-tuning\scripts\analysis\window_metrics.py $R\ru
 训练数据比基线多一倍，内存峰值预计 8 到 10 GB，只在电脑空闲时跑。
 
 ```powershell
-$env:PYTHONPATH = "D:\自己瞎搞\RQuant2.0-pr32\src"
+$env:PYTHONPATH = "D:\自己瞎搞\RQuant2.0\.claude\worktrees\pr32\src"
 $R = "D:\自己瞎搞\RQuant2.0"
 python -m rquant --root $R --universe sh_main walk-forward `
-  --workflow D:\自己瞎搞\RQuant2.0-pr32\config\workflows\jq240_lgb_y6_hl1.yaml --first-year 2020 --through 2026-10-21
+  --workflow D:\自己瞎搞\RQuant2.0\.claude\worktrees\pr32\config\workflows\jq240_lgb_y6_hl1.yaml --first-year 2020 --through 2026-10-21
 python -m rquant --root $R --universe sh_main report <run_id> --topk 50 --n-drop 5 --rebalance-days 1
-python D:\自己瞎搞\RQuant2.0-pr32\scripts\analysis\window_metrics.py $R\runs 2022-01-01 `
+python D:\自己瞎搞\RQuant2.0\.claude\worktrees\pr32\scripts\analysis\window_metrics.py $R\runs 2022-01-01 `
   base=20261027T202921Z-41fb3dde-top50-drop5 new=<run_id>
 ```
 

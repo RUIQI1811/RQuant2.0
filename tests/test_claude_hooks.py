@@ -151,3 +151,47 @@ def test_settings_register_the_hook() -> None:
     for tool in ("Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"):
         assert tool in entry["matcher"].split("|")
     assert "protect_live.py" in entry["hooks"][0]["command"]
+
+
+WORKTREE_HOOK = ROOT / ".claude" / "hooks" / "worktree_location.py"
+_spec = importlib.util.spec_from_file_location("worktree_location", WORKTREE_HOOK)
+worktree_hook = importlib.util.module_from_spec(_spec)
+assert _spec.loader is not None
+_spec.loader.exec_module(worktree_hook)
+
+
+@pytest.mark.parametrize(
+    ("command", "cwd"),
+    [
+        ("git worktree add ..\\RQuant2.0-rda5 origin/x", WIN_ROOT),
+        ("git worktree add ../RQuant2.0-events --detach abc123", POSIX_ROOT),
+        ("git -C F:\\项目\\RQuant2.0 worktree add F:\\项目\\RQuant2.0-hfmin abc", "C:\\Users\\me"),
+        ("cd x && git worktree add -b topic ../../elsewhere main", POSIX_ROOT + "/.claude/worktrees/a"),
+        ("git worktree add .claude/worktrees origin/x", POSIX_ROOT),
+    ],
+)
+def test_worktree_hook_refuses_outside(command: str, cwd: str) -> None:
+    assert worktree_hook.decide(_bash(command, cwd=cwd)) is not None
+
+
+@pytest.mark.parametrize(
+    ("command", "cwd"),
+    [
+        ("git worktree add .claude\\worktrees\\rda5 origin/x", WIN_ROOT),
+        ("git worktree add -b topic .claude/worktrees/t0 main", POSIX_ROOT),
+        ('git -C "F:\\项目\\RQuant2.0" worktree add "F:\\项目\\RQuant2.0\\.claude\\worktrees\\gru" abc', "C:\\"),
+        ("git worktree add ../b origin/x", POSIX_ROOT + "/.claude/worktrees/a"),
+        ("git worktree list", POSIX_ROOT),
+        ("git worktree remove ../RQuant2.0-rda1", WIN_ROOT),
+    ],
+)
+def test_worktree_hook_allows_inside(command: str, cwd: str) -> None:
+    assert worktree_hook.decide(_bash(command, cwd=cwd)) is None
+
+
+def test_worktree_hook_script_denies() -> None:
+    payload = json.dumps(_bash("git worktree add ../RQuant2.0-x main"))
+    result = subprocess.run(
+        [sys.executable, str(WORKTREE_HOOK)], input=payload, capture_output=True, text=True, check=True
+    )
+    assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
