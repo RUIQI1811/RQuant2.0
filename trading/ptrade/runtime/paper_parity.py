@@ -39,6 +39,28 @@ def compare_factors(columns, codes):
             len(ours), len(theirs), len(common), a.rank().corr(b.rank()), close))
 
 
+def minute_labels(minutes, tag):
+    """How PTrade labels the bars: Tushare has 241 a day labelled by their end (09:30 auction, 09:31-11:30,
+    13:01-15:00). Labels by start would show 13:00 and lack 11:30 and 15:00."""
+    if not minutes:
+        return
+    seen = [set(int(minute) for minute in bars[0]) for bars in minutes.values()]
+    marks = (("0930", 570), ("0931", 571), ("1130", 690), ("1300", 780), ("1301", 781), ("1459", 899), ("1500", 900))
+    log("%s.labels" % tag, " ".join("%s:%d" % (name, sum(1 for stock in seen if at in stock)) for name, at in marks))
+
+
+def probe_latest_minutes():
+    """Whether the newest session's 1-minute bars are there at the time of this run (a sample of 100 stocks)."""
+    now = time.strftime("%Y%m%d%H%M", time.gmtime(time.time() + 8 * 3600))
+    days = trading_calendar(now[:8])
+    for day in days[-2:]:
+        stamp = day.strftime("%Y%m%d")
+        found = fetch_session_minutes(main_codes(stamp)[:100], stamp, lambda *args: None)
+        lengths = [len(bars[0]) for bars in found.values()]
+        log("probe.latest_minutes", "Beijing %s: %s has %d of 100 stocks, up to %d bars" % (
+            now, stamp, len(found), max(lengths) if lengths else 0))
+
+
 def run_paper_parity():
     began = time.time()
     inputs = build_inputs(AS_OF, DAYS, log, codes=main_codes(AS_OF), cache=PARITY_CACHE)
@@ -54,6 +76,11 @@ def run_paper_parity():
     minutes = fetch_session_minutes(sorted(quoted.index[quoted.notna().values]), day, log)
     counts = pd.Series([len(minutes[code][0]) for code in minutes], dtype=int).value_counts().head(5)
     log("parity.minutes_per_stock", ",".join("%d:%d" % (bars, stocks) for bars, stocks in counts.items()))
+    minute_labels(minutes, "parity.minutes")
+    try:
+        probe_latest_minutes()
+    except Exception as exc:
+        log("probe.error", "%s: %s" % (type(exc).__name__, exc))
     gru = gru_day_scores(GRU_MODEL, inputs, last, minutes, log)
     compare("gru", gru, EXPECTED["gru"])
     columns = paper_factors(inputs, last, minutes, PARITY_CACHE, log)

@@ -399,6 +399,9 @@ class ParityBundleTest(unittest.TestCase):
         self.assertEqual(34, sum(line.startswith("[RQ] factor.") for line in lines))
         for name in ("union", "gru", "blend"):
             self.assertIn(f"[RQ] compare.{name}.stocks=4 ours, 4 RQuant, 4 both", lines)
+        self.assertIn("[RQ] parity.minutes.labels=0930:4 0931:4 1130:4 1300:0 1301:4 1459:4 1500:4",
+                      [line.replace(":5", ":4") for line in lines])
+        self.assertTrue(any(line.startswith("[RQ] probe.latest_minutes=") for line in lines), lines)
         np.testing.assert_allclose(names["expected_factors"]()[1], data[list(build_microcap_paper.FACTORS)], rtol=1e-6)
 
 
