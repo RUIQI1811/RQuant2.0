@@ -10,11 +10,12 @@ which the test suite keeps equal to the KunQuant production library) and the qua
 * empties the Chinese factor descriptions and docstrings, and escapes what is left, so the file is ASCII.
 
 ``trading/qmt/runtime/compat.py`` is prepended; it back-fills the few newer numpy/pandas calls the reference makes
-(``to_numpy``, ``sliding_window_view``). The result is written to ``trading/qmt/generated/jq240_core.py``, whose
-``JQFactors`` takes the same input dict as the reference. ``tests/test_qmt_bundle.py`` runs the bundle against the
-reference.
+(``to_numpy``, ``sliding_window_view``). ``build()`` returns that core, whose ``JQFactors`` takes the same input dict
+as the reference; ``tests/test_qmt_bundle.py`` runs it against the reference.
 
-Usage: ``python trading/qmt/build_jq240.py``.
+QMT is no longer used (PTrade since 2026-11-13) and the jq240-only bundles are retired, so this module writes no files.
+``trading/ptrade/build_main_blend.py`` imports it to assemble the live PTrade files, and the tests build the QMT and
+jq240 strategies in memory.
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ SOURCES = (
     ROOT / "tests" / "panel_reference" / "jq240.py",
 )
 COMPAT = ROOT / "trading" / "qmt" / "runtime" / "compat.py"
-OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_core.py"
 # The parity strategy: the core, the QMT field map, the QMT data adapter and a strategy shell, in one pasteable file.
 STRATEGY_PARTS = (
     ROOT / "trading" / "qmt" / "jq240_field_map.py",
@@ -40,7 +40,6 @@ STRATEGY_PARTS = (
 # The LightGBM window the strategy scores with, as trading/qmt/export_model.py wrote it on Windows; absent -> no scoring.
 MODEL_PATH = ROOT / "trading" / "qmt" / "models" / "lgb_jq240_sh_main.json"
 MODEL_KEYS = ("run", "prediction_year", "fit_period", "features", "mean", "std", "trees")
-PARITY_OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_parity.py"
 # The daily paper-trading strategy: the same core, adapter and model, with the paper book and its shell.
 PAPER_PARTS = (
     ROOT / "trading" / "qmt" / "jq240_field_map.py",
@@ -49,20 +48,16 @@ PAPER_PARTS = (
     ROOT / "trading" / "qmt" / "runtime" / "paper.py",
     ROOT / "trading" / "qmt" / "runtime" / "paper_shell.py",
 )
-PAPER_OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_paper.py"
 # The live strategy: the paper strategy's parts plus the live shell, whose init/handlebar replace the paper ones.
 LIVE_PARTS = PAPER_PARTS + (ROOT / "trading" / "qmt" / "runtime" / "live_shell.py",)
-LIVE_OUTPUT = ROOT / "trading" / "qmt" / "generated" / "jq240_live.py"
 # PTrade (Python 3.11, research notebook): the same core and model with the PTrade data adapter and a parity shell.
 PTRADE_PARITY_PARTS = (
     ROOT / "trading" / "ptrade" / "runtime" / "ptrade_inputs.py",
     ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py",
     ROOT / "trading" / "ptrade" / "runtime" / "research_parity.py",
 )
-PTRADE_PARITY_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "jq240_research_parity.py"
 # The PTrade live strategy (trading module): the adapter and model, the paper book, the QMT live strategy's sizing
 # (taken function by function, so both brokers size orders with the same code) and the PTrade shell.
-PTRADE_LIVE_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "jq240_ptrade_live.py"
 PTRADE_LIVE_PICKS = (
     (ROOT / "trading" / "qmt" / "runtime" / "paper_shell.py", ("COMPLETE_SHARE", "complete_days", "limit_price", "daily_scores")),
     (ROOT / "trading" / "qmt" / "runtime" / "live_shell.py", ("masked", "live_sell", "_lots", "live_buy")),
@@ -243,18 +238,3 @@ def model_literal(path: Path = MODEL_PATH) -> dict | None:
         return None
     model = json.loads(path.read_text(encoding="utf-8"))
     return {key: model[key] for key in MODEL_KEYS}
-
-
-def main() -> None:
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    PTRADE_PARITY_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    outputs = ((OUTPUT, build()), (PARITY_OUTPUT, build_strategy()), (PAPER_OUTPUT, build_strategy(PAPER_PARTS)),
-               (LIVE_OUTPUT, build_strategy(LIVE_PARTS)), (PTRADE_PARITY_OUTPUT, build_ptrade()),
-               (PTRADE_LIVE_OUTPUT, build_ptrade_live()))
-    for path, source in outputs:
-        path.write_text(source, encoding="ascii", newline="\n")
-        print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
-
-
-if __name__ == "__main__":
-    main()

@@ -7,7 +7,8 @@ Candidates are every factor of the given libraries. They are ordered by coverage
 first) and then by registry order (library in the given order, then ordinal), as ``select_remove_duplicates.py`` does,
 and ``prune_correlated`` drops a factor when its absolute mean daily cross-sectional Spearman correlation with an
 already kept factor reaches the limit. Correlation and coverage come from the full sh_main matrix
-``runs/remove_duplicates-selection/out`` (``select_remove_duplicates.py``). Directions are the sign of the sh_main
+``runs/remove_duplicates-selection/out`` (``select_remove_duplicates.py``, deleted 2026-12-21; restore it from
+git history at 147851d to rebuild that matrix). Directions are the sign of the sh_main
 2020+ Rank IC in ``runs/recent_sh_main-selection/factor_stability.csv``; they are metadata only and do not affect which
 factor is kept.
 """
@@ -92,7 +93,7 @@ def main() -> None:
         f"- the absolute mean daily cross-sectional Spearman correlation of every pair was measured on the ``sh_main`` "
         f"stores on every {sampled['correlation_date_step']}th trading date from {sampled['correlation_start']} to "
         f"{sampled['correlation_end']} ({sampled['sampled_dates']} dates; the full matrix of "
-        "``scripts/factor_selection/select_remove_duplicates.py``);",
+        "``scripts/factor_selection/select_remove_duplicates.py``, deleted 2026-12-21, in git history at 147851d);",
         "- factors are ordered by coverage (rounded to two decimals, higher first) and then by registry order "
         f"(library in the order {', '.join(sources)}, then ordinal);",
         "- ``prune_correlated`` drops a factor when its correlation with an already kept factor reaches "
