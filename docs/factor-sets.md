@@ -409,3 +409,29 @@ rquant --universe main factors build --factor-set jq240_event_alpha   # 需要 m
 rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_event_alpha --first-year 2015 --through 2026-12-08
 rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
+
+## RD-Agent 第五轮因子集 rdagent_v5
+
+RD-Agent 第五轮 `main_v5`（2026-12-21，按因子自身的 2019–2021 年 IC 和 Rank IC 采纳，`docs/rdagent.md` 1.6 节）里的 3 个因子，
+按 RD-Agent 写的 pandas 代码在 KunQuant 里重写，窗口和定义不改（原代码在本地 `runs/rdagent/main_v5/factors/`）。
+`overnight_intraday_gap_5d` 和 `up_down_share_diff_10d` 是那一轮采纳的；`lhb_count_intensity_20d` 在挖掘时被拒（挖掘按全部导出行算 IC，
+含 ST 和池外的日子），只看主板成分股时过了同一门槛。三个因子都是看过 2019–2021 和 2022 年以后的单因子 IC 之后才选的，
+所以**没有干净的样本外**，回测结果要按这一点打折。
+
+| 列 | 来源名 | 定义 |
+| --- | --- | --- |
+| `rda5_001` | `overnight_intraday_gap_5d` | 5 日平均隔夜对数收益（开盘比前一行收盘）减 5 日平均日内对数收益（收盘比开盘） |
+| `rda5_002` | `up_down_share_diff_10d` | 10 日平均的分钟上涨占比 `up_share` 减下跌方差占比 `down_share`（照原代码，两者口径不同） |
+| `rda5_003` | `lhb_count_intensity_20d` | 20 行内龙虎榜上榜次数（没上榜填 0）÷ 20 行成交额之和 |
+
+窗口：`rda5_001`、`rda5_003` 按日历行（停牌行是空的，窗口内必须全有值，和 RD-Agent 的 `daily_pv` 行相同）；
+`rda5_002` 只在有分钟统计的日子上前进（RD-Agent 的 `minute_daily` 只有这些行）。龙虎榜当天晚上公布，t 日的值在 t+1 开盘前已知。
+`jq240_rdagent_v5` 是 jq240 233 列加这 3 列的 236 列并集。
+
+```powershell
+rquant --universe main factors build --factor-set rdagent_v5
+rquant --universe main factors validate --factor-set rdagent_v5
+rquant --universe main factors build --factor-set jq240_rdagent_v5   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_rdagent_v5 --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```

@@ -83,8 +83,8 @@ class FactorLibraryRegistryTests(unittest.TestCase):
         self.assertEqual(
             ("qlib_alpha158", "wq_alpha101", "gtja191", "qlib_alpha360", "china_chars", "size_value_china", "talib",
              "jq240", "oap", "barra_cne6", "tushare_tech", "jkp153", "hf_min", "rdagent_v1", "rdagent_v2", "alt_flow",
-             "event_alpha", "oap_jq_cnc", "oap_jq_cnc_ic", "jq240_hf_min", "jq240_rdagent_v1", "jq240_rdagent_v2",
-             "jq240_alt_flow", "jq240_event_alpha"),
+             "event_alpha", "rdagent_v5", "oap_jq_cnc", "oap_jq_cnc_ic", "jq240_hf_min", "jq240_rdagent_v1",
+             "jq240_rdagent_v2", "jq240_alt_flow", "jq240_event_alpha", "jq240_rdagent_v5"),
             registry.factor_sets(),
         )
         self.assertEqual(
@@ -113,6 +113,7 @@ class FactorLibraryRegistryTests(unittest.TestCase):
         self.assertEqual(("open", "high", "low", "close"), registry.required_inputs("rdagent_v1"))
         self.assertEqual(("open", "close"), registry.required_inputs("rdagent_v2"))
         self.assertEqual(("close", "amount", "cap"), registry.required_inputs("alt_flow"))
+        self.assertEqual(("open", "close", "amount"), registry.required_inputs("rdagent_v5"))
 
     # Break caught: a local Alpha360 catalog that changes feature count or delegates formula ownership outside RQuant.
     def test_alpha_formulas_are_complete_and_repository_owned(self) -> None:
