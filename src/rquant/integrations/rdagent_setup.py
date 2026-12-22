@@ -230,7 +230,9 @@ DEDUPLICATION_SCREENED = """            # RQuant patch: screen against RQuant's 
                 for task, workspace in zip(exp.sub_tasks, exp.sub_workspace_list)
                 if workspace is not None
             }
+            screened_columns = list(new_factors.columns)
             new_factors, rejected = screen_new_factors(new_factors, SOTA_factor, codes=codes)
+            exp.rquant_rejected_columns = [name for name in screened_columns if name not in new_factors.columns]
             if rejected:
                 logger.info("RQuant novelty screen rejected: " + "; ".join(rejected))
             if new_factors.empty:
@@ -244,6 +246,20 @@ DEDUPLICATION_SCREENED = """            # RQuant patch: screen against RQuant's 
             else:
                 combined_factors = new_factors
 """  # noqa: E501
+# An accepted experiment also holds the factors the screen rejected in its round. RD-Agent recomputes all of them as
+# accepted factors, so in runs up to main_v5 they entered later backtests and correlation checks.
+SOTA_FACTORS_ORIGINAL = """                SOTA_factor = process_factor_data(sota_factor_experiments_list)
+"""
+SOTA_FACTORS_SCREENED = """                # RQuant patch: leave out what the screen rejected in each accepted round.
+                accepted_factors = []
+                for base_exp in sota_factor_experiments_list:
+                    if base_exp.sub_tasks:
+                        rejected_columns = getattr(base_exp, "rquant_rejected_columns", [])
+                        accepted_factors.append(
+                            process_factor_data(base_exp).drop(columns=rejected_columns, errors="ignore")
+                        )
+                SOTA_factor = pd.concat(accepted_factors, axis=1) if accepted_factors else None
+"""
 NOVELTY_MODULE_NAME = "rquant_novelty.py"
 
 # RD-Agent 1.0.0 lets the LLM decide whether new factors replace the best result, and tells it to go by the test
@@ -312,7 +328,13 @@ def patch_factor_runner(runner: Path, novelty_source: Path) -> None:
     text = novelty_source.read_text(encoding="utf-8")
     if not module.exists() or module.read_text(encoding="utf-8") != text:
         module.write_text(text, encoding="utf-8")
-    _patch_source(runner, DEDUPLICATION_ORIGINAL, DEDUPLICATION_SCREENED)
+    _patch_sources(
+        runner,
+        (
+            (SOTA_FACTORS_ORIGINAL, SOTA_FACTORS_SCREENED),
+            (DEDUPLICATION_ORIGINAL, DEDUPLICATION_SCREENED),
+        ),
+    )
 
 
 def patch_ic_decision(experiment_root: Path, decision: str = "rankic-gain") -> list[Path]:

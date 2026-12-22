@@ -25,6 +25,8 @@ from rquant.integrations.rdagent_setup import (
     ORIGINAL_LGB,
     PROMPT_JUDGING_ORIGINAL,
     PROMPT_RESULT_ORIGINAL,
+    SOTA_FACTORS_ORIGINAL,
+    SOTA_FACTORS_SCREENED,
     YEARLY_IC_ORIGINAL,
     check_qlib,
     convert_data,
@@ -225,7 +227,9 @@ class FactorRunnerPatchTests(unittest.TestCase):
     def test_runner_calls_the_novelty_screen_and_keeps_missing_values(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             runner = Path(temporary) / "factor_runner.py"
-            runner.write_text("def develop(self, exp):\n" + DEDUPLICATION_ORIGINAL, encoding="utf-8")
+            head = "def develop(self, exp):\n            if True:\n"
+            original = head + SOTA_FACTORS_ORIGINAL + DEDUPLICATION_ORIGINAL
+            runner.write_text(original, encoding="utf-8")
             source = Path(temporary) / "rdagent_novelty.py"
             source.write_text("def screen_new_factors(new, accepted=None):\n    return new, []\n", encoding="utf-8")
             patch_factor_runner(runner, source)
@@ -233,7 +237,25 @@ class FactorRunnerPatchTests(unittest.TestCase):
             text = runner.read_text(encoding="utf-8")
             self.assertEqual(1, text.count("screen_new_factors(new_factors, SOTA_factor, codes=codes)"))
             self.assertNotIn(".dropna()", text)
+            compile(text, "factor_runner.py", "exec")
             self.assertEqual(source.read_text(encoding="utf-8"), (Path(temporary) / "rquant_novelty.py").read_text())
+
+    @unittest.skipUnless(HAS_QLIB, "pandas is not installed")
+    def test_factors_rejected_in_an_accepted_round_do_not_count_as_accepted(self) -> None:
+        import textwrap
+        from types import SimpleNamespace
+
+        import pandas as pd
+
+        first = SimpleNamespace(sub_tasks=["a", "b"], columns=["a", "b"], rquant_rejected_columns=["b"])
+        second = SimpleNamespace(sub_tasks=["c"], columns=["c"])  # From the cache: nothing recorded.
+        scope = {
+            "pd": pd,
+            "process_factor_data": lambda exp: pd.DataFrame(1.0, index=[0, 1], columns=exp.columns),
+            "sota_factor_experiments_list": [SimpleNamespace(sub_tasks=[]), first, second],
+        }
+        exec(textwrap.dedent(SOTA_FACTORS_SCREENED), scope)
+        self.assertEqual(["a", "c"], list(scope["SOTA_factor"].columns))
 
     def test_label_runs_open_to_open_over_the_horizon(self) -> None:
         self.assertEqual('["Ref($open, -11)/Ref($open, -1) - 1"]', label_expression(10))
