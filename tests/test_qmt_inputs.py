@@ -62,7 +62,7 @@ def raw_bars(code: str) -> pd.DataFrame:
 def namespace() -> dict:
     source = build_jq240.build_strategy()
     names: dict = {}
-    exec(compile(source, str(build_jq240.PARITY_OUTPUT), "exec"), names)  # noqa: S102 - our own generated file
+    exec(compile(source, "jq240_parity", "exec"), names)  # noqa: S102 - our own generated file
     names["MARKET_MIN_STOCKS"] = 1
     names["AS_OF"] = END
     names["DAYS"] = DAYS
@@ -229,11 +229,10 @@ def test_parity_strategy_prints_every_factor(capsys) -> None:
     assert codes.split("=", 1)[1].split(",") == ["600001.SH", "600003.SH", "600004.SH"]
 
 
-def test_committed_strategy_is_current_and_python36() -> None:
+def test_strategy_is_python36() -> None:
     import ast
 
-    source = build_jq240.PARITY_OUTPUT.read_text(encoding="ascii")
-    assert source == build_jq240.build_strategy()
+    source = build_jq240.build_strategy()
     assert source.startswith("#encoding:gbk\n")
     tree = ast.parse(source, feature_version=(3, 6))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
@@ -270,7 +269,7 @@ def paper_strategy(now: str) -> tuple[object, dict]:
     context, _ = built()
     names: dict = {}
     source = build_jq240.build_strategy(build_jq240.PAPER_PARTS)
-    exec(compile(source, str(build_jq240.PAPER_OUTPUT), "exec"), names)  # noqa: S102 - our own generated file
+    exec(compile(source, "jq240_paper", "exec"), names)  # noqa: S102 - our own generated file
     features = [f"jq_{ordinal:03d}" for ordinal in range(1, 234)]
     names.update(
         MARKET_MIN_STOCKS=1, PAPER_DAYS=DAYS, PAPER_START="20110601", PAPER_CAPITAL=100_000.0, PAPER_TOPK=2,
@@ -359,7 +358,7 @@ def live_strategy(clock: list[str], positions: dict, cash: float = 50_000.0, dry
     context = LiveQMT()
     names: dict = {}
     source = build_jq240.build_strategy(build_jq240.LIVE_PARTS)
-    exec(compile(source, str(build_jq240.LIVE_OUTPUT), "exec"), names)  # noqa: S102 - our own generated file
+    exec(compile(source, "jq240_live", "exec"), names)  # noqa: S102 - our own generated file
     sent: list[tuple] = []
     orders: list[Row] = []
 

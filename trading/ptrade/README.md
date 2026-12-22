@@ -2,7 +2,11 @@
 
 2026-11-11 起实盘从 QMT 迁到国金 PTrade。PTrade 的策略跑在券商服务器上，电脑关机也照常运行。
 服务器上是 Python 3.11、numpy 1.23、pandas 1.5，没有 lightgbm，所以和 QMT 一样用 `trading/qmt/runtime/lgb_numpy.py` 打分。
-本目录的文件都由 `python trading/qmt/build_jq240.py` 生成或打包，不属于 `rquant` 包。
+本目录的文件由 `python trading/ptrade/build_main_blend.py` 生成（它调用 `trading/qmt/build_jq240.py`），不属于 `rquant` 包。
+
+> 2026-12-21：已下线的 `generated/jq240_ptrade_live.py`、`generated/jq240_research_parity.py`（11 月的上证主板 jq240 版）和
+> `generated/main_blend_ptrade_live.py`（12-09 以前的主板合并版）已从仓库删除，需要时从 git 历史 `147851d` 取回。
+> 现在只提交实盘在用的 `generated/microcap_blend_ptrade_live.py` 和对账用的 `generated/main_blend_research_parity.py`。
 
 ## 规则
 

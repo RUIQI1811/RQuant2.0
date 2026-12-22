@@ -15,12 +15,11 @@ Outputs:
 
 * ``trading/ptrade/generated/main_blend_research_parity.py``: for one PTrade research notebook cell; scores AS_OF and compares
   with RQuant's backtest scores of that day (``tests/data/main_blend_parity_202610.parquet``);
-* ``trading/ptrade/generated/main_blend_ptrade_live.py``: the live strategy (``trading/ptrade/runtime/ptrade_live.py`` with
-  LIVE_UNIVERSE "main", top 50, drop 5, no rank exit, planned the afternoon before from the closing snapshots, and
-  ``trading/ptrade/runtime/main_live.py``'s scoring), dry run;
-* ``trading/ptrade/generated/microcap_blend_ptrade_live.py``: the same live strategy with the blend's scores kept only
-  inside the day's 300 smallest tradable stocks (``trading/ptrade/runtime/microcap_live.py``; PR #36's
-  ``microcap_model``), dry run.
+* ``trading/ptrade/generated/microcap_blend_ptrade_live.py``: the live strategy (``trading/ptrade/runtime/ptrade_live.py``
+  with LIVE_UNIVERSE "main", top 50, drop 5, no rank exit, planned the afternoon before from the closing snapshots, and
+  ``trading/ptrade/runtime/main_live.py``'s scoring), dry run, with the blend's scores kept only inside the day's 300
+  smallest tradable stocks (``trading/ptrade/runtime/microcap_live.py``; PR #36's
+  ``microcap_model``).
 
 Usage: ``python trading/ptrade/build_main_blend.py``.
 """
@@ -51,7 +50,6 @@ MICROCAP_POOL_NAMES = ("MICROCAP_POOL", "MICROCAP_MIN_AMOUNT", "MICROCAP_AMOUNT_
                        "MICROCAP_MIN_PRICE", "microcap_pool")
 RUNTIME = ROOT / "trading" / "ptrade" / "runtime"
 PARITY_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "main_blend_research_parity.py"
-LIVE_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "main_blend_ptrade_live.py"
 MICROCAP_OUTPUT = ROOT / "trading" / "ptrade" / "generated" / "microcap_blend_ptrade_live.py"
 # The live strategy's settings for the blend, as backtested (top 50, at most 5 swaps a day, no rank exit), and the
 # afternoon plan from the closing snapshots: once the bars are in (09:10), the morning plan of 3,200 stocks and two
@@ -182,8 +180,8 @@ def build_live(microcap: bool = False) -> str:
 
 
 def main() -> None:
-    outputs = ((PARITY_OUTPUT, build_parity()), (LIVE_OUTPUT, build_live()),
-               (MICROCAP_OUTPUT, build_live(microcap=True)))
+    # build_live() without microcap is the whole-main-board blend (live 2026-11-23 to 12-09); only tests build it now.
+    outputs = ((PARITY_OUTPUT, build_parity()), (MICROCAP_OUTPUT, build_live(microcap=True)))
     for path, source in outputs:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="ascii", newline="\n")

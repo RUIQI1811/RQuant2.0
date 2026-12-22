@@ -4,7 +4,7 @@ oap_jq_cnc is every factor of oap, jq240, china_chars (484 candidates) with near
 IC or long-side information is used to pick members or to decide which duplicate survives:
 - the absolute mean daily cross-sectional Spearman correlation of every pair was measured on the ``sh_main`` stores on
   every 5th trading date from 2008-05-12 to 2026-10-20 (897 dates; the full matrix of
-  ``scripts/factor_selection/select_remove_duplicates.py``);
+  ``scripts/factor_selection/select_remove_duplicates.py``, deleted 2026-12-21, in git history at 147851d);
 - factors are ordered by coverage (rounded to two decimals, higher first) and then by registry order (library in the
   order oap, jq240, china_chars, then ordinal);
 - ``prune_correlated`` drops a factor when its correlation with an already kept factor reaches
