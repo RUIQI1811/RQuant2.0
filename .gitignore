@@ -37,3 +37,7 @@ tmp_*
 
 # Read-only upstream source checkout; runtime uses the pinned pyqlib package.
 /qlib/
+
+# Claude Code: personal settings and local worktrees stay out of git (.claude/settings.json is shared)
+.claude/settings.local.json
+.claude/worktrees/

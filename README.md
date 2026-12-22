@@ -24,11 +24,6 @@ RQuant 是一个个人、非商业用途的 A 股日频量化研究框架，使�
 对应命令如下。第一次使用时不要一次性全部执行，请按本文各步骤检查上一步产物后再继续：
 
 ```bash
-qlib_alpha158
-wq_alpha101
-gtja191
-qlib_alpha360
-
 rquant doctor
 rquant data sync --through 2026-08-04
 rquant data build-qlib
@@ -55,7 +50,7 @@ rquant factors evaluate --factor-set qlib_alpha158 \
   --horizon 1d --start 2010-01-01 --end 2026-08-04
   
 rquant walk-forward --model lgb --horizon 1d --factor-set jq240 \
-  --first-year 2013 --last-year 2026 --through 2026-08-04
+  --first-year 2015 --last-year 2026 --through 2026-08-04
   
 rquant report RUN_ID
 ```
@@ -148,7 +143,7 @@ rquant doctor --skip-permission-check
 | `data.formal_start`              | `2010-01-01` | 正式研究起点                 |
 | `data.warmup_trading_days`       |        `300` | 正式研究前预热交易日数       |
 | `data.through`                   |         `null` | `data sync` 与 `walk-forward` 未传 `--through` 时使用的截止日 |
-| `data.universe`                  |     `csi300` | 研究股票池：`csi300`（历史时点沪深 300）、`main`（沪深主板，见下文）、`sh_main`（沪市主板）或 `all` |
+| `data.universe`                  |       `main` | 研究股票池：`main`（沪深主板，见下文）、`csi300`（历史时点沪深 300）、`sh_main`（沪市主板）或 `all` |
 | `data.max_requests_per_minute`   |        `190` | 所有请求及重试共享的分钟限速 |
 | `data.sync_workers`              |          `8` | 逐日分区并发请求线程数，用于掩盖网络延迟；总速率仍受上面的限速约束 |
 | `data.fundamentals_start_year`   |       `2004` | `data sync-fundamentals` 抓取财报的最早公告年份 |
@@ -158,11 +153,11 @@ rquant doctor --skip-permission-check
 | `factors.graph_outputs`          |         `20` | 每个 KunQuant 图最多编译的因子数；每个中间结果都要一块“日期 × 股票”的缓冲区，分图计算可大幅降低内存，结果逐位不变；只作用于严格浮点的因子集（qlib_alpha158/360、wq_alpha101 始终一张图）；`0` 表示整个因子集一张图 |
 | `workflow.train_years`           |          `3` | 每个预测年使用的历史训练年数 |
 | `workflow.validation_months`     |          `6` | 训练窗口最后几个月用于选择迭代数 |
-| `workflow.first_prediction_year` |       `2013` | 第一个样本外预测年           |
+| `workflow.first_prediction_year` |       `2015` | 第一个样本外预测年（结论主要看 2020 年以后） |
 | `backtest.initial_capital`       |    `1000000` | 初始资金，人民币             |
 | `backtest.topk`                  |         `50` | 目标持股数量                 |
-| `backtest.n_drop`                |         `50` | 每次调仓最多换出数量；等于 `topk` 时全量调整到最新前 `topk` 名 |
-| `backtest.rebalance_days`        |          `5` | 每隔多少个交易日调仓一次（从第一个预测日起算），其余交易日不下单 |
+| `backtest.n_drop`                |          `5` | 每次调仓最多换出数量；等于 `topk` 时全量调整到最新前 `topk` 名 |
+| `backtest.rebalance_days`        |          `1` | 每隔多少个交易日调仓一次（从第一个预测日起算），其余交易日不下单 |
 | `backtest.impact_cost`           |        `0.0` | Qlib 二次冲击成本系数，按成交额占当日成交额比例的平方计费 |
 
 如需使用其他配置文件，所有命令都可以在主命令前指定：
@@ -643,48 +638,8 @@ qrun src/rquant/workflow/workflows/lgb.yaml
 
 ### 神经网络时序模型（GRU / ALSTM / HIST / TRA）
 
-Qlib 的 PyTorch 模型也能直接滚动训练。先装 PyTorch：有 NVIDIA 显卡时先按 <https://pytorch.org> 装 CUDA 版
-（例如 `pip install torch --index-url https://download.pytorch.org/whl/cu128`），再 `pip install -e ".[nn]"`；
-模型发现 CUDA 就用第 0 块显卡，否则用 CPU（HIST 只能在 GPU 上跑）。
-
-| `--model` | Qlib 模型 | 输入 |
-| --- | --- | --- |
-| `gru` | `pytorch_gru.GRU` | `qlib_alpha360`，每行 360 列按 60 天 × 6 个字段读 |
-| `alstm` | `pytorch_alstm.ALSTM` | 同上 |
-| `hist` | `pytorch_hist.HIST` | 同上，另需股票-概念矩阵 |
-| `tra` | `pytorch_tra.TRAModel` | `MTSDatasetH`，同上的 60 天 × 6 字段序列 |
-| `gru-ts` | `pytorch_gru_ts.GRU` | `TSDatasetH`，任何因子集最近 20 天的因子行（默认 jq240） |
-| `alstm-ts` | `pytorch_alstm_ts.ALSTM` | 同上 |
-| `tra-ts` | `pytorch_tra.TRAModel` | `MTSDatasetH`，任何因子集最近 60 天的因子行 |
-| `gru-alpha158` | `pytorch_gru_ts.GRU` | `TSDatasetH`，`qlib_alpha158` 中 Qlib 基准选的 20 个因子、最近 20 天 |
-| `alstm-alpha158` | `pytorch_alstm_ts.ALSTM` | 同上 |
-| `tra-alpha158` | `pytorch_tra.TRAModel` | `MTSDatasetH`，同样 20 个因子、最近 60 天 |
-
-```bash
-rquant walk-forward --model hist --horizon 1d --first-year 2013 --last-year 2026 --through 2026-10-21
-rquant walk-forward --model gru-ts --factor-set jq240 --horizon 1d --through 2026-10-21
-rquant --universe sh_main walk-forward --model alstm-ts --factor-set jq240 --through 2026-10-21
-```
-
-- `*-alpha158` 三个文件照搬 Qlib 的 Alpha158 基准：`FilterCol` 只留 20 个因子（RESI5、WVMA5、RSQR5、KLEN 等），
-  `RobustZScoreNorm` 截断到 ±3。只送 20 列给网络，所以内存比 Alpha360 小得多，sh_main 也能跑；换成别的因子集会报错。
-  HIST 只有 Alpha360 版（它按 6 个字段 × 60 天的结构设计）。
-- 前四个模型的 workflow 默认因子集是 `qlib_alpha360`（Qlib 基准用的就是 Alpha360）；`--factor-set` 换成别的会因为
-  列数不是 360 而报错。`*-ts` 的 `d_feat: null`（TRA 是 `model_config.input_size: null`）自动取因子集的列数。参数都取 Qlib Alpha360 / Alpha158 基准配置。
-- 时序窗口：`TSDatasetH` / `MTSDatasetH` 要在每段开头往前多读 `step_len` / `seq_len` 天，walk-forward 会把 handler 的
-  起点相应往前挪（gru-ts 20 天、TRA 60 天），所以训练段第一天的样本也有完整窗口，不会用 0 补齐。
-- 验证集独立：神经网络按验证集早停，所以这些 workflow 设了 `rolling.holdout_valid: true`，训练段在验证段开始前按标签
-  天数截断结束，不再像 LGB 那样“训练窗口含验证段、早停后重训”。
-- HIST 的预定义概念：Qlib 基准下载的是它自己整理的 csi300 概念表，RQuant 改用申万二级行业：每只股票属于它在最后
-  一个预测日之前所属过的所有二级行业，从未有行业的股票共用一个额外概念。文件写在运行目录 `hist/`
-  （`stock2concept.npy`、`stock_index.npy`）；想用自己的概念表就复制 `hist.yaml` 填上这两个路径。没有预训练的 LSTM，
-  主干从随机权重开始。
-- TRA 对所有段都读 handler 的 learn 视图（会去掉没有标签的行），所以运行最后两个交易日（1d 标签还没出来）没有预测。
-- 内存：这些模型走 Qlib 原生数据集，handler 存推理和训练两份面板（滚动训练不留原始面板），时序采样器再存一份。
-  实测 400 只股票、4 年窗口、233 个因子（面板 0.4 GB）时 `gru-ts` / `alstm-ts` 进程峰值比空载多 2.3 GB，约为面板的
-  6 倍；sh_main 的 jq240 窗口约 1.5 GB，估计峰值 9 GB 左右，跑的时候关掉其他大程序。sh_main 的 Alpha360 面板单份就有
-  9-10 GB，跑不了。`n_jobs` 设为 0（在训练进程里取批数据）：Windows 上每个 DataLoader 子进程都会复制一份样本。
-  显存方面 8 GB 显卡够用。
+`--model gru`、`alstm`、`hist`、`tra` 及其 `-ts`、`-alpha158` 版本走 Qlib 的 PyTorch 模型，需要先 `pip install -e ".[nn]"`。
+模型列表、输入、内存和注意事项见 [docs/nn-models.md](docs/nn-models.md)。
 
 可选预测期限：
 
@@ -788,117 +743,7 @@ rquant report RUN_ID --n-drop 5 --rebalance-days 1
 
 ### 组合优化（增强指数）
 
-`--strategy enhanced-indexing`（或配置 `backtest.strategy`）改用 Qlib 的增强指数组合优化代替等权 top50：
-
-```bash
-rquant report RUN_ID --strategy enhanced-indexing
-```
-
-- 风险模型（`risk_model`，命令行 `--risk-model`）：
-  - `structured`（默认）：结构化风险模型（`rquant.qlib_ext.riskmodel`）。因子是申万一级行业哑变量（按时点归属，
-    当日没有申万归属的股票归入 `industry_unknown`），加上用 `barra_cne6` 描述符合成的 19 个 CNE6 风格因子
-    （size、beta、动量、残差波动、流动性、价值、盈利、杠杆、成长、股息等，组成见 `CNE6_STYLES`）。
-    - 标准化：每个描述符按日截在 1%/99% 分位，按流通市值加权均值为 0、等权标准差为 1；风格取其描述符均值后
-      再标准化，缺失记为 0。
-    - 因子收益：每天把股票收益对前一日暴露做横截面回归，权重为流通市值的平方根。
-    - 协方差和特质风险：因子协方差是过去 `risk_lookback_days` 天因子收益的指数加权协方差，半衰期
-      `risk_half_life`（默认 90 天）；特质风险是回归残差的同口径加权均方。
-    - 用法：先为回测的股票池建好 `barra_cne6` 因子库（例如 `rquant --universe sh_main factors build
-      --factor-set barra_cne6`）。
-    - 偏离上限：通过 Qlib 优化器的 `f_dev` 限制组合相对基准的主动暴露。每个行业的主动权重不超过
-      `industry_deviation`（默认 3%），size 主动暴露不超过 `size_deviation`（默认 0.2 个标准差），
-      其他风格不超过 `style_deviation`（默认不限）。
-  - `statistical`：Qlib `StructuredCovEstimator`（`risk_factors` 个 PCA 统计因子）拟合当日股票池过去 240 个交易日的
-    日收益，收益按股票截在 2.5%/97.5% 分位，与 Qlib `examples/portfolio/prepare_riskdata.py` 一致；停牌日价格沿用，
-    复牌日计入跨停牌的涨跌。PCA 因子没有行业、市值含义，不能限制行业和市值暴露。
-- 基准：当日股票池按流通市值（参考数据 `daily_basic` 的 `circ_mv`）加权，csi300、main、sh_main 都适用；
-  报告里对比的基准收益仍是 `data.benchmark`。
-- 优化：Qlib `EnhancedIndexingOptimizer`，最大化相对基准的预期收益减去 `risk_aversion` 倍跟踪方差；只做多、满仓，
-  每只股票偏离基准不超过 `benchmark_deviation`（默认 1%），每次调仓总换手不超过 `turnover_limit`（默认 0.2）。
-  投资比例 `risk_degree` 默认 0.95，其余留作现金应对费用和整手取整。前一日无成交量的股票保持原权重。
-- 参数在 `backtest.enhanced_indexing`；`topk`、`n_drop` 在这种模式下不用，`rebalance_days` 照常生效。
-- 需要参考数据（`rquant data build-reference`），以及 `ecos` 和 `scikit-learn`（已写入依赖，旧环境需重新
-  `pip install -e ".[dev]"`）。
-- 每次调仓的股票池大小、持股数、换手、主动份额和事前年化跟踪误差写在 `optimizations.parquet`，报告里有平均值。
-  结构化模型还记录最大的行业主动权重和 size 主动暴露；求解失败的调仓保持原持仓（空仓时改持基准权重），次数也在报告里。
-
-小账户注意：增强指数通常持有上百只、单只权重很低，100 万初始资金下整手取整会让实际持仓偏离优化结果，
-可以把 `backtest.initial_capital` 调大再比较。
-
-两种口径的 LGB walk-forward 对比（2013-2026，净收益，换手为年化双边成交额 / 账户市值）：
-
-| 因子集 | 标签 | 组合 | 年化 | 夏普 | 最大回撤 | 年换手 | 年成本 | run |
-|---|---|---|---:|---:|---:|---:|---:|---|
-| Alpha158 | 1d | 每日最多换 5 只 | 19.5% | 0.86 | -48.5% | 51 | 3.8% | `20261023T094024Z-2c596001` |
-| Alpha158 | 1d | 每 5 日全量换 top50 | 18.8% | 0.83 | -48.6% | 72 | 5.4% | `20261023T094024Z-2c596001-top50-every5` |
-| Alpha158 | 5d | 每 5 日全量换 top50 | 14.8% | 0.71 | -49.3% | 59 | 4.4% | `20261024T200621Z-88ba61b4` |
-
-`-top50-every5` 目录只复制了原 1d 运行的预测，用新组合重新回测。
-
-`report` 自身也会创建 `runs/report/<report-run-id>/run.json`，记录所用的组合参数、预测文件哈希和 Qlib
-指纹；失败时状态为 `failed`。回测产物仍写回滚动训练的运行目录，同一 `RUN_ID` 重跑会覆盖上一次的回测产物，
-对应 walk-forward `run.json` 中的 `report_run_id` 指向最近一次报告运行：
-
-```text
-runs/walk-forward/<run-id>/
-├── backtest.json
-├── portfolio.parquet
-├── positions.parquet
-├── trades.parquet
-├── trade_indicators.parquet
-├── optimizations.parquet      # 仅 enhanced-indexing
-├── signal_ic.parquet
-├── signal_analysis.json
-├── backtest_mlflow/           # 本次报告的 recorder：pred/label、sig_analysis/、portfolio_analysis/
-├── report.json
-└── report.md
-```
-
-收益指标全部由 `qlib.contrib.evaluate.risk_analysis` 计算（传 `N=252`，一年按 252 个交易日折算；Qlib 自己的默认是 238），写在 `backtest.json.metrics`：
-
-- `net_return_compounded`（mode `product`）：报告的主口径。年化 = 期末净值 ^ (252 / 天数) − 1，最大回撤按净值算；
-- `net_return`（Qlib 默认 mode `sum`）：年化 = 日均收益 × 252，回撤按日收益累加曲线算（Qlib 的默认累加方式）；
-  其中 `information_ratio` = 日均 / 日标准差 × √252，就是报告里的夏普；
-- `benchmark_return(_compounded)`：基准的同样两种口径；
-- `excess_return_with_cost` / `excess_return_without_cost`：与 `PortAnaRecord` 同定义的超额收益（mode `sum`）。
-  `PortAnaRecord` 自己按 238 天算的那份记在 `backtest_mlflow/` 里，报告不用。
-
-和之前的报告相比，回测本身（成交、持仓、每日收益）和复利年化、夏普都不变；`report.md` 的表把复利口径和
-Qlib 默认的累加口径并列。
-
-`report` 还会用 Qlib `SigAnaRecord` 计算模型预测的 IC：每个预测日把分数与模型训练用的标签（下一开盘起的 1d/5d
-收益）做截面 Pearson（IC）和 Spearman（Rank IC）相关；ICIR 为日均值除以标准差，不年化。逐日结果在
-`signal_ic.parquet`，全期与分年汇总在 `signal_analysis.json` 和 `report.md`。
-`report.md` 也会列出全期平均 gain 占比最高的 30 个因子，以及从未被使用的因子数。
-
-只想比较模型、不跑回测时，用 `--signal-only`：只运行 `SigAnaRecord`（记录在 `<run>/signal_mlflow/`），
-写出 `signal_ic.parquet`、`signal_analysis.json` 并重新生成 `report.md`（目录里没有回测结果时只含 IC 与因子重要性）：
-
-```bash
-rquant report RUN_ID --signal-only
-```
-
-`report.json` 与 `report.md` 会同时包含按自然年汇总的稳定性表。策略年度收益按每日净收益
-`return - cost` 复利计算，并与同期沪深 300 基准比较；表中还会列出年度超额收益、最大回撤、
-日均换手、年度累计换手和现金交易成本。最后一个年份若只覆盖部分年度，应结合表中的起止日期解读。
-
-检查：
-
-```bash
-python -m json.tool runs/walk-forward/RUN_ID/backtest.json
-python -m json.tool runs/walk-forward/RUN_ID/report.json
-sed -n '1,240p' runs/walk-forward/RUN_ID/report.md
-```
-
-重点核对：
-
-- `backtest.json.status` 是否为 `complete`；
-- 回测日期是否覆盖预期预测期；
-- `terminal_liquidation.complete` 是否为 `true`；
-- 如未完成期末清仓，检查 `unliquidated_instruments`；
-- 收益、基准、成本、换手和交易数量是否合理；
-- 年度收益是否稳定、是否持续跑赢基准，以及回撤、换手和成本是否集中在少数年份；
-- `trades.parquet` 与 `positions.parquet` 是否能解释组合变化。
+`rquant report RUN_ID --strategy enhanced-indexing` 用 Qlib 的增强指数优化器加风险模型定权重；回测不如 TopkDropout，不用于实盘。参数和用法见 [docs/enhanced-indexing.md](docs/enhanced-indexing.md)。
 
 ### 任意时间窗口的指标
 
@@ -980,10 +825,10 @@ python -m ruff check src tests
 - 原始历史：2010 年前保留足够覆盖 300 个交易日预热的数据；
 - 正式研究期：从 2010 年开始；
 - 数据范围：保留全部 A 股日线；
-- 研究股票池：历史时点可知的沪深 300（可切换为沪深主板 `main` 或全部 A 股 `all`）；
+- 研究股票池：沪深主板 `main`（逐日剔除 ST 和上市不满 60 个交易日；可切换为历史时点沪深 300 `csi300` 或全部 A 股 `all`）；
 - 标签：下一开盘到再下一开盘的 1 日收益，或下一开盘到第六个开盘的 5 日收益；
-- 滚动评估：前三个完整自然年训练，下一年样本外测试；
-- 组合：long-only TopkDropout，持股 50，每 5 个交易日全量调整到最新前 50 名；
+- 滚动评估：前三个完整自然年训练，下一年样本外测试，从 2015 年起预测；
+- 组合：long-only TopkDropout，持股 50，每天最多换 5 只；
 - 初始资金：人民币 1,000,000 元；
 - 执行：下一开盘、100 股买入单位、T+1、停牌与开盘涨跌停限制；
 - 期末：在最后可用开盘尝试受约束清仓，未能卖出的持仓不会被静默当作已卖出。

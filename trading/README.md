@@ -4,26 +4,26 @@
 
 | 目录 | 内容 | 状态 |
 | --- | --- | --- |
-| `ptrade/` | PTrade 策略（跑在券商服务器上）。现在实盘用的是 `ptrade/generated/main_blend_ptrade_live.py`：主板 jq240 + size_value_china 混合，top50 每天最多换 5 只。说明见 `ptrade/README.md`。 | **在用** |
+| `ptrade/` | PTrade 策略（跑在券商服务器上）。现在实盘用的是 `ptrade/generated/microcap_blend_ptrade_live.py`（2026-12-10 起）：沪深主板能交易的最小 300 只里，按 jq240 + size_value_china 合并分选 top50，每天最多换 5 只。说明见 `ptrade/README.md`。 | **在用** |
 | `qmt/` | QMT 内置 Python 策略，以及 PTrade 也要用的公共部分。说明见 `qmt/README.md`。 | QMT 本身从 2026-11-13 起不再使用 |
 
 ## `qmt/` 里 PTrade 也在用的部分
 
 PTrade 策略不是单独写的，而是和 QMT 共用同一套代码拼出来的，所以 `qmt/` 不能删：
 
-- `qmt/build_jq240.py`：生成 jq240 的全部文件，包括 `ptrade/generated/jq240_*`；`ptrade/build_main_blend.py` 也调用它。
+- `qmt/build_jq240.py`：把 jq240 的参考实现和各个运行时拼成单文件的函数；`ptrade/build_main_blend.py` 调用它（它自己不再写文件）。
 - `qmt/export_model.py` 和 `qmt/models/`：从 walk-forward run 导出 LightGBM 模型，PTrade 打分用的模型就在这里。
 - `qmt/runtime/lgb_numpy.py`（numpy 版 LightGBM 打分）、`compat.py`、`paper.py`（TopkDropout 决策）、
   `paper_shell.py` 和 `live_shell.py` 里的下单规模函数（构建时逐个函数取出，两边下单规模是同一份代码）。
 
-只给 QMT 用的是 `qmt/jq240_field_map.py`、`qmt/runtime/qmt_inputs.py`、`parity_shell.py`、`qmt/probe_*.py` 和 `qmt/generated/`。
+只给 QMT 用的是 `qmt/jq240_field_map.py`、`qmt/runtime/qmt_inputs.py`、`parity_shell.py`（测试还用它们造模拟行情）。
+QMT 的生成文件和探测脚本 2026-12-21 已删除，需要时从 git 历史 `147851d` 取回。
 
 ## 规则
 
 - `generated/` 下的文件由构建脚本生成，不要手改；改 `runtime/` 后重新运行构建脚本：
 
   ```powershell
-  python trading/qmt/build_jq240.py
   python trading/ptrade/build_main_blend.py
   ```
 

@@ -107,7 +107,7 @@ Sharpe（`main` / `sh_main`）：
 ## 命令（Windows，数据截止 2026-10-21）
 
 ```powershell
-$env:PYTHONPATH = "D:\自己瞎搞\RQuant2.0-pr32\src"
+$env:PYTHONPATH = "D:\自己瞎搞\RQuant2.0\.claude\worktrees\pr32\src"
 $R = "D:\自己瞎搞\RQuant2.0"
 # 1. 补深市主板的财报（要 Tushare token，约半小时），再重建参考数据
 python -m rquant --root $R --universe main data sync-fundamentals --through 2026-10-21
