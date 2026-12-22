@@ -44,6 +44,8 @@ rquant data build-minute-daily
 rquant --universe main factors build --factor-set hf_min
 rquant data sync-alt --through 2026-08-04              # alt_flow 需要
 rquant --universe main factors build --factor-set alt_flow
+rquant data sync-events --through 2026-08-04           # event_alpha 需要
+rquant --universe main factors build --factor-set event_alpha
 rquant factors evaluate --factor-set qlib_alpha158 \
   --horizon 1d --start 2010-01-01 --end 2026-08-04
   
@@ -119,8 +121,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1769 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow）；
+- 1788 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -371,6 +373,8 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   价量相关、聪明钱等）的日频因子；`jq240_hf_min` 是 jq240 加 hf_min 的 277 列并集。见 `docs/factor-sets.md`。
 - `alt_flow`：`altf_001` 至 `altf_018`，共 18 列，资金流（按单笔大小）、融资融券和龙虎榜的常见因子；`jq240_alt_flow` 是
   jq240 加 alt_flow 的 251 列并集。见 `docs/factor-sets.md`。
+- `event_alpha`：`evta_001` 至 `evta_019`，共 19 列，业绩预告和快报、股东户数、增减持、回购、解禁、大宗交易、龙虎榜机构席位、
+  北向持股、质押等事件因子；`jq240_event_alpha` 是 jq240 加 event_alpha 的 252 列并集。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -418,6 +422,8 @@ src/rquant/factors/
     ├── jq240_hf_min.py                  # jq240 与 hf_min 的并集
     ├── alt_flow.py                      # 18 个资金流、融资融券、龙虎榜因子
     ├── jq240_alt_flow.py                # jq240 与 alt_flow 的并集
+    ├── event_alpha.py                   # 19 个业绩预告、股东和公司事件、北向因子
+    ├── jq240_event_alpha.py             # jq240 与 event_alpha 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
 
@@ -511,7 +517,7 @@ data/factors/qlib_alpha158/manifest.json
 
 ### 各因子集的说明
 
-GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153、hf_min、alt_flow
+GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153、hf_min、alt_flow、event_alpha
 各自的来源、所需数据、构建命令和结果见 `docs/factor-sets.md`。
 
 ### 验证因子
