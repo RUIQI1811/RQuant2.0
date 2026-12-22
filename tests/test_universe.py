@@ -51,6 +51,15 @@ class UniverseTests(unittest.TestCase):
         members = self.frame.loc[universe_mask(self.frame, "sh_main"), "instrument"].tolist()
         self.assertEqual(["SH600000", "SH601318", "SH603000", "SH605000"], members)
 
+    def test_a_share_adds_chinext_and_star_with_the_same_screens(self) -> None:
+        members = self.frame.loc[universe_mask(self.frame, "a_share"), "instrument"].tolist()
+        self.assertEqual(
+            [
+                "SH600000", "SH601318", "SH603000", "SH605000", "SZ000001", "SZ002001", "SZ003816",
+                "SZ300750", "SZ301000", "SH688001", "SH689009",
+            ],
+            members,
+        )  # fmt: skip
     def test_csi300_and_all(self) -> None:
         self.assertEqual(
             ["SH600000", "SZ000001", "SZ300750"],

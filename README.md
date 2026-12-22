@@ -143,7 +143,7 @@ rquant doctor --skip-permission-check
 | `data.formal_start`              | `2010-01-01` | 正式研究起点                 |
 | `data.warmup_trading_days`       |        `300` | 正式研究前预热交易日数       |
 | `data.through`                   |         `null` | `data sync` 与 `walk-forward` 未传 `--through` 时使用的截止日 |
-| `data.universe`                  |       `main` | 研究股票池：`main`（沪深主板，见下文）、`csi300`（历史时点沪深 300）、`sh_main`（沪市主板）或 `all` |
+| `data.universe`                  |       `main` | 研究股票池：`main`（沪深主板，见下文）、`csi300`（历史时点沪深 300）、`sh_main`（沪市主板）、`a_share`（主板加创业板、科创板）或 `all` |
 | `data.max_requests_per_minute`   |        `190` | 所有请求及重试共享的分钟限速 |
 | `data.sync_workers`              |          `8` | 逐日分区并发请求线程数，用于掩盖网络延迟；总速率仍受上面的限速约束 |
 | `data.fundamentals_start_year`   |       `2004` | `data sync-fundamentals` 抓取财报的最早公告年份 |
@@ -284,6 +284,7 @@ python -m json.tool data/qlib/manifest.json
 | `csi300` | 当日可知的沪深 300 成分股 |
 | `main`   | 沪市 60 开头、深市 00 开头的主板 A 股（含原中小板 002/003），剔除创业板 30、科创板 68、北交所和 B 股；当日名称为 ST、\*ST 或“退”（退市整理）的股票，以及上市后前 60 个交易日的次新股，当日也不在池内 |
 | `sh_main` | `main` 中只保留沪市 60 开头的股票，ST 与次新股剔除规则相同 |
+| `a_share` | `main` 加上创业板 30 开头和科创板 68 开头的股票（需要另外开通交易权限），ST 与次新股剔除规则相同；不含北交所和 B 股。财报要先用 `--universe a_share` 同步 |
 | `all`    | 全部 A 股 |
 
 ST 状态按 Tushare `namechange` 的历史名称逐日判断（生效日即 `start_date`），上市天数按交易日历从 `list_date` 起数。
