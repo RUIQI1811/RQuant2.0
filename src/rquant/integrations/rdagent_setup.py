@@ -591,6 +591,12 @@ def main(argv: list[str] | None = None) -> int:
         target = workdir / "git_ignore_folder" / "rquant_reference_factors.parquet"
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(reference, target)
+    # The standalone IC screen counts only the universe's members of each day.
+    members = args.qlib_dir.expanduser() / "instruments" / f"{market}.txt"
+    if members.exists():
+        target = workdir / "git_ignore_folder" / "rquant_members.txt"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(members, target)
     # The bundle's README describes RQuant's columns; bundles exported before it existed fall back to RD-Agent's.
     readme = bundle / "README.md"
     if not readme.exists():

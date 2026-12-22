@@ -343,6 +343,29 @@ class StandaloneICTests(unittest.TestCase):
         expected = opens.iloc[2] / opens.iloc[1] - 1.0
         self.assertAlmostEqual(expected, self.label.loc[(opens.index[0], "SH600000")])
 
+    def test_only_rows_of_members_count(self) -> None:
+        from rquant.integrations.rdagent_novelty import on_members
+
+        with tempfile.TemporaryDirectory() as temporary:
+            members = Path(temporary) / "main.txt"
+            members.write_text(
+                "SH600000\t2019-02-01\t2019-02-28\nSH600000\t2020-01-02\t2020-01-03\nSH600999\t2019-01-02\t2021-12-31\n",
+                encoding="utf-8",
+            )
+            kept = on_members(self.label, members)
+        self.assertEqual({"SH600000"}, set(kept.index.get_level_values("instrument")))
+        days = kept.index.get_level_values("datetime")
+        expected = len(self.pd_range("2019-02-01", "2019-02-28")) + 2
+        self.assertEqual(expected, len(days))
+        self.assertEqual("2019-02-01", f"{days.min():%Y-%m-%d}")
+        self.assertEqual("2020-01-03", f"{days.max():%Y-%m-%d}")
+
+    @staticmethod
+    def pd_range(start: str, end: str):
+        import pandas as pd
+
+        return pd.bdate_range(start, end)
+
     def test_gate_keeps_a_predictive_factor_and_rejects_noise(self) -> None:
         from rquant.integrations.rdagent_novelty import standalone_failure, standalone_ic
 

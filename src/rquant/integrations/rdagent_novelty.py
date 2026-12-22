@@ -18,7 +18,8 @@ screen rejects a new factor when
 * with ``RQUANT_STANDALONE_IC=1``: the factor on its own does not predict the next open-to-open return well enough
   (``standalone_ic``): its mean daily Rank IC over ``RQUANT_IC_YEARS`` is below ``RQUANT_MIN_ABS_RANKIC`` in absolute
   value, its Rank IC IR (mean over standard deviation of the daily values) below ``RQUANT_MIN_RANKIC_IR``, its IC
-  below ``RQUANT_MIN_ABS_IC`` or of the other sign, or the Rank IC of any of those years has the other sign.
+  below ``RQUANT_MIN_ABS_IC`` or of the other sign, or the Rank IC of any of those years has the other sign. Only
+  days on which a stock is a member of the universe count (``RQUANT_MEMBERS``).
 
 Reference values are read from ``RQUANT_REFERENCE_FACTORS`` (default
 ``git_ignore_folder/rquant_reference_factors.parquet`` under the directory RD-Agent runs from); they hold a sample
@@ -54,6 +55,10 @@ DEFAULT_MIN_ABS_RANKIC = 0.03
 DEFAULT_MIN_RANKIC_IR = 0.3
 DEFAULT_MIN_ABS_IC = 0.015
 DEFAULT_LABEL_DATA = Path("git_ignore_folder") / "factor_implementation_source_data" / "daily_pv.h5"
+# The universe's point-in-time members (a Qlib instruments file: code, first day, last day), put there by the setup
+# script. daily_pv.h5 has every row of any stock that was ever a member, including its ST and pre-entry days; measured
+# on those, run main_v5 rejected a factor (IC -0.007) that passes on the members (-0.017).
+DEFAULT_MEMBERS_PATH = Path("git_ignore_folder") / "rquant_members.txt"
 # Standalone statistics of the factors the last screen kept, for the SOTA decision's message.
 LAST_KEPT: dict[str, dict[str, Any]] = {}
 # sota_decision: new factors are kept only when the model's Rank IC rises in every test year and on average by at
@@ -194,11 +199,32 @@ def sota_decision(current: Any, sota: Any) -> tuple[bool, str]:
 
 
 def load_label() -> Any:
-    """The next open-to-open return of every stock-day: open two days later over open the next day, minus 1."""
+    """The next open-to-open return (open two days later over open the next day, minus 1) of the universe's members."""
     import pandas as pd
 
     path = Path(os.environ.get("RQUANT_LABEL_DATA", DEFAULT_LABEL_DATA)).expanduser()
-    return label_from_opens(pd.read_hdf(path, key="data")["$open"])
+    members = Path(os.environ.get("RQUANT_MEMBERS", DEFAULT_MEMBERS_PATH)).expanduser()
+    if not members.exists():
+        raise FileNotFoundError(f"{members} is missing; rerun rdagent_setup.py to measure the IC on universe members")
+    return on_members(label_from_opens(pd.read_hdf(path, key="data")["$open"]), members)
+
+
+def on_members(label: Any, members: Path) -> Any:
+    """The rows of ``label`` (datetime, instrument) on which the stock is a member per the Qlib instruments file."""
+    import numpy as np
+    import pandas as pd
+
+    spans = pd.read_csv(members, sep="\t", header=None, names=["code", "start", "end"], usecols=[0, 1, 2])
+    days = pd.DatetimeIndex(label.index.get_level_values("datetime")).normalize()
+    codes = label.index.get_level_values("instrument")
+    rows = pd.Series(np.arange(len(label))).groupby(np.asarray(codes)).indices
+    keep = np.zeros(len(label), dtype=bool)
+    starts, ends = pd.to_datetime(spans["start"]), pd.to_datetime(spans["end"])
+    for code, start, end in zip(spans["code"], starts, ends, strict=True):
+        positions = rows.get(code)
+        if positions is not None:
+            keep[positions[(days[positions] >= start) & (days[positions] <= end)]] = True
+    return label[keep]
 
 
 def label_from_opens(opens: Any) -> Any:

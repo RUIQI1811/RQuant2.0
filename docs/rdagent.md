@@ -131,6 +131,9 @@ RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因�
 - 日均 IC 绝对值 ≥ 0.015（`RQUANT_MIN_ABS_IC`）且和 Rank IC 同号；
 - 每一年的 Rank IC 都和总体同号。正负方向都可以，模型会自己用。
 
+只算当天在股票池里的股票（准备脚本把 Qlib 的 `instruments/<股票池>.txt` 复制成 `git_ignore_folder/rquant_members.txt`）。
+`main_v5` 用的旧版算了 `daily_pv.h5` 的全部行（含 ST、进池前和离池后），误拒了龙虎榜上榜强度：IC 旧口径 -0.007，主板池口径 -0.017。
+
 没过的因子带着它的 IC 数字被拒，作为下一轮的反馈；过了的进回测，SOTA 由 `standalone_decision` 决定：只要有因子过了筛选就采纳，
 模型回测只作参考。采纳的因子之后要单独在 2022 年以后检查 IC 是否还在。
 
