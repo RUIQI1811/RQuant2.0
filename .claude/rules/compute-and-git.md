@@ -5,6 +5,8 @@
 - 没有 Tushare token 和本地数据时（云端容器、Mac），不运行 `rquant data ...`、`rquant factors build/validate`、
   `rquant walk-forward`、`rquant report`，只在 PR 里写清楚命令。
 - 两个 RD-Agent 任务不要同时在一个 WSL 里跑（单个回测就接近 32 GB）。
+- git worktree 只建在 `.claude/worktrees/<名字>/`，不在 `F:\项目` 下另建 `RQuant2.0-*`；新文件放哪里见 `docs/file-layout.md`。
+  `.claude/hooks/worktree_location.py` 会拦下建在别处的 `git worktree add`。
 - 只在新分支上改，开 draft PR 给用户审阅；不推送 `main`，不合并 PR，不改写已有分支历史。
 - 提交前在 Python 3.11 下通过 `python -m ruff check src tests` 和 `python -m pytest -q`（CI 同样检查），用 `/pr-check`。
 - 任务改变了 `docs/PROJECT_STATUS.md` 里的任何一项时，在同一个 PR 里更新它。
