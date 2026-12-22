@@ -132,11 +132,13 @@ def _default_registry() -> FactorLibraryRegistry:
     from rquant.factors.libraries.alt_flow import AltFlowLibrary
     from rquant.factors.libraries.barra_cne6 import BarraCNE6Library
     from rquant.factors.libraries.china_chars import ChinaCharsLibrary
+    from rquant.factors.libraries.event_alpha import EventAlphaLibrary
     from rquant.factors.libraries.gtja191 import GTJA191Library
     from rquant.factors.libraries.hf_min import HFMinLibrary
     from rquant.factors.libraries.jkp153 import JKP153Library
     from rquant.factors.libraries.jq240 import JQ240Library
     from rquant.factors.libraries.jq240_alt_flow import JQ240_ALT_FLOW_SELECTION
+    from rquant.factors.libraries.jq240_event_alpha import JQ240_EVENT_ALPHA_SELECTION
     from rquant.factors.libraries.jq240_hf_min import JQ240_HF_MIN_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v1 import JQ240_RDAGENT_V1_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v2 import JQ240_RDAGENT_V2_SELECTION
@@ -166,12 +168,14 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_library(RDAgentV1Library())
     registry.register_library(RDAgentV2Library())
     registry.register_library(AltFlowLibrary())
+    registry.register_library(EventAlphaLibrary())
     registry.register_factor_selection(OAP_JQ_CNC_SELECTION)
     registry.register_factor_selection(OAP_JQ_CNC_IC_SELECTION)
     registry.register_factor_selection(JQ240_HF_MIN_SELECTION)
     registry.register_factor_selection(JQ240_RDAGENT_V1_SELECTION)
     registry.register_factor_selection(JQ240_RDAGENT_V2_SELECTION)
     registry.register_factor_selection(JQ240_ALT_FLOW_SELECTION)
+    registry.register_factor_selection(JQ240_EVENT_ALPHA_SELECTION)
     return registry
 
 
