@@ -86,7 +86,7 @@ Windows 机器上跑，你只负责把命令写清楚。
 ## 5. 实现步骤清单
 
 以下 `<name>` 是因子集名（小写蛇形，如 `xyz123`），`<prefix>` 是列名前缀。已占用的前缀：`a158_ a101_ gtja_ a360_
-cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_`，新前缀不能和它们冲突。
+cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_ rds_`，新前缀不能和它们冲突。
 
 1. **因子库模块** `src/rquant/factors/libraries/<name>.py`：
    - 模块 docstring：来源、版本/日期、独立重写声明、日频改造规则、与原定义的差异；
@@ -101,7 +101,7 @@ cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_`，新前缀
 2. **注册**：在 `registry.py` 的 `_default_registry()` 里 import 并 `registry.register_library(<Name>Library())`，
    放在 `HFMinLibrary()` 之后、`register_factor_selection(OAP_JQ_CNC_SELECTION)` 之前。CLI 的 `--factor-set`
    选项、目录和引擎都由注册表派生，不要在别处硬编码新名字。
-3. **目录计数**：总数当前是 1788，新增 N 列后改成 1788+N。用 `grep -rn 1788 src tests agent.md README.md`
+3. **目录计数**：总数当前是 1854，新增 N 列后改成 1854+N。用 `grep -rn 1854 src tests agent.md README.md`
    找全，目前在：`src/rquant/cli.py`（doctor 检查）、`tests/test_catalog.py`、`tests/test_cli.py`、
    `tests/test_china_chars.py`、`tests/test_jq240.py`、`tests/test_size_value_china.py`、
    `tests/test_talib_indicators.py`、`agent.md`、`README.md`。另外 `tests/test_factor_libraries.py` 的
@@ -155,7 +155,7 @@ rquant factors catalog --factor-set <name>
 python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); print(len(c.specs)); print({s: len(c.select(s)) for s in c.factor_sets()})"
 ```
 
-最后一条的输出应为总数 1788+N，且原有各因子集的列数不变：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
+最后一条的输出应为总数 1854+N，且原有各因子集的列数不变：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
 `qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、
 `tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`。
 

@@ -140,11 +140,13 @@ def _default_registry() -> FactorLibraryRegistry:
     from rquant.factors.libraries.jq240_alt_flow import JQ240_ALT_FLOW_SELECTION
     from rquant.factors.libraries.jq240_event_alpha import JQ240_EVENT_ALPHA_SELECTION
     from rquant.factors.libraries.jq240_hf_min import JQ240_HF_MIN_SELECTION
+    from rquant.factors.libraries.jq240_rdagent_screen import JQ240_RDAGENT_SCREEN_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v1 import JQ240_RDAGENT_V1_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v2 import JQ240_RDAGENT_V2_SELECTION
     from rquant.factors.libraries.oap import OAPLibrary
     from rquant.factors.libraries.oap_jq_cnc import OAP_JQ_CNC_SELECTION
     from rquant.factors.libraries.oap_jq_cnc_ic import OAP_JQ_CNC_IC_SELECTION
+    from rquant.factors.libraries.rdagent_screen import RDAgentScreenLibrary
     from rquant.factors.libraries.rdagent_v1 import RDAgentV1Library
     from rquant.factors.libraries.rdagent_v2 import RDAgentV2Library
     from rquant.factors.libraries.size_value_china import SizeValueChinaLibrary
@@ -169,6 +171,7 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_library(RDAgentV2Library())
     registry.register_library(AltFlowLibrary())
     registry.register_library(EventAlphaLibrary())
+    registry.register_library(RDAgentScreenLibrary())
     registry.register_factor_selection(OAP_JQ_CNC_SELECTION)
     registry.register_factor_selection(OAP_JQ_CNC_IC_SELECTION)
     registry.register_factor_selection(JQ240_HF_MIN_SELECTION)
@@ -176,6 +179,7 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_factor_selection(JQ240_RDAGENT_V2_SELECTION)
     registry.register_factor_selection(JQ240_ALT_FLOW_SELECTION)
     registry.register_factor_selection(JQ240_EVENT_ALPHA_SELECTION)
+    registry.register_factor_selection(JQ240_RDAGENT_SCREEN_SELECTION)
     return registry
 
 
