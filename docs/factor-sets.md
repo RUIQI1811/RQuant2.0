@@ -427,6 +427,7 @@ RD-Agent 第五轮 `main_v5`（2026-12-21，按因子自身的 2019–2021 年 I
 窗口：`rda5_001`、`rda5_003` 按日历行（停牌行是空的，窗口内必须全有值，和 RD-Agent 的 `daily_pv` 行相同）；
 `rda5_002` 只在有分钟统计的日子上前进（RD-Agent 的 `minute_daily` 只有这些行）。龙虎榜当天晚上公布，t 日的值在 t+1 开盘前已知。
 `jq240_rdagent_v5` 是 jq240 233 列加这 3 列的 236 列并集。
+5 个种子和 jq240 配对的回测（2026-12-22）没有证明有提升，见 `docs/PROJECT_STATUS.md` 第 7 节。
 
 ```powershell
 rquant --universe main factors build --factor-set rdagent_v5
