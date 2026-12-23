@@ -30,6 +30,9 @@
 python scripts/analysis/group_test.py --base <不加的 5 个 run> --new <加的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/<名字>/group_test
 ```
 
+`--base` 和 `--new` 要给做过报告的目录（例如 `<run>-top50-drop5`），因为旧标准要读里面的 `portfolio.parquet`；
+只有预测、没有报告的 run 目录会报错。
+
 ## 注意
 
 - 门槛是看过 `paper_alpha`（通过）、`paper_alpha2` 和 `rdagent_v5`（没通过）的结果之后定的，这几组不能当验证，只有之后的新因子组能验证它。
