@@ -382,6 +382,7 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   前景理论值、尾部、特征相对自身均值的偏离）；`jq240_paper_alpha2` 是 jq240、paper_alpha 和 paper_alpha2 的 290 列并集，
   `jq240_paper_alpha2_dedup` 再去掉其中 8 个和旧列秩相关 ≥ 0.80 的列（282 列），
   `jq240_paper_alpha2_ic` 只留 paper_alpha2 里过了 Rank IC 粗筛的 9 列（276 列）。见 `docs/factor-sets.md`。
+- `jq240_paper_alpha_hf_min`：jq240、paper_alpha 和 hf_min 的 311 列并集，重测分钟线因子有没有增量。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -437,6 +438,7 @@ src/rquant/factors/
     ├── jq240_paper_alpha2.py            # jq240、paper_alpha 与 paper_alpha2 的并集
     ├── jq240_paper_alpha2_dedup.py      # 同上，去掉 8 个和旧列重复的列
     ├── jq240_paper_alpha2_ic.py         # 同上，paper_alpha2 只留过了 Rank IC 粗筛的 9 列
+    ├── jq240_paper_alpha_hf_min.py      # jq240、paper_alpha 与 hf_min 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
 

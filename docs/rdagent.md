@@ -133,7 +133,7 @@ RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因�
 
 Rank IC IR 和 IC 的门槛默认关掉（`RQUANT_MIN_RANKIC_IR`、`RQUANT_MIN_ABS_IC` 可以再打开）。
 
-**这只是粗筛，不决定要不要用。** 过了的因子要整组加进现有因子集，跑 5 个种子的 walk-forward 再定。原因：单因子 IC 只看单独、单调的预测力，
+**这只是粗筛，不决定要不要用。** 过了的因子要整组加进现有因子集，跑 5 个种子的 walk-forward，按 `docs/group-test.md` 再定。原因：单因子 IC 只看单独、单调的预测力，
 LightGBM 会组合很多弱因子。main_v5 的旧门槛（2019 至 2021 年、|Rank IC| ≥ 0.03、IR ≥ 0.3、|IC| ≥ 0.015、每年同号）jq240 的 233 列里
 只有 3 列能过；`paper_alpha` 34 列里 28 列过不了，整组在主板回测里却有提升。反过来，也不要为了让某个因子通过再改门槛。
 
