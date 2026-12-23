@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-22（美西时间）。
+最后更新：2026-12-23（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -101,6 +101,9 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   可能的原因（推测）：23 列里 8 列和已有某列的秩相关绝对值在 0.80 以上（最高 0.87），gain 占比每年 9%–11%。单独 23 列（种子 42）2022 年以后 21.2%/0.82/-39.0%，
   Rank IC 0.038，和同种子 jq240 的差距在噪声内。run：`blend5-jq240_paper_alpha2-seeds42-46`，种子 42 `20261222T212025Z-e49e525a`，
   单独 `20261222T212212Z-75159350`；全部 run id 和表格在 Windows 的 `runs\factor_sets\paper_alpha2\summary.md`。
+  **去重版 `jq240_paper_alpha2_dedup`（282 列，用户 2026-12-23 要求去掉和旧列相关 ≥ 0.80 的 8 列）也没通过**：同口径 2022 年以后 30.3%/0.96/-36.0%，
+  2020 年以后 33.8%/1.08/-38.6%；2022 年以后同种子年化差只有 1/5 为正（均值 -1.1%），平均版日收益差 +0.9%/年（NW t 0.34），Rank IC 差 -0.0007（t -1.63）。
+  run：`blend5-jq240_paper_alpha2_dedup-seeds42-46`，种子 42 `20261223T024015Z-73675e5f`；表格在 `runs\factor_sets\paper_alpha2_dedup\seeds\tables.md`。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -192,7 +195,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #56 | 论文因子集第二批 `paper_alpha2`（23 列）、并集 `jq240_paper_alpha2`（290 列）、去掉 8 个重复列的 `jq240_paper_alpha2_dedup`（282 列）、只留过了 Rank IC 粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列），以及 RD-Agent 的新粗筛门槛，基于 #54 | 草稿；290 列没有提升；282 列和 276 列（用户 2026-12-23 要求）回测中 |
+| #56 | 论文因子集第二批 `paper_alpha2`（23 列）、并集 `jq240_paper_alpha2`（290 列）、去掉 8 个重复列的 `jq240_paper_alpha2_dedup`（282 列）、只留过了 Rank IC 粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列），以及 RD-Agent 的新粗筛门槛，基于 #54 | 草稿；290 列和 282 列没有提升；276 列（用户 2026-12-23 要求）回测中 |
 | #54 | 论文因子集 `paper_alpha`（34 列）、并集 `jq240_paper_alpha`（267 列）、`rquant data build-paper-minutes`，以及把它加入实盘的 PTrade 代码（含 #47 的 GRU 实盘代码） | 草稿；等研究模块对账，结论见第 3、5 节 |
 | #47 | 每天在线更新模型（LightGBM 重新拟合叶子、小神经网络每天一步）和全 A 股（加创业板、科创板）对比，文档 `docs/online-update.md` | 草稿，回测已跑完，结论是每天更新、神经网络、全 A 股训练都不用，实盘不变 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
