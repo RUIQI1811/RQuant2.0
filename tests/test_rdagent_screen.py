@@ -122,7 +122,6 @@ def synthetic_inputs(days: int = 170, stocks: int = 12, seed: int = 5) -> dict[s
     bar_row.iloc[42:44, 1] = True  # bars without volume while suspended
     volume = rng.integers(1, 30, (8, days, stocks)).astype(float)
     volume[:, 42:44, 1] = np.nan
-    inputs["hh_bars"] = panel(np.full((days, stocks), 8.0)).where(bar_row)
     for bar in range(8):
         inputs[f"hh_ret_{bar + 1}"] = panel(rng.normal(0, 0.01, (days, stocks))).where(bar_row)
         inputs[f"hh_share_{bar + 1}"] = panel(volume[bar] / volume.sum(axis=0)).where(bar_row)
@@ -154,7 +153,7 @@ def expected(i: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     close, open_, amount = i["close"], i["open"], i["amount"]
     member = i["universe"] > 0
     m = {name: i[f"mf_{name}"] for name in MINUTE_STATISTICS}
-    minute, bars, flow = m["traded_share"].notna(), i["hh_bars"].notna(), i["flow_buy_elg"].notna()
+    minute, flow = m["traded_share"].notna(), i["flow_buy_elg"].notna()
     every = close.isna() | True
     night, day = open_ / close.shift(1) - 1, close / open_ - 1
     log_night, log_day = np.log1p(night), np.log1p(day)
@@ -194,8 +193,8 @@ def expected(i: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     lead = by_day(lambda t, s: np.corrcoef(share[t, s, :7], np.log1p(ret[t, s, 1:]))[0, 1])
     squares = 0.0
     for bar in range(1, 9):
-        value = i[f"hh_ret_{bar}"]
-        squares = squares + (value - on_rows(value, bars, lambda s: s.shift(1).rolling(20, 10).median())) ** 2
+        value = i[f"hh_ret_{bar}"].where(minute)
+        squares = squares + (value - on_rows(value, minute, lambda s: s.shift(1).rolling(20, 10).median())) ** 2
 
     def dispersion(series: pd.Series, sigma: pd.Series) -> pd.Series:
         result = series * np.nan
@@ -232,7 +231,7 @@ def expected(i: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         "efficiency_10d_change": m["efficiency"] - on_rows(m["efficiency"], minute, lambda s: s.shift(10)),
         "Efficiency_Skew10": on_rows(m["efficiency"], minute, lambda s: s.rolling(10).apply(
             lambda x: ((x - x.mean()) ** 3).mean() / ((x - x.mean()) ** 2).mean() ** 1.5, raw=True)),
-        "intraday_volume_bar_return_asymmetry_rank_zscore_20d": on_rows(rank(asym), bars, zscore),
+        "intraday_volume_bar_return_asymmetry_rank_zscore_20d": on_rows(rank(asym), minute, zscore),
         "confirm_weighted_intraday_volbar_asym_ewma20": on_rows(
             asym * np.sign(night), (asym * night).notna(), lambda s: s.ewm(span=20, adjust=False).mean()),
         "jump_share_zscore_20d": on_rows(m["jump_share"], minute, lambda s: zscore(s, 20, 10)),
@@ -253,7 +252,7 @@ def expected(i: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         - mean(ratio.where(night < 0), minute, 10, 1),
         "intraday_residual_5d_ma_zscore_20d": on_rows(residual, every, zscore),
         "elg_net_ratio_10d": 1e4 * mean(net["elg"], flow, 10) / mean(amount, flow, 10),
-        "volume_lead_return_corr_10d": mean(lead, bars, 10),
+        "volume_lead_return_corr_10d": mean(lead, minute, 10),
         "order_size_absnet_hhi_10d": mean(sum((value / total) ** 2 for value in net.values()), flow, 10),
         "jump_share_skew_10d": on_rows(m["jump_share"], minute, lambda s: s.rolling(10).skew()),
         "margin_flow_intraday_vol_interact_10d": mean(turnover * m["bar_vol_asym"], every, 10),

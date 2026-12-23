@@ -11,8 +11,9 @@ wrote, with its windows and unit scales unchanged; the code itself was not copie
 RD-Agent's code rolls over the rows of the file it reads, so "the last 10 rows" depends on the file:
 
 * ``daily_pv``: every trading day of the listed span, empty while suspended: the calendar grid (``EVERY``);
-* ``minute_daily``, ``moneyflow``, ``intraday_bars``: only the stock-days with a row (``minute_row``, ``flow_row``,
-  ``bar_row``); half-hour bars also exist, without volume, on many suspended days;
+* ``minute_daily`` and ``intraday_bars``: only the stock-days with minute volume (``minute_row``), and ``moneyflow``:
+  only those with a row (``flow_row``). The synced bars also hold flat bars without volume on many suspended days;
+  RD-Agent's export left them out, so they are masked here;
 * an inner join of two files: only the stock-days in both.
 
 Differences from RD-Agent's values:
@@ -21,6 +22,8 @@ Differences from RD-Agent's values:
   rule); RD-Agent used every row of its file. A stock outside the universe gets the rank it would have among the
   members, so windows over ranks stay complete when a stock enters or leaves.
 * Every factor is missing on days without a quote.
+* ``rds_041``: a morning whose first two half-hour returns cancel exactly is not weak; in RD-Agent's float32 it is weak
+  or not by rounding.
 * RD-Agent's prices are float32 and pandas updates rolling sums; the last digits differ.
 """
 
@@ -45,7 +48,7 @@ MINUTE_STATISTICS = (
     "corr_rv", "corr_absr_v", "ret_high_vol", "ret_low_vol", "illiq", "max_ret", "min_ret", "bar_vol_asym",
 )
 BAR_FIELDS = (
-    "bars", *(f"ret_{bar}" for bar in range(1, BARS + 1)), *(f"share_{bar}" for bar in range(1, BARS + 1)), "lunch_gap"
+    *(f"ret_{bar}" for bar in range(1, BARS + 1)), *(f"share_{bar}" for bar in range(1, BARS + 1)), "lunch_gap"
 )
 ORDER_SIZES = ("sm", "md", "lg", "elg")
 FLOW_FIELDS = tuple(f"{side}_{size}" for size in ORDER_SIZES for side in ("buy", "sell"))
@@ -417,8 +420,8 @@ class RDAgentScreenLibrary(FactorLibrary):
         open_, close, amount, universe = (inputs[name] for name in ("open", "close", "amount", "universe"))
         m = {name: inputs[f"mf_{name}"] for name in MINUTE_STATISTICS}
         every, trading = k.always(), k.notna(close)
-        minute_row, bar_row = k.notna(m["traded_share"]), k.notna(inputs["hh_bars"])
-        flow_row = k.notna(inputs["flow_buy_elg"])
+        minute_row, flow_row = k.notna(m["traded_share"]), k.notna(inputs["flow_buy_elg"])
+        bars = {name: k.mask(inputs[f"hh_{name}"], minute_row) for name in BAR_FIELDS}
 
         def filled(value: Any) -> Any:
             return k.select(k.notna(value), value, 0.0)
@@ -434,13 +437,13 @@ class RDAgentScreenLibrary(FactorLibrary):
         jump_before = earlier(m["jump_share"], minute_row, 1)
         volume_return = m["ret_high_vol"] - m["ret_low_vol"]
 
-        returns = [inputs[f"hh_ret_{bar}"] for bar in range(1, BARS + 1)]
-        shares = [inputs[f"hh_share_{bar}"] for bar in range(1, BARS + 1)]
+        returns = [bars[f"ret_{bar}"] for bar in range(1, BARS + 1)]
+        shares = [bars[f"share_{bar}"] for bar in range(1, BARS + 1)]
         logs = [k.log(value + 1.0) for value in returns]
         bar_asymmetry = over_bars(_BAR_ASYMMETRY, returns, shares)
         best_share = extreme_bar_share(returns, shares, ">")
         worst_share = extreme_bar_share(returns, shares, "<")
-        usual = [rolling(earlier(value, bar_row, 1), bar_row, 20, "median", 10) for value in returns]
+        usual = [rolling(earlier(value, minute_row, 1), minute_row, 20, "median", 10) for value in returns]
         distance = over_bars(
             "{T} total = 0; for (int i = 0; i < 8; ++i) total += (a[i] - b[i]) * (a[i] - b[i]); y = std::sqrt(total);",
             returns, usual,
@@ -464,7 +467,8 @@ class RDAgentScreenLibrary(FactorLibrary):
             "y = total > 0 ? squares / (total * total) : 0;",
         )
         morning = logs[0] + logs[1]
-        weak = k.mask(k.indicator(k.lt(morning, 0.0)), k.notna(morning))
+        # Two opposite moves cancel only up to rounding; the smallest real move is far above 1e-9.
+        weak = k.mask(k.indicator(k.lt(morning, -1e-9)), k.notna(morning))
 
         def flow_ratio(value: Any, window: int) -> Any:
             return rolling(value, flow_row, window, "sum") / rolling(amount, flow_row, window, "sum")
@@ -508,7 +512,7 @@ class RDAgentScreenLibrary(FactorLibrary):
             "oi_spread_auction_interaction_20d": rolling(night - day, every, 20, "zscore")
             * rolling(m["auction_open_share"], minute_row, 20, "zscore"),
             "intraday_volume_bar_return_asymmetry_rank_zscore_20d": rolling(
-                rank_across(bar_asymmetry, universe), bar_row, 20, "zscore"
+                rank_across(bar_asymmetry, universe), minute_row, 20, "zscore"
             ),
             "directional_volume_return_corr_diff_zscore_20d": rolling(
                 m["corr_rv"] - m["corr_absr_v"], minute_row, 20, "zscore"
@@ -585,19 +589,19 @@ class RDAgentScreenLibrary(FactorLibrary):
             "lhb_count_intensity_20d": rolling(filled(inputs["alt_lhb_entries"]), every, 20, "sum")
             / rolling(amount, every, 20, "sum"),
             "vol_hhi_trend_10d": hhi_mean[5] - earlier(hhi_mean[5], minute_row, 5),
-            "volume_lead_return_corr_10d": rolling(k.replace_inf(lead), bar_row, 10, "mean"),
+            "volume_lead_return_corr_10d": rolling(k.replace_inf(lead), minute_row, 10, "mean"),
             "large_minus_small_net_ratio_10d": flow_ratio((smart - net["sm"]) * CNY, 10),
             "price_volume_corr_trend_5_10": pv_mean[5] - pv_mean[10],
             "order_size_absnet_hhi_10d": rolling(concentration, flow_row, 10, "mean"),
             "bar_vol_asym_trend_5_20": rolling(m["bar_vol_asym"], minute_row, 5, "mean")
             - rolling(m["bar_vol_asym"], minute_row, 20, "mean"),
-            "lunch_overnight_gap_5d": rolling(inputs["hh_lunch_gap"], every, 5, "mean")
+            "lunch_overnight_gap_5d": rolling(bars["lunch_gap"], every, 5, "mean")
             - rolling(log_night, every, 5, "mean"),
             "medium_net_ratio_10d": flow_ratio(net["md"], 10),
             "large_order_flow_skew_10d": rolling(k.replace_inf(net["elg"] / amount), flow_row, 10, "skew"),
             "large_order_flow_imbalance_10d": rolling(imbalance, flow_row, 10, "mean"),
-            "intraday_bar_ret_dispersion_trend_5_20": rolling(spread, bar_row, 5, "mean")
-            - rolling(spread, bar_row, 20, "mean"),
+            "intraday_bar_ret_dispersion_trend_5_20": rolling(spread, minute_row, 5, "mean")
+            - rolling(spread, minute_row, 20, "mean"),
             "jump_share_skew_10d": rolling(m["jump_share"], minute_row, 10, "skew"),
             "large_flow_highvol_ret_interact_10d": rolling(
                 imbalance * volume_return, k.all_of(flow_row, minute_row), 10, "mean"
