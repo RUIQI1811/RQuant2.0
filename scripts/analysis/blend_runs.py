@@ -59,10 +59,11 @@ def main(argv: list[str]) -> None:
         frames.append(pd.read_parquet(directory / "predictions.parquet"))
         with (directory / "walk_forward.json").open("r", encoding="utf-8") as handle:
             manifests.append(json.load(handle))
-    for key in ("horizon", "factor_set", "universe"):
-        values = {manifest.get(key) for manifest in manifests}
+    for key in ("horizon", "factor_set", "universe", "excluded_factors"):
+        # Runs from before --exclude-factors have no such key; an empty list means the same.
+        values = {json.dumps(manifest.get(key) or None) for manifest in manifests}
         if len(values) != 1:
-            raise SystemExit(f"The runs differ in {key}: {sorted(map(str, values))}")
+            raise SystemExit(f"The runs differ in {key}: {sorted(values)}")
     blended = blend(frames)
     output.mkdir(parents=True)
     blended.to_parquet(output / "predictions.parquet", index=False)

@@ -111,7 +111,8 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
 - 因子筛选办法核对（2026-12-23，只读，文档 https://claude.ai/artifact/ST6GyVHUtPrhhf7zNEKx6H ）：约 1180 列里，粗筛 |Rank IC| ≥ 0.01、最多 1 年反向，
   2022 年以后精确率 95%、召回 77%（0.03 那套 99%、16%），保留；对 jq240 模型分的增量 IC 分不出有用的组，不能当门槛；5 种子净收益检验每年要差约 7 个百分点
   才看得出来，模型 Rank IC 差和预测最高 10% 的收益差灵敏得多。用户 2026-12-23 同意最后一关改成整组判定（`docs/group-test.md`，脚本 `scripts/analysis/group_test.py`；按 2015 至 2021 年结果挑过的因子只看 2022 年以后，两项 t 都 ≥ 2），第一次用在
-  `jq240_paper_alpha_hf_min`（311 列），5 个种子待跑。
+  `jq240_paper_alpha_hf_min`（311 列），5 个种子待跑。同一文档还写死了「新旧因子相关 ≥ 0.7 留哪个」（`scripts/factor_selection/compare_pairs.py`）和
+  「整组有用以后按类拆」（`scripts/analysis/class_test.py`，`walk-forward --exclude-factors`）；第一次用在 `paper_alpha`（六类 × 5 个种子），排在 hf_min 之后，待跑。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -203,7 +204,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #58 | 并集 `jq240_paper_alpha_hf_min`（311 列）和整组判定标准的试用，基于 #56 | 草稿；等 5 个种子的回测 |
+| #58 | 并集 `jq240_paper_alpha_hf_min`（311 列），整组判定、按类拆分、新旧因子取舍的标准和脚本，基于 #56 | 草稿；等 hf_min 的 5 个种子和 paper_alpha 按类拆分的回测 |
 | #56 | 论文因子集第二批 `paper_alpha2`（23 列）、并集 `jq240_paper_alpha2`（290 列）、去掉 8 个重复列的 `jq240_paper_alpha2_dedup`（282 列）、只留过了 Rank IC 粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列），以及 RD-Agent 的新粗筛门槛，基于 #54 | 草稿；290、282、276 列三种组合都没有提升，用户 2026-12-23 决定不加，实盘不变；等 #54 合并后再合 |
 | #54 | 论文因子集 `paper_alpha`（34 列）、并集 `jq240_paper_alpha`（267 列）、`rquant data build-paper-minutes`，以及把它加入实盘的 PTrade 代码（含 #47 的 GRU 实盘代码） | 草稿；等研究模块对账，结论见第 3、5 节 |
 | #47 | 每天在线更新模型（LightGBM 重新拟合叶子、小神经网络每天一步）和全 A 股（加创业板、科创板）对比，文档 `docs/online-update.md` | 草稿，回测已跑完，结论是每天更新、神经网络、全 A 股训练都不用，实盘不变 |

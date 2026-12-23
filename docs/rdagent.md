@@ -136,6 +136,7 @@ Rank IC IR 和 IC 的门槛默认关掉（`RQUANT_MIN_RANKIC_IR`、`RQUANT_MIN_A
 **这只是粗筛，不决定要不要用。** 过了的因子要整组加进现有因子集，跑 5 个种子的 walk-forward，按 `docs/group-test.md` 再定。原因：单因子 IC 只看单独、单调的预测力，
 LightGBM 会组合很多弱因子。main_v5 的旧门槛（2019 至 2021 年、|Rank IC| ≥ 0.03、IR ≥ 0.3、|IC| ≥ 0.015、每年同号）jq240 的 233 列里
 只有 3 列能过；`paper_alpha` 34 列里 28 列过不了，整组在主板回测里却有提升。反过来，也不要为了让某个因子通过再改门槛。
+和旧因子相关 ≥ 0.7 被拒的，想知道是不是比旧的好，按 `docs/group-test.md`「新旧因子相关 ≥ 0.7，留哪个」比。
 
 只算当天在股票池里的股票（准备脚本把 Qlib 的 `instruments/<股票池>.txt` 复制成 `git_ignore_folder/rquant_members.txt`）。
 `main_v5` 用的旧版算了 `daily_pv.h5` 的全部行（含 ST、进池前和离池后），误拒了龙虎榜上榜强度：IC 旧口径 -0.007，主板池口径 -0.017。
