@@ -110,7 +110,7 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   **第二批 23 列都不加；同一段 2022 年以后的数据已经试过 3 种组合，不要再换组合试。**
 - 因子筛选办法核对（2026-12-23，只读，文档 https://claude.ai/artifact/ST6GyVHUtPrhhf7zNEKx6H ）：约 1180 列里，粗筛 |Rank IC| ≥ 0.01、最多 1 年反向，
   2022 年以后精确率 95%、召回 77%（0.03 那套 99%、16%），保留；对 jq240 模型分的增量 IC 分不出有用的组，不能当门槛；5 种子净收益检验每年要差约 7 个百分点
-  才看得出来，模型 Rank IC 差和预测最高 10% 的收益差灵敏得多。用户 2026-12-23 同意最后一关改成整组判定（`docs/group-test.md`，脚本 `scripts/analysis/group_test.py`），第一次用在
+  才看得出来，模型 Rank IC 差和预测最高 10% 的收益差灵敏得多。用户 2026-12-23 同意最后一关改成整组判定（`docs/group-test.md`，脚本 `scripts/analysis/group_test.py`；按 2015 至 2021 年结果挑过的因子只看 2022 年以后，两项 t 都 ≥ 2），第一次用在
   `jq240_paper_alpha_hf_min`（311 列），5 个种子待跑。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、

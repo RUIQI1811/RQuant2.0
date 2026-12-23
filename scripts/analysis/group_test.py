@@ -3,7 +3,7 @@
 Usage, from the project root (each run is a folder under ``runs/walk-forward``):
 
     python scripts/analysis/group_test.py --base RUN [RUN ...] --new RUN [RUN ...]
-        [--base-blend RUN --new-blend RUN] [--output runs/factor_sets/<name>/group_test]
+        [--base-blend RUN --new-blend RUN] [--preselected] [--output runs/factor_sets/<name>/group_test]
 
 ``--base`` and ``--new`` list the runs without and with the group, in the same seed order. Their predictions are
 averaged as ``blend_runs.py`` does. Each day, on the stocks both averages score that have a label (next open to the
@@ -13,6 +13,8 @@ base, and their Newey-West t; see ``docs/group-test.md``:
 
 * new rule: in 2015-2021 the Rank IC difference has t >= 3 and the top-10% difference t >= 2; from 2022 on,
   looked at once, both differences are above zero;
+* new rule with ``--preselected``, for factors picked on 2015-2021 results: those years do not count, and from 2022 on
+  both differences have t >= 2;
 * old rule (needs ``--base-blend`` and ``--new-blend``, reported top50/drop5 like every seed run): from 2022 on the net
   annual return is higher for every seed pair, and the blends' daily net return difference has t >= 2.
 """
@@ -81,8 +83,10 @@ def differences(daily: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(table).set_index(["metric", "window"])
 
 
-def new_rule(table: pd.DataFrame) -> bool:
+def new_rule(table: pd.DataFrame, preselected: bool = False) -> bool:
     early, late = "2015-2021", "2022+"
+    if preselected:
+        return bool(table.loc[("rank_ic", late), "t"] >= 2 and table.loc[("top", late), "t"] >= 2)
     return bool(
         table.loc[("rank_ic", early), "t"] >= 3
         and table.loc[("top", early), "t"] >= 2
@@ -137,6 +141,7 @@ def main() -> None:
     parser.add_argument("--new", nargs="+", required=True)
     parser.add_argument("--base-blend")
     parser.add_argument("--new-blend")
+    parser.add_argument("--preselected", action="store_true", help="the factors were picked on 2015-2021 results")
     parser.add_argument("--output")
     args = parser.parse_args()
     if len(args.base) != len(args.new):
@@ -155,7 +160,8 @@ def main() -> None:
     daily = daily_metrics(*scores, load_labels(root, range(years.min(), years.max() + 1)))
     table = differences(daily)
     lines = [f"days {len(daily)}, {daily.index[0].date()} to {daily.index[-1].date()}", table.to_string(),
-             f"NEW RULE: {'PASS' if new_rule(table) else 'FAIL'}"]
+             f"NEW RULE{' (preselected)' if args.preselected else ''}: "
+             f"{'PASS' if new_rule(table, args.preselected) else 'FAIL'}"]
     if args.base_blend:
         net, passed = net_comparison(base, new, runs / args.base_blend, runs / args.new_blend)
         lines += [net.to_string(), f"OLD RULE: {'PASS' if passed else 'FAIL'}"]
