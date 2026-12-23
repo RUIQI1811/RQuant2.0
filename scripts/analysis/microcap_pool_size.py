@@ -3,7 +3,7 @@
 Usage (project root, rquant environment):
 
     python scripts/analysis/microcap_pool_size.py run --root . --tag pool1 --model live=<RUN> --model gru_paper=<RUN> \
-        --start 2020-01-01 --end 2026-12-08 --jobs 3
+        --start 2020-01-01 --end 2026-12-08
     python scripts/analysis/microcap_pool_size.py compare --root . --tag pool1
 
 Everything but the pool size follows the live strategy: the ``RuleParams`` screens of
@@ -72,7 +72,8 @@ def main() -> None:
     run.add_argument("--sizes", type=int, nargs="+", default=list(SIZES), help="pool sizes; 0 = no size limit")
     run.add_argument("--start", default="2020-01-01")
     run.add_argument("--end", required=True)
-    run.add_argument("--jobs", type=int, default=3)
+    # Three at once ran the 64 GB desktop out of commit memory next to its other programs (2026-12-23).
+    run.add_argument("--jobs", type=int, default=1, help="backtests at the same time")
     one = commands.add_parser("one")
     one.add_argument("--root", required=True)
     one.add_argument("--run-dir", required=True)
