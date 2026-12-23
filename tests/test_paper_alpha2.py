@@ -11,6 +11,7 @@ import pandas as pd
 
 from rquant.factors.catalog import get_catalog
 from rquant.factors.engine import FactorBuildConfig, KunQuantFactorEngine, cpp_compiler_available
+from rquant.factors.libraries.jq240_paper_alpha2_dedup import REPEATED
 from rquant.factors.libraries.paper_alpha2 import CH3, PAPER_ALPHA2_NAMES, PAPER_ALPHA2_SKIPPED, PaperAlpha2Library
 from rquant.factors.libraries.registry import get_library_registry
 
@@ -31,6 +32,16 @@ class PaperAlpha2CatalogTests(unittest.TestCase):
             selection.canonical_names,
         )
         self.assertFalse(selection.criteria["returns_used"])
+
+    def test_dedup_union_drops_only_the_repeated_columns(self) -> None:
+        catalog = get_catalog()
+        self.assertEqual(8, len(REPEATED))
+        self.assertLessEqual(set(REPEATED), set(PAPER_ALPHA2_NAMES))
+        full = get_library_registry().selection("jq240_paper_alpha2").canonical_names
+        kept = get_library_registry().selection("jq240_paper_alpha2_dedup").canonical_names
+        dropped = {spec.canonical_name for spec in catalog.select("paper_alpha2") if spec.source_name in REPEATED}
+        self.assertEqual(282, len(kept))
+        self.assertEqual(tuple(name for name in full if name not in dropped), kept)
 
 
 def synthetic_inputs() -> dict[str, pd.DataFrame]:

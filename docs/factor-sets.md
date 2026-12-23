@@ -487,6 +487,9 @@ rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 **结果**（2026-12-22）：5 个种子平均，2022 年以后和 `jq240_paper_alpha` 一样（29.1%/0.93，日收益差 NW t -0.02），没有通过事先定的标准，不加。
 口径和 run id 见 `docs/PROJECT_STATUS.md` 第 3 节。
 
+`jq240_paper_alpha2_dedup`（282 列，2026-12-23 用户要求）：并集里去掉和 jq240 或 paper_alpha 某列平均秩相关绝对值 ≥ 0.80 的 8 列
+（001、002、009、010、014、018、020、023），剩 15 列。只看相关性，不看收益。
+
 没做的想法和原因写在 `PAPER_ALPHA2_SKIPPED`，例如合同负债要重新同步财报字段、分析师和新闻联动没有数据、模糊厌恶两篇论文方向相反。
 `jq240_paper_alpha2` 是 jq240 233 列、paper_alpha 34 列和 paper_alpha2 23 列的并集，和 `jq240_paper_alpha` 比，看第二批有没有增量。
 

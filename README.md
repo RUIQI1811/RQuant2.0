@@ -379,7 +379,8 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
 - `paper_alpha`：`ppr_001` 至 `ppr_034`，共 34 列，论文和券商研报里在 A 股有实证、其他因子库没有的因子（相邻代码和相关股票的溢出、
   涨跌停、显著性、分钟线量价）；`jq240_paper_alpha` 是 jq240 加 paper_alpha 的 267 列并集。见 `docs/factor-sets.md`。
 - `paper_alpha2`：`pp2_001` 至 `pp2_023`，共 23 列，2020 年以后中国因子论文的第二批，只用日线（隔夜和日内动量、换手顺序、后悔值、
-  前景理论值、尾部、特征相对自身均值的偏离）；`jq240_paper_alpha2` 是 jq240、paper_alpha 和 paper_alpha2 的 290 列并集。见 `docs/factor-sets.md`。
+  前景理论值、尾部、特征相对自身均值的偏离）；`jq240_paper_alpha2` 是 jq240、paper_alpha 和 paper_alpha2 的 290 列并集，
+  `jq240_paper_alpha2_dedup` 再去掉其中 8 个和旧列秩相关 ≥ 0.80 的列（282 列）。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -433,6 +434,7 @@ src/rquant/factors/
     ├── jq240_paper_alpha.py             # jq240 与 paper_alpha 的并集
     ├── paper_alpha2.py                  # 23 个 2020 年以后中国论文的日线因子
     ├── jq240_paper_alpha2.py            # jq240、paper_alpha 与 paper_alpha2 的并集
+    ├── jq240_paper_alpha2_dedup.py      # 同上，去掉 8 个和旧列重复的列
     └── custom.py                        # 自定义小型因子库构造器
 ```
 
