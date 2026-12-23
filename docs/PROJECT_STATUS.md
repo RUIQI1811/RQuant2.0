@@ -93,8 +93,14 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   run：`rules-pamc-gru-pa5-microcap_model-live200k-from2020` 对 `rules-pamc-gru-jq5-…`，表格在 Windows 的 `runs\factor_sets\paper_alpha\microcap.md`。
 - 论文因子集第二批 `paper_alpha2`（2026-12-22，PR #56，23 列）和并集 `jq240_paper_alpha2`（jq240 + paper_alpha + paper_alpha2，290 列）：用户要求先找全
   2020 年以后关于中国股票的因子论文再挖。检索约 6400 条记录、重点看 273 篇，取「A 股有实证、只用已有日频数据、其他库没有」的因子，
-  清单在算出任何一列之前定死，出处见 `docs/factor-sets.md`；目录总数 1845。**代码已完成，还没在真实数据上建库和回测。**
-  回测标准事先定死：对 `jq240_paper_alpha` 用种子 42 至 46 配对，2022 年以后年化差 5 个全为正且日收益差 Newey-West t ≥ 2 才算有提升。
+  清单在算出任何一列之前定死，出处见 `docs/factor-sets.md`；目录总数 1845。回测（`main`，LGB 1d，`--first-year 2015`，数据到 2026-12-08，
+  top50 每天换 5，研究口径，种子 42 至 46 的预测平均）对 `jq240_paper_alpha`：2015 年以后 36.5%/1.10/-45.8% 对 37.3%/1.11/-44.3%，
+  2020 年以后 31.4%/1.02/-37.1% 对 33.9%/1.07/-42.3%，2022 年以后 29.1%/0.93/-35.9% 对 29.1%/0.93/-35.8%；2022 年以后同种子年化差 4/5 为正
+  （均值 +1.5%，种子 43 是 -4.2%），日收益差 NW t -0.02，Rank IC 差 -0.0008（t -1.69）；2020 年以后只有 1/5 为正。
+  **事先定的标准（5/5 为正且 NW t ≥ 2）没通过：在第一批之上没有提升，不加，实盘不变。** 它比 jq240 好（2022 年以后 +9.8%/年，t 2.54）是第一批带来的。
+  可能的原因（推测）：23 列里 8 列和已有某列的秩相关绝对值在 0.80 以上（最高 0.87），gain 占比每年 9%–11%。单独 23 列（种子 42）2022 年以后 21.2%/0.82/-39.0%，
+  Rank IC 0.038，和同种子 jq240 的差距在噪声内。run：`blend5-jq240_paper_alpha2-seeds42-46`，种子 42 `20261222T212025Z-e49e525a`，
+  单独 `20261222T212212Z-75159350`；全部 run id 和表格在 Windows 的 `runs\factor_sets\paper_alpha2\summary.md`。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -186,7 +192,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #56 | 论文因子集第二批 `paper_alpha2`（23 列）和并集 `jq240_paper_alpha2`（290 列），基于 #54 | 草稿；等 Windows 建库和回测，见第 3 节 |
+| #56 | 论文因子集第二批 `paper_alpha2`（23 列）和并集 `jq240_paper_alpha2`（290 列），基于 #54 | 草稿；回测已跑完，没有提升，不加进实盘，见第 3 节 |
 | #54 | 论文因子集 `paper_alpha`（34 列）、并集 `jq240_paper_alpha`（267 列）、`rquant data build-paper-minutes`，以及把它加入实盘的 PTrade 代码（含 #47 的 GRU 实盘代码） | 草稿；等研究模块对账，结论见第 3、5 节 |
 | #47 | 每天在线更新模型（LightGBM 重新拟合叶子、小神经网络每天一步）和全 A 股（加创业板、科创板）对比，文档 `docs/online-update.md` | 草稿，回测已跑完，结论是每天更新、神经网络、全 A 股训练都不用，实盘不变 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
