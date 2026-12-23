@@ -104,6 +104,10 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   **去重版 `jq240_paper_alpha2_dedup`（282 列，用户 2026-12-23 要求去掉和旧列相关 ≥ 0.80 的 8 列）也没通过**：同口径 2022 年以后 30.3%/0.96/-36.0%，
   2020 年以后 33.8%/1.08/-38.6%；2022 年以后同种子年化差只有 1/5 为正（均值 -1.1%），平均版日收益差 +0.9%/年（NW t 0.34），Rank IC 差 -0.0007（t -1.63）。
   run：`blend5-jq240_paper_alpha2_dedup-seeds42-46`，种子 42 `20261223T024015Z-73675e5f`；表格在 `runs\factor_sets\paper_alpha2_dedup\seeds\tables.md`。
+  **只留过了 RD-Agent 新粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列，用户 2026-12-23 要求）同样没通过**：2022 年以后 29.9%/0.95/-34.5%，
+  2020 年以后 33.5%/1.07/-36.8%；2022 年以后同种子年化差 2/5 为正（均值 -1.2%），日收益差 +0.6%/年（NW t 0.22），Rank IC 差 -0.0006（t -1.56）。
+  run：`blend5-jq240_paper_alpha2_ic-seeds42-46`，种子 42 `20261223T055455Z-dcac9237`；表格在 `runs\factor_sets\paper_alpha2_ic\seeds\tables.md`。
+  **第二批 23 列都不加；同一段 2022 年以后的数据已经试过 3 种组合，不要再换组合试。**
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -195,7 +199,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #56 | 论文因子集第二批 `paper_alpha2`（23 列）、并集 `jq240_paper_alpha2`（290 列）、去掉 8 个重复列的 `jq240_paper_alpha2_dedup`（282 列）、只留过了 Rank IC 粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列），以及 RD-Agent 的新粗筛门槛，基于 #54 | 草稿；290 列和 282 列没有提升；276 列（用户 2026-12-23 要求）回测中 |
+| #56 | 论文因子集第二批 `paper_alpha2`（23 列）、并集 `jq240_paper_alpha2`（290 列）、去掉 8 个重复列的 `jq240_paper_alpha2_dedup`（282 列）、只留过了 Rank IC 粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列），以及 RD-Agent 的新粗筛门槛，基于 #54 | 草稿；290、282、276 列三种组合都没有提升，实盘不变；等用户决定合并或关闭 |
 | #54 | 论文因子集 `paper_alpha`（34 列）、并集 `jq240_paper_alpha`（267 列）、`rquant data build-paper-minutes`，以及把它加入实盘的 PTrade 代码（含 #47 的 GRU 实盘代码） | 草稿；等研究模块对账，结论见第 3、5 节 |
 | #47 | 每天在线更新模型（LightGBM 重新拟合叶子、小神经网络每天一步）和全 A 股（加创业板、科创板）对比，文档 `docs/online-update.md` | 草稿，回测已跑完，结论是每天更新、神经网络、全 A 股训练都不用，实盘不变 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
