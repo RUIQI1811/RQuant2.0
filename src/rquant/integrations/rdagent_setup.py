@@ -9,7 +9,7 @@ It (1) converts the exported Parquet files (``daily_pv`` and, when exported, ``m
 templates to RQuant's trading conventions and the bundle's universe (and, when the bundle carries a baseline factor
 set, to use it in place of RD-Agent's 20 Alpha158 features), (3) patches RD-Agent to batch embedding
 requests, to screen new factors against RQuant's factor libraries (``rdagent_novelty.py``) and to keep new factors
-only when the model's Rank IC rises in every test year (``patch_ic_decision``), (4) writes ``.env``
+by a fixed rule instead of the LLM's reading of the return (``patch_ic_decision``), (4) writes ``.env``
 from the bundle's template when none exists, and (5) checks the Qlib provider RD-Agent backtests against. It only
 needs the standard library, pandas and PyTables, all of which RD-Agent installs.
 
@@ -312,7 +312,7 @@ PROMPT_JUDGING_PATCHED = """      1. SOTA is decided by a fixed rule, not by you
       3. Factors must be fixed formulas of the data. Fitting a model inside a factor (regressions, machine learning, predicting returns) is rejected.
 """  # noqa: E501
 # ``--decision standalone``: the judging prompt for runs that keep factors on their own IC (``standalone_decision``).
-PROMPT_JUDGING_STANDALONE = """      1. SOTA is decided by a fixed rule, not by you: a factor is kept when, on its own, its mean daily Rank IC with the next open-to-open return is at least 0.03 in absolute value, its Rank IC IR at least 0.3, its IC at least 0.015 with the same sign, and its Rank IC has the same sign in 2019, 2020 and 2021; it must also correlate below 0.7 with every known factor. Set `Replace Best Result` by that rule.
+PROMPT_JUDGING_STANDALONE = """      1. SOTA is decided by a fixed rule, not by you: a factor is kept when, on its own, its mean daily Rank IC with the next open-to-open return over 2015-2021 is at least 0.01 in absolute value and has the same sign in all of those years but at most one; it must also correlate below 0.7 with every known factor. Set `Replace Best Result` by that rule.
       2. Judge the hypothesis by the factor's own IC and Rank IC, shown in the screen's messages. The model backtest is for information only.
       3. Factors must be fixed formulas of the data. Fitting a model inside a factor (regressions, machine learning, predicting returns) is rejected.
 """  # noqa: E501
@@ -337,8 +337,10 @@ def patch_factor_runner(runner: Path, novelty_source: Path) -> None:
     )
 
 
-def patch_ic_decision(experiment_root: Path, decision: str = "rankic-gain") -> list[Path]:
-    """Record the yearly Rank IC of every backtest and let ``sota_decision`` decide which factors are kept.
+def patch_ic_decision(experiment_root: Path, decision: str = "standalone") -> list[Path]:
+    """Record the yearly Rank IC of every backtest and let a fixed rule decide which factors are kept.
+
+    ``decision`` picks the prompt; ``RQUANT_STANDALONE_IC`` or ``RQUANT_RANKIC_RULE`` in ``.env`` picks the rule.
 
     ``experiment_root`` is ``rdagent/scenarios/qlib/experiment``; the novelty module must already be installed next
     to the factor runner (``patch_factor_runner``), since the feedback imports ``sota_decision`` from it.
@@ -499,9 +501,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--decision",
         choices=("rankic-gain", "standalone"),
-        default="rankic-gain",
-        help="What keeps a factor: the model's Rank IC gain in every test year (default), or the factor's own IC "
-        "and Rank IC (also set RQUANT_STANDALONE_IC=1 in .env)",
+        default="standalone",
+        help="What keeps a factor: its own Rank IC (default; needs RQUANT_STANDALONE_IC=1 in .env), or the model's "
+        "Rank IC gain in every test year (needs RQUANT_RANKIC_RULE=1 and no RQUANT_STANDALONE_IC)",
     )
     parser.add_argument(
         "--check-llm", action="store_true", help="Only test the chat and embedding models configured in <workdir>/.env"

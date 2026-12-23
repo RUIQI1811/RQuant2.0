@@ -127,7 +127,8 @@ class MiningWindowTests(unittest.TestCase):
         self.assertIn("DASHSCOPE_API_KEY=", lines)
         self.assertIn("# EMBEDDING_MODEL=litellm_proxy/BAAI/bge-m3", lines)
         self.assertIn("EMBEDDING_MAX_STR_NUM=10", lines)
-        self.assertIn("RQUANT_RANKIC_RULE=1", lines)
+        self.assertIn("RQUANT_STANDALONE_IC=1", lines)
+        self.assertNotIn("RQUANT_RANKIC_RULE=1", lines)
 
 
 class TemplatePatchTests(unittest.TestCase):
@@ -379,6 +380,23 @@ class StandaloneICTests(unittest.TestCase):
         self.assertIsNone(standalone_failure(standalone_ic(-self.good, self.label)))
         flipped = dict(good, rank_ic_by_year={2019: -0.05, 2020: 0.2, 2021: 0.2})
         self.assertIn("other sign in 2019", standalone_failure(flipped))
+
+    def test_one_year_of_seven_may_have_the_other_sign(self) -> None:
+        from rquant.integrations.rdagent_novelty import standalone_failure
+
+        years = dict.fromkeys(range(2015, 2022), 0.012)
+        stats = {"days": 1700, "ic": -0.001, "rank_ic": 0.0101, "rank_ic_ir": 0.05, "rank_ic_by_year": years}
+        # A weak IR or an IC of the other sign no longer rejects a factor.
+        self.assertIsNone(standalone_failure(stats))
+        self.assertIsNone(standalone_failure(dict(stats, rank_ic_by_year=years | {2016: -0.01})))
+        self.assertIn("2016, 2018", standalone_failure(dict(stats, rank_ic_by_year=years | {2016: -0.01, 2018: -0.01})))
+        self.assertIn("too weak", standalone_failure(dict(stats, rank_ic=0.0099)))
+
+    def test_a_year_with_few_days_has_no_say_in_the_sign_rule(self) -> None:
+        from rquant.integrations.rdagent_novelty import standalone_ic
+
+        late = self.good[self.good.index.get_level_values("datetime") >= "2019-11-15"]
+        self.assertEqual({2020, 2021}, set(standalone_ic(late, self.label)["rank_ic_by_year"]))
 
     def test_decision_keeps_what_the_screen_passed(self) -> None:
         from rquant.integrations import rdagent_novelty

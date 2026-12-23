@@ -12,6 +12,7 @@ import pandas as pd
 from rquant.factors.catalog import get_catalog
 from rquant.factors.engine import FactorBuildConfig, KunQuantFactorEngine, cpp_compiler_available
 from rquant.factors.libraries.jq240_paper_alpha2_dedup import REPEATED
+from rquant.factors.libraries.jq240_paper_alpha2_ic import PASSED
 from rquant.factors.libraries.paper_alpha2 import CH3, PAPER_ALPHA2_NAMES, PAPER_ALPHA2_SKIPPED, PaperAlpha2Library
 from rquant.factors.libraries.registry import get_library_registry
 
@@ -42,6 +43,20 @@ class PaperAlpha2CatalogTests(unittest.TestCase):
         dropped = {spec.canonical_name for spec in catalog.select("paper_alpha2") if spec.source_name in REPEATED}
         self.assertEqual(282, len(kept))
         self.assertEqual(tuple(name for name in full if name not in dropped), kept)
+
+    def test_ic_union_keeps_the_nine_columns_that_passed_the_screen(self) -> None:
+        catalog = get_catalog()
+        self.assertEqual(9, len(PASSED))
+        self.assertTrue(all(abs(rank_ic) >= 0.01 and years >= 6 for rank_ic, years in PASSED.values()))
+        self.assertFalse(set(PASSED) & set(REPEATED))
+        selection = get_library_registry().selection("jq240_paper_alpha2_ic")
+        passed = tuple(spec.canonical_name for spec in catalog.select("paper_alpha2") if spec.source_name in PASSED)
+        self.assertEqual(
+            catalog.canonical_names("jq240") + catalog.canonical_names("paper_alpha") + passed,
+            selection.canonical_names,
+        )
+        self.assertEqual(276, len(selection.canonical_names))
+        self.assertTrue(selection.criteria["returns_used"])
 
 
 def synthetic_inputs() -> dict[str, pd.DataFrame]:
