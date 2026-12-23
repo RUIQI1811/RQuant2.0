@@ -7,7 +7,8 @@ on, and writes:
   ``trading/qmt/export_model.py`` exports one run), for ``trading/ptrade/runtime/paper_core.py``;
 * ``tests/data/paper_parity_<day>.parquet``: RQuant's values of ``--day`` for the research parity file: ``union`` (the
   blend run's scores), ``gru`` (from ``tests/data/gru_parity_<day>.parquet``), ``blend`` (as the live strategy blends
-  them) and the 34 paper_alpha columns of the store.
+  them) and the 34 paper_alpha columns of the store;
+* ``tests/data/microcap_pool1000_<day>.txt``: the day's pool, the stocks ``--pool-run`` scored.
 
 It checks itself: every seed is scored with numpy and compared with its booster and its saved predictions, and the
 seeds' mean with the blend run's scores. Exit code 1 when a gap is too large.
@@ -33,6 +34,7 @@ import build_microcap_paper as build  # noqa: E402
 import export_model  # noqa: E402
 
 BLEND_RUN = "blend5-jq240_paper_alpha-seeds42-46"
+POOL_RUN = "poolsize-pool1-gru_paper-1000"
 KEYS = ("features", "mean", "std")
 
 
@@ -71,11 +73,20 @@ def parity_data(root: Path, model: dict, store: Path, day: str) -> tuple[pd.Data
     return frame, gap
 
 
+def pool_codes(root: Path, run: str, day: str) -> list[str]:
+    saved = pd.read_parquet(root / "runs" / "walk-forward" / run / "predictions.parquet")
+    codes = sorted(saved.loc[pd.to_datetime(saved["datetime"]) == pd.Timestamp(day), "instrument"])
+    if len(codes) != build.POOL_SIZE:
+        raise ValueError(f"{run} has {len(codes)} stocks on {day}, not {build.POOL_SIZE}")
+    return codes
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, required=True, help="Project root with data/ and runs/")
     parser.add_argument("--blend", default=BLEND_RUN)
     parser.add_argument("--store", type=Path, help="default <root>/data/factors-main/jq240_paper_alpha")
+    parser.add_argument("--pool-run", default=POOL_RUN)
     parser.add_argument("--year", type=int, default=2026)
     parser.add_argument("--day", default="2026-12-08")
     args = parser.parse_args()
@@ -88,10 +99,13 @@ def main() -> int:
     path.write_text(json.dumps(model), encoding="ascii")
     data = ROOT / "tests" / "data" / f"paper_parity_{args.day.replace('-', '')}.parquet"
     frame.to_parquet(data, index=False)
+    pool = pool_codes(args.root, args.pool_run, args.day)
+    build.PARITY_POOL.write_text("\n".join(pool) + "\n", encoding="ascii", newline="\n")
     seeds = [value for value in model["verify"].values() if isinstance(value, dict)]
     good = gap < 1e-5 and all(item["max_abs_vs_booster"] < 1e-9 and item["max_abs_vs_saved"] < 1e-6 for item in seeds)
     print(f"{path.relative_to(ROOT)} {path.stat().st_size / 1e6:.2f} MB, seeds' mean vs {args.blend}: {gap:.2g}")
     print(f"{data.relative_to(ROOT)} {len(frame)} stocks, {int(frame['gru'].notna().sum())} with a GRU score")
+    print(f"{build.PARITY_POOL.relative_to(ROOT)} {len(pool)} stocks of {args.pool_run}")
     print("OK" if good else "MISMATCH")
     return 0 if good else 1
 

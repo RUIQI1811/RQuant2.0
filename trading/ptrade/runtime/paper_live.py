@@ -1,7 +1,7 @@
 # Micro-cap pool + GRU/(jq240 + paper_alpha) live strategy (user's choice 2026-12-22): the GRU strategy above
 # (gru_live.py) with the jq240 score replaced by the mean of the jq240 + paper_alpha LightGBM seeds (PAPER_MODEL).
 # Backtest rules-pamc-gru-pa5-microcap_model-live200k-from2020; docs/factor-sets.md. microcap_live.py below keeps the
-# scores of the day's 300 smallest tradable stocks.
+# scores of the day's smallest tradable stocks (1000, POOL_SIZE in build_microcap_paper.py).
 #
 # The paper factors need the 1-minute bars of the last 20 trading days of every quoted main-board stock. The first plan
 # after a start fetches the past 19 days (paper_stats logs each) and keeps their statistics in memory; later plans only

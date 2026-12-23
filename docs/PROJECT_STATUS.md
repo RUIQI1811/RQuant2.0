@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-22（美西时间）。
+最后更新：2026-12-23（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -158,7 +158,8 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   **2026-12-08 用户决定换成「微盘池 + 模型」**：沪深主板能交易的最小 300 只里按合并分数选 top50、每天最多换 5（回测 `rules-r1-microcap_model-live200k`，20 万从 2020 年起 48.4%/1.46/-43.6%），实盘文件 `trading/ptrade/generated/microcap_blend_ptrade_live.py`（`trading/ptrade/README.md`「微盘池 + 模型」）。研究模块对账 2026-12-09 通过（AS_OF 2026-10-21：候选池 300/300、池内 top50 50/50）。数据更新到 2026-12-08 后（tag `r2`），20 万 top50 换 5 从 2020 年起：微盘池 + 合并版 43.0%/1.33/-43.6%，微盘池 + jq240 44.6%/1.38，纯微盘 38.1%/1.20，合并版 25.1%/0.89；10-22 至 12-08 微盘各版本约 -17%、合并版 -14.5%、主板等权 -7.4%。
   **2026-12-21 用户要求把打分换成 5 分钟线 GRU 和 jq240 各一半**（候选池和交易规则不变，回测 `rules-mc-grujqlive-microcap_model-live200k-from2020` 2022 年以后 50.5%/1.44/-40.7%，对实盘 44.1%/1.30，收益差 t 1.3）：PTrade 代码在 `trading/ptrade/build_microcap_gru.py`（`trading/ptrade/README.md`「微盘池 + GRU/jq240 各半」），研究模块对账还没跑，**对账通过前实盘不换**。
   **2026-12-22 用户要求把论文因子加入实盘**（知道实盘口径的提升在噪声内）：上一条里的 jq240 换成 jq240 + paper_alpha 的 5 个种子平均，其余不变
-  （回测 `rules-pamc-gru-pa5-microcap_model-live200k-from2020`）。PTrade 代码在 `trading/ptrade/build_microcap_paper.py`（`trading/ptrade/README.md` 最后一节），
+  （回测 `rules-pamc-gru-pa5-microcap_model-live200k-from2020`）。**2026-12-23 用户决定这一版的候选池用最小 1000 只**（回测 `poolsize-pool1-gru_paper-1000`，
+  2022 年以后 52.2%/1.48/-40.4%，和 300 只的差别在噪声内），现在的实盘保持 300 只。PTrade 代码在 `trading/ptrade/build_microcap_paper.py`（`trading/ptrade/README.md` 最后一节），
   研究模块对账还没跑，**对账通过前实盘不换**。
 
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）

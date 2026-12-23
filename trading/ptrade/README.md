@@ -137,11 +137,15 @@
 
 用户 2026-12-22 看过实盘口径的回测（2022 年以后 53.6%/1.49/-41.2%，只用 jq240 是 50.6%/1.44/-40.6%，日收益差 t 0.97，在噪声内）后，
 决定把论文因子加入实盘。和上一节相比只把 jq240 分数换成 jq240 + paper_alpha 的 LightGBM（267 列，5 个种子的每天 z 分数平均），
-GRU、百分位各半、微盘池、top50 每天最多换 5、09:21 竞价、收盘快照都不变。
+GRU、百分位各半、top50 每天最多换 5、09:21 竞价、收盘快照都不变。
+
+**候选池是最小 1000 只，不是 300 只**（用户 2026-12-23 决定，只改这一版；现在的实盘和上一节仍是 300 只）。筛选条件不变
+（20 日均成交额 ≥ 500 万、股价 ≥ 2 元、非 ST）。对应回测 `poolsize-pool1-gru_paper-1000`：2022 年以后 52.2%/1.48/-40.4%，和 300 只的差别在噪声内。
+只数由 `build_microcap_paper.py` 的 `POOL_SIZE` 决定，生成文件时替换，`runtime/microcap_live.py` 里共用的 300 不动。
 
 | 文件 | 用途 |
 | --- | --- |
-| `export_paper.py` → `models/lgb_paper_2026.json` | 2026 年窗口 5 个种子的树和标准化参数；同时写对账用的 `tests/data/paper_parity_20261208.parquet`（34 列因子值和三个分数） |
+| `export_paper.py` → `models/lgb_paper_2026.json` | 2026 年窗口 5 个种子的树和标准化参数；同时写对账用的 `tests/data/paper_parity_20261208.parquet`（34 列因子值和三个分数）和当天候选池名单 `tests/data/microcap_pool1000_20261208.txt` |
 | `runtime/paper_core.py` | 34 列论文因子当天的值（numpy），分钟线统计按天缓存，5 个种子打分 |
 | `runtime/paper_live.py` | 实盘打分：取分钟线，算论文因子，和 GRU 合并 |
 | `runtime/paper_parity.py` | 研究模块对账：AS_OF 2026-12-08，逐列比 34 个因子，再比分数、候选池和池内 top50 |
@@ -152,5 +156,5 @@ GRU、百分位各半、微盘池、top50 每天最多换 5、09:21 竞价、收
 - 20 列要用最近 20 个交易日全主板的 1 分钟线。策略启动后第一次打分要补前 19 天（每天约 31 次 `get_price`），算完的天留在内存里，
   中途失败下一个打分时间接着补；之后每天只取当天。PTrade 重启后要重新补。不到 90% 的股票有分钟线就报 `live.error`、不出计划。
 - 收盘快照多取涨跌停价（`up_px`、`down_px`），历史涨跌停价用 `get_price` 的 `high_limit`、`low_limit`。
-- 对账（待跑）：看 `factor.*` 每列的 `corr`、`compare.union.rank_corr`、`compare.blend.top50_overlap`、`compare.microcap_pool.stocks`、
+- 对账（待跑）：看 `factor.*` 每列的 `corr`、`compare.union.rank_corr`、`compare.blend.top50_overlap`、`compare.microcap_pool.stocks`（1000 只）、
   `compare.microcap.top50_overlap`，以及 `gru.minutes` 每天取分钟线的耗时。
