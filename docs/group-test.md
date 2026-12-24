@@ -14,12 +14,13 @@
 
 ## 标准
 
-**新标准（2026-12-23 晚起，所有因子组同一套），两条都满足才算有用：**
+**新标准（2026-12-24 起，所有因子组同一套），三条都满足才算有用：**
 
 1. 2022 年以后只看一次，Rank IC 差和前 10% 收益差的 t 都 ≥ 2；
-2. 2015 至 2021 年，两个差都大于 0。
+2. 其中 Rank IC 差的 t 还要过 Bonferroni 校正，次数是试过的全部因子组（见「多重检验」；到 2026-12-24 试过 13 组，下一组是第 14 组，要 t ≥ 2.91）；
+3. 2015 至 2021 年，两个差都大于 0。
 
-改过两次。最初（2026-12-23）主要看 2015 至 2021 年（Rank IC 差 t ≥ 3、前 10% 收益差 t ≥ 2），2022 年以后只要求大于 0。先是 RD-Agent 的 66 个因子
+改过三次，第 2 条是用户 2026-12-24 要求控制多重检验后加的。前两次：最初（2026-12-23）主要看 2015 至 2021 年（Rank IC 差 t ≥ 3、前 10% 收益差 t ≥ 2），2022 年以后只要求大于 0。先是 RD-Agent 的 66 个因子
 在挑选它们的那几年 t 很高、2022 年以后看不出作用，用户同意对先挑过的因子改看 2022 年以后。接着没有挑过的 `hf_min` 也是一样
 （2015 至 2021 年 t 11.4、8.1，2022 年以后 0.6、0.5），说明问题是因子在近年失效，不只是挑选造成的，所以所有因子组都改看 2022 年以后（用户 2026-12-23 同意）。
 `hf_min` 按最初的标准算通过，这个结果照记，但不加进研究用的因子集。
@@ -31,11 +32,35 @@
 ## 怎么跑
 
 ```powershell
-python scripts/analysis/group_test.py --base <不加的 5 个 run> --new <加的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/<名字>/group_test
+python scripts/analysis/group_test.py --group <名字> --base <不加的 5 个 run> --new <加的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/<名字>/group_test
 ```
 
-`--base` 和 `--new` 要给做过报告的目录（例如 `<run>-top50-drop5`），因为旧标准要读里面的 `portfolio.parquet`；
+跑之前先把这组写进 `docs/group-trials.csv`，没登记的 `--group` 会报错。`--base` 和 `--new` 要给做过报告的目录（例如 `<run>-top50-drop5`），因为旧标准要读里面的 `portfolio.parquet`；
 只有预测、没有报告的 run 目录会报错。
+
+## 多重检验
+
+用户 2026-12-24 要求用 Bonferroni、BH 和 White's Reality Check 控制试得多带来的假阳性。三种方法各管一关（分工由 Claude 定，在任何新因子组测试之前写死）：
+
+| 关 | 方法 | 检验次数怎么算 | 标准 |
+| --- | --- | --- | --- |
+| 单因子粗筛 | BH | 所有算过 Rank IC 的候选，没过的也算；用同一段年份的几轮挖掘合在一起算 | 在原来的粗筛之外，q ≤ 5% |
+| 整组判定 | Bonferroni | `docs/group-trials.csv` 的行数，一组因子配一个基准算一次，换子集也算 | Rank IC 差双侧 5% ÷ 组数 |
+| 从几个方案里挑最好的（参数、模型、组合规则、换新还是两个都留） | White's Reality Check | 所有试过的方案，放弃的也要放进去 | 最好的那个对基准的日净收益差 p < 5% |
+
+- 按类拆分不用改：六类用的 t ≥ 3 比 Bonferroni 的 2.64 还严。新旧因子两两比较也用 t ≥ 3，超过 18 对时脚本自动按 Bonferroni 提高。
+- 前 10% 收益差仍是 t ≥ 2，不跟着组数提高：完全没用的一组能混进来的概率，由 Rank IC 那一条已经控制在 5%；收益差误差大，2022 年以后要每年差约 5%
+  才到 2.9，提高以后真有用的也很难过。代价是：Rank IC 真有提升、收益其实没有的组，这一条挡得不严，要靠换实盘那一关。
+- 每组在开跑之前登记，漏登记会低估次数。没算进去的：2026-11 以前在 `sh_main`、`csi300` 上比过的因子集，和「整套换掉」的比较。
+- BH 只挡「其实没有预测力」的因子，挡不住 2021 年以后失效的，也挡不住读未来数据的，那些由别的检查管。
+  BH 在因子之间负相关时不严格成立，脚本同时报告任何相关下都成立的 BY 值 `q_by`，只作参考。
+- White's Reality Check 用平稳自助法（平均块长 10 天，5000 次）。加进很多很差的方案会让它变得保守，不要拿它凑数。
+
+```powershell
+python scripts/analysis/multiple_testing.py bh <每轮的 rquant_ic_log.jsonl> --output runs/factor_sets/<名字>/bh.csv
+python scripts/analysis/multiple_testing.py bonferroni
+python scripts/analysis/multiple_testing.py reality-check --base <基准 run> --candidates <所有试过的 run> --start 2022-01-01
+```
 
 ## 新旧因子相关 ≥ 0.7，留哪个
 
@@ -43,13 +68,13 @@ python scripts/analysis/group_test.py --base <不加的 5 个 run> --new <加的
 新因子**四条都满足**才有资格替换旧的，否则留旧的、去掉新的，因为换因子要重训，实盘也要重新对账：
 
 1. 自己过粗筛：|Rank IC| ≥ 0.01，最多 1 年反向；
-2. 逐日 Rank IC（各按自己的方向取正）比旧的高，差的 Newey-West t ≥ 3；
+2. 逐日 Rank IC（各按自己的方向取正）比旧的高，差的 Newey-West t ≥ 3（一次比超过 18 对时更高，见「多重检验」）；
 3. 最近三年（2019 至 2021 年）也比旧的高，用来挡掉正在衰减的；
 4. 旧因子有值的地方，新因子至少 95% 也有值。
 
 一个新因子和几个旧因子都相关 ≥ 0.7 时，要比每一个都好。有资格替换的，一轮合在一起跑 5 个种子，比三种：只用旧的、换成新的、两个都留。
 这些因子是按 2015 至 2021 年挑的，按上面的新标准，和「只用旧的」比：都没过就留旧的；只有一种过就用那种；
-两种都过时用「换成新的」，除非「两个都留」比它的 Rank IC 差也有 t ≥ 2。
+两种都过时用「换成新的」，除非「两个都留」比它的 Rank IC 差也有 t ≥ 2。「换成新的」和「两个都留」在 `docs/group-trials.csv` 里各记一行。
 
 ```powershell
 python scripts/factor_selection/compare_pairs.py --new <新因子集> --old jq240 paper_alpha --output runs/factor_sets/<名字>/pairs.csv

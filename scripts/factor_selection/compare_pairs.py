@@ -12,7 +12,8 @@ column's own mean, and the difference, new minus old, is taken day by day. The n
 the old one when all of these hold (fixed on 2026-12-23, see ``docs/group-test.md``):
 
 * it passes the coarse screen on its own: |mean Rank IC| >= 0.01, at most one year with the other sign;
-* the mean difference is above zero with a Newey-West t >= 3;
+* the mean difference is above zero with a Newey-West t >= 3, or more when over 18 pairs are compared
+  (Bonferroni);
 * the difference over the last three of the years is above zero;
 * it has a value on at least 95% of the member rows on which the old column has one.
 
@@ -31,6 +32,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
 from group_test import newey_west  # noqa: E402
+from multiple_testing import bonferroni_t  # noqa: E402
 from rolling_screen import UNIVERSE, load_block, load_targets  # noqa: E402
 
 from rquant.factors.rolling_screen import column_key, correlation_sum, masked_pearson, rank_pct  # noqa: E402
@@ -79,8 +81,10 @@ def judge_pairs(ic: pd.DataFrame, correlation: np.ndarray, coverage: np.ndarray,
     signed = ic * np.sign(ic.mean())
     yearly = signed.groupby(signed.index.year).mean()
     strong = (signed.mean() >= MIN_RANK_IC) & ((yearly <= 0).sum() <= MAX_FLIPPED_YEARS)
+    pairs = list(zip(*np.nonzero(np.abs(correlation) >= MAX_CORRELATION), strict=True))
+    min_t = max(MIN_T, bonferroni_t(max(len(pairs), 1)))
     rows = []
-    for i, j in zip(*np.nonzero(np.abs(correlation) >= MAX_CORRELATION), strict=True):
+    for i, j in pairs:
         a, b = signed[new[i]], signed[old[j]]
         gap = (a - b).dropna()
         mean, _, t = newey_west(gap)
@@ -90,7 +94,7 @@ def judge_pairs(ic: pd.DataFrame, correlation: np.ndarray, coverage: np.ndarray,
             "new": new[i], "old": old[j], "correlation": correlation[i, j], "rank_ic_new": a.mean(),
             "rank_ic_old": b.mean(), "difference": mean, "t": t, "recent_difference": recent,
             "relative_coverage": share, "new_passes_screen": bool(strong[new[i]]),
-            "better": bool(strong[new[i]] and mean > 0 and t >= MIN_T and recent > 0
+            "better": bool(strong[new[i]] and mean > 0 and t >= min_t and recent > 0
                            and share >= MIN_RELATIVE_COVERAGE),
         })
     table = pd.DataFrame(rows, columns=["new", "old", "correlation", "rank_ic_new", "rank_ic_old", "difference", "t",

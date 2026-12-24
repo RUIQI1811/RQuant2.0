@@ -2,7 +2,7 @@
 
 Usage, from the project root (each run is a folder under ``runs/walk-forward``):
 
-    python scripts/analysis/group_test.py --base RUN [RUN ...] --new RUN [RUN ...]
+    python scripts/analysis/group_test.py --group NAME --base RUN [RUN ...] --new RUN [RUN ...]
         [--base-blend RUN --new-blend RUN] [--output runs/factor_sets/<name>/group_test]
 
 ``--base`` and ``--new`` list the runs without and with the group, in the same seed order. Their predictions are
@@ -11,8 +11,9 @@ open after, no costs; stocks without one are dropped before the top is chosen), 
 the Rank IC, and the mean label of the ``TOP_SHARE`` highest scores. The verdicts use the daily differences, new minus
 base, and their Newey-West t; see ``docs/group-test.md``:
 
-* new rule (since 2026-12-23): both differences are above zero in 2015-2021 and have t >= 2 from 2022 on, looked at
-  once;
+* new rule (since 2026-12-24): both differences are above zero in 2015-2021; from 2022 on, looked at once, both have
+  t >= 2, and the Rank IC's t also passes Bonferroni over every group ever tried (the rows of
+  ``docs/group-trials.csv``, where ``--group`` must be entered before its runs start);
 * old rule (needs ``--base-blend`` and ``--new-blend``, reported top50/drop5 like every seed run): from 2022 on the net
   annual return is higher for every seed pair, and the blends' daily net return difference has t >= 2.
 """
@@ -29,6 +30,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from blend_runs import KEYS, blend  # noqa: E402
+from multiple_testing import LEDGER, bonferroni_t, tried_groups  # noqa: E402
 
 NW_LAG = 5
 TOP_SHARE = 0.10
@@ -81,11 +83,12 @@ def differences(daily: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(table).set_index(["metric", "window"])
 
 
-def new_rule(table: pd.DataFrame) -> bool:
+def new_rule(table: pd.DataFrame, tests: int) -> bool:
+    """``tests``: how many groups were tried in all, this one included."""
     return bool(
         table.loc[("rank_ic", "2015-2021"), "difference"] > 0
         and table.loc[("top", "2015-2021"), "difference"] > 0
-        and table.loc[("rank_ic", "2022+"), "t"] >= 2
+        and table.loc[("rank_ic", "2022+"), "t"] >= max(2.0, bonferroni_t(tests))
         and table.loc[("top", "2022+"), "t"] >= 2
     )
 
@@ -132,6 +135,7 @@ def load_labels(root: Path, years: range) -> pd.DataFrame:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", default=".")
+    parser.add_argument("--group", required=True, help="the group's name in docs/group-trials.csv")
     parser.add_argument("--base", nargs="+", required=True)
     parser.add_argument("--new", nargs="+", required=True)
     parser.add_argument("--base-blend")
@@ -143,6 +147,9 @@ def main() -> None:
     if bool(args.base_blend) != bool(args.new_blend):
         parser.error("--base-blend and --new-blend go together")
     root = Path(args.root).resolve()
+    tried = tried_groups(root)
+    if args.group not in set(tried["group"]):
+        parser.error(f"enter {args.group} in {LEDGER.as_posix()} first, so that it counts as tried")
     runs = root / "runs" / "walk-forward"
     base, new = [runs / run for run in args.base], [runs / run for run in args.new]
     scores = []
@@ -153,8 +160,10 @@ def main() -> None:
     years = scores[0]["datetime"].dt.year
     daily = daily_metrics(*scores, load_labels(root, range(years.min(), years.max() + 1)))
     table = differences(daily)
+    bar = max(2.0, bonferroni_t(len(tried)))
     lines = [f"days {len(daily)}, {daily.index[0].date()} to {daily.index[-1].date()}", table.to_string(),
-             f"NEW RULE: {'PASS' if new_rule(table) else 'FAIL'}"]
+             f"{len(tried)} groups tried, so the Rank IC needs t >= {bar:.2f} from 2022 on",
+             f"NEW RULE: {'PASS' if new_rule(table, len(tried)) else 'FAIL'}"]
     if args.base_blend:
         net, passed = net_comparison(base, new, runs / args.base_blend, runs / args.new_blend)
         lines += [net.to_string(), f"OLD RULE: {'PASS' if passed else 'FAIL'}"]

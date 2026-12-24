@@ -21,7 +21,9 @@ screen rejects a new factor when
   screen on purpose: LightGBM combines factors that are weak alone, so whether the kept ones help is decided by a
   walk-forward with all of them. Limits on the Rank IC IR (mean over standard deviation of the daily values,
   ``RQUANT_MIN_RANKIC_IR``) and on the IC (``RQUANT_MIN_ABS_IC``, same sign as the Rank IC) are off by default. Only
-  days on which a stock is a member of the universe count (``RQUANT_MEMBERS``).
+  days on which a stock is a member of the universe count (``RQUANT_MEMBERS``). Every factor measured here, kept or
+  not, is appended to ``RQUANT_IC_LOG`` with the t of its Rank IC: after the round,
+  ``scripts/analysis/multiple_testing.py bh`` corrects the kept ones for all the tries.
 
 Reference values are read from ``RQUANT_REFERENCE_FACTORS`` (default
 ``git_ignore_folder/rquant_reference_factors.parquet`` under the directory RD-Agent runs from); they hold a sample
@@ -30,6 +32,7 @@ of trading days, and correlations are measured on those days. It only needs pand
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -62,6 +65,9 @@ DEFAULT_MAX_FLIPPED_YEARS = 1
 # is only forgiven when at least this many years were measured.
 MIN_YEAR_DAYS = 60
 MIN_YEARS_FOR_FLIP = 5
+DEFAULT_IC_LOG = Path("git_ignore_folder") / "rquant_ic_log.jsonl"
+# Lags of the Newey-West t, as in scripts/analysis/group_test.py.
+NW_LAG = 5
 DEFAULT_LABEL_DATA = Path("git_ignore_folder") / "factor_implementation_source_data" / "daily_pv.h5"
 # The universe's point-in-time members (a Qlib instruments file: code, first day, last day), put there by the setup
 # script. daily_pv.h5 has every row of any stock that was ever a member, including its ST and pre-entry days; measured
@@ -152,6 +158,7 @@ def screen_new_factors(
         if label is not None:
             stats = standalone_ic(new[column], label)
             failure = standalone_failure(stats)
+            log_ic(column, stats, failure)
             if failure:
                 rejected.append(f"{column}: {failure} ({describe_ic(stats)})")
                 continue
@@ -274,8 +281,28 @@ def standalone_ic(values: Any, label: Any) -> dict[str, Any]:
         "ic": float(ic.mean()),
         "rank_ic": float(rank_ic.mean()),
         "rank_ic_ir": float(rank_ic.mean() / deviation) if deviation > 0 else 0.0,
+        "rank_ic_t": newey_west_t(rank_ic.to_numpy()),
         "rank_ic_by_year": {int(year): float(value) for year, value in by_year.items()},
     }
+
+
+def newey_west_t(values: Any, lag: int = NW_LAG) -> float:
+    """t of the mean of a daily series, its error allowing for autocorrelation (Bartlett weights)."""
+    centred = values - values.mean()
+    variance = centred @ centred
+    for step in range(1, min(lag, len(values) - 1) + 1):
+        variance += 2.0 * (1.0 - step / (lag + 1)) * (centred[step:] @ centred[:-step])
+    return float(values.sum() / variance**0.5) if variance > 0 else float("nan")
+
+
+def log_ic(name: str, stats: dict[str, Any], failure: str | None) -> None:
+    """Append one measured factor to the round's log, whether it is kept or not."""
+    path = Path(os.environ.get("RQUANT_IC_LOG", DEFAULT_IC_LOG)).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"factor": name, "days": stats.get("days", 0), "rank_ic": stats.get("rank_ic"),
+           "t": stats.get("rank_ic_t"), "passes_screen": failure is None}
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(row) + "\n")
 
 
 def standalone_failure(stats: dict[str, Any]) -> str | None:

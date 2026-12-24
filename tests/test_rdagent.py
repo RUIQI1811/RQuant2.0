@@ -381,6 +381,28 @@ class StandaloneICTests(unittest.TestCase):
         flipped = dict(good, rank_ic_by_year={2019: -0.05, 2020: 0.2, 2021: 0.2})
         self.assertIn("other sign in 2019", standalone_failure(flipped))
 
+    def test_rejected_factors_are_logged_with_their_t(self) -> None:
+        import json
+        from unittest import mock
+
+        import pandas as pd
+
+        from rquant.integrations import rdagent_novelty as novelty
+
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "log.jsonl"
+            settings = {"RQUANT_STANDALONE_IC": "1", "RQUANT_IC_LOG": str(log), "RQUANT_LEAK_CHECK": "0"}
+            with mock.patch.dict("os.environ", settings), \
+                    mock.patch.object(novelty, "load_label", lambda: self.label), \
+                    mock.patch.object(novelty, "load_reference", lambda: None):
+                kept, _ = novelty.screen_new_factors(pd.DataFrame({"good": self.good, "noise": self.noise}))
+            rows = {row["factor"]: row for row in map(json.loads, log.read_text(encoding="utf-8").splitlines())}
+        self.assertEqual(["good"], list(kept.columns))
+        self.assertTrue(rows["good"]["passes_screen"])
+        self.assertGreater(rows["good"]["t"], 10)
+        self.assertFalse(rows["noise"]["passes_screen"])
+        self.assertLess(abs(rows["noise"]["t"]), 4)
+
     def test_one_year_of_seven_may_have_the_other_sign(self) -> None:
         from rquant.integrations.rdagent_novelty import standalone_failure
 

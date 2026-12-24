@@ -35,24 +35,28 @@ def test_better_scores_pass_the_new_rule_and_equal_scores_fail():
     better = (label * 0.5 + noise[0]).rename("score").reset_index()
     labels = label.reset_index()
     table = gt.differences(gt.daily_metrics(base, better, labels))
-    assert gt.new_rule(table)
-    assert not gt.new_rule(gt.differences(gt.daily_metrics(better, base, labels)))
+    assert gt.new_rule(table, 13)
+    assert not gt.new_rule(gt.differences(gt.daily_metrics(better, base, labels)), 13)
     same = gt.daily_metrics(base, base, labels)
     assert np.allclose(same["rank_ic_new"], same["rank_ic_base"])
-    assert not gt.new_rule(gt.differences(same))
+    assert not gt.new_rule(gt.differences(same), 13)
 
 
 # Break caught: a group that only worked before 2022 passes (hf_min: t 11.4 and 8.1 in 2015-2021, 0.6 and 0.5 since).
 def test_a_group_that_faded_after_2021_fails():
     index = pd.MultiIndex.from_product([["rank_ic", "top"], list(gt.WINDOWS)], names=["metric", "window"])
     table = pd.DataFrame({"difference": 0.001, "t": 10.0}, index=index)
-    assert gt.new_rule(table)
+    assert gt.new_rule(table, 1)
     table.loc[("top", "2022+"), "t"] = 1.9
-    assert not gt.new_rule(table)
+    assert not gt.new_rule(table, 1)
     table["t"] = 2.0
-    assert gt.new_rule(table)
+    assert gt.new_rule(table, 1)
+    # The same evidence is not enough once many groups were tried.
+    assert not gt.new_rule(table, 13)
+    table.loc[("rank_ic", "2022+"), "t"] = 2.9
+    assert gt.new_rule(table, 13)
     table.loc[("rank_ic", "2015-2021"), "difference"] = -0.001
-    assert not gt.new_rule(table)
+    assert not gt.new_rule(table, 13)
 
 
 def test_daily_metrics_drop_unlabelled_stocks_and_use_the_top_tenth():

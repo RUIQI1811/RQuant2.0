@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-23（美西时间）。
+最后更新：2026-12-24（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -115,6 +115,9 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   Rank IC 差 2015 至 2021 年 t 11.4、2022 年以后 t 0.57，**分钟线因子在 2022 年以后看不出作用，不加**；它按最初的标准（2022 年以后只要求为正）算通过，
   标准因此改严（`blend5-jq240_paper_alpha_hf_min-seeds42-46`，细节见 `docs/factor-sets.md`）。同一文档还写死了「新旧因子相关 ≥ 0.7 留哪个」（`scripts/factor_selection/compare_pairs.py`）和
   「整组有用以后按类拆」（`scripts/analysis/class_test.py`，`walk-forward --exclude-factors`）；第一次用在 `paper_alpha`（六类 × 5 个种子），正在跑。
+  2026-12-24 按用户要求加了多重检验校正：单因子粗筛用 BH，整组判定用 Bonferroni（试过的组登记在 `docs/group-trials.csv`，已有 13 组，下一组 Rank IC 差要 t ≥ 2.91），
+  从多个方案里挑最好的用 White's Reality Check（`scripts/analysis/multiple_testing.py`）。`paper_alpha` 的 Rank IC 差 t 4.95，校正后仍通过；
+  它的前 10% 收益差 t 2.47，如果这一项也校正就不够 2.89。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
