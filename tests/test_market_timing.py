@@ -9,7 +9,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "analysis"))
 
 from market_timing import FEE, as_known, hold_between, simulate  # noqa: E402
-from market_timing_long import exposure, hmm_probability, hysteresis, low_lag_trend  # noqa: E402
+from market_timing_long import exposure, hmm_probability, hysteresis, low_lag_trend, whole_cases  # noqa: E402
 
 
 def test_exit_at_the_open_keeps_the_overnight_move_and_unsellable_shares():
@@ -46,3 +46,18 @@ def test_negative_weight_uses_the_signal_upside_down():
     rank = pd.DataFrame({"a": up, "b": 1 - up}, pd.bdate_range("2020-01-01", periods=400))
     dynamic, switch = exposure(rank, pd.Series({"a": 0.2, "b": -0.1}))
     assert dynamic.iloc[-1] == 1 and switch.iloc[0] == 0 and switch.iloc[-1] == 1
+
+
+def test_whole_sample_pick_keeps_real_signals_and_trades_the_day_after():
+    rng = np.random.default_rng(3)
+    days = pd.bdate_range("2015-01-01", periods=1500)
+    state = pd.Series(np.repeat(rng.integers(0, 2, 50), 30), days)
+    market = (state - 0.5) * 0.01 + rng.normal(0, 0.002, 1500)
+    ahead = market.rolling(20).sum().shift(-20).ffill().rank(pct=True)
+    rank = pd.DataFrame({"good": ahead, "bad": 1 - ahead.shift(3).bfill()})
+    target, picks = whole_cases(rank, market)
+    assert list(picks["P"].index) == ["good"] and picks["S"].index.tolist() == ["good"]  # "bad" is a near-copy
+    friday = target.index[target.index.weekday == 4][100]
+    switch = (rank["good"] > 0.5).astype(float)
+    after = target["Pe-B"].loc[friday:].iloc[1:6]
+    assert after.eq(switch[friday]).all()

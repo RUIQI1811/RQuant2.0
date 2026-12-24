@@ -6,11 +6,12 @@ Usage (project root, rquant environment):
     python scripts/analysis/market_timing_long.py test --root .    # 8 processes, a minute or two
     python scripts/analysis/market_timing_long.py robust --root .
     python scripts/analysis/market_timing_long.py screen --root .  # pick useful signals yearly, combine
+    python scripts/analysis/market_timing_long.py whole --root .   # pick once on 2000 to now (in-sample), combine
 
 Rules, parameters and the pass criterion were fixed before any result in ``runs/rules/market-timing/plan2.md`` and
-``plan3.md`` (``plan4.md`` for the screen). ``runs/rules/market-timing/fetch_early.py`` downloaded the bars before
-2008-05-12. Published rules follow the broker reports replicated in github.com/hugo2046/QuantsPlaybook and the papers
-named in the plan.
+``plan3.md`` (``plan4.md`` and ``plan5.md`` for the screens). ``fetch_early.py`` in the same folder downloaded the bars
+before 2008-05-12. Published rules follow the broker reports replicated in github.com/hugo2046/QuantsPlaybook and the
+papers named in the plan.
 """
 
 from __future__ import annotations
@@ -35,11 +36,11 @@ DAILY_RULES = ("RS", "LL", "AL", "BB", "DI", "CK", "UD", "M5", "VE", "PV", "HM")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("panel", "test", "robust", "screen"))
+    parser.add_argument("command", choices=("panel", "test", "robust", "screen", "whole"))
     parser.add_argument("--root", default=".")
     args = parser.parse_args()
     root = Path(args.root).resolve()
-    commands = {"panel": _panel, "test": _test, "robust": _robust, "screen": _screen}
+    commands = {"panel": _panel, "test": _test, "robust": _robust, "screen": _screen, "whole": _whole}
     commands[args.command](root, root / "runs" / "rules" / "market-timing")
 
 
@@ -471,12 +472,21 @@ def exposure(rank: pd.DataFrame, weight: pd.Series) -> tuple[pd.Series, pd.Serie
     return (score.expanding(250).rank(pct=True) * 10).round() / 10, (score > 0.5).astype(float)
 
 
-def _screen(root: Path, out: Path) -> None:
-    daily = pd.read_parquet(out / "long.parquet")
+def percentiles(daily: pd.DataFrame, out: Path) -> tuple[pd.DataFrame, pd.Series]:
+    """Every signal as a percentile of its own past, and the market return over the next 20 days."""
     x, on, dynamic = signals(daily, pd.read_parquet(out / "long_sector.parquet"), out)
     raw = pd.concat([x, dynamic, on[[c for c in on if c not in x and c not in dynamic]]], axis=1)
     rank = raw.loc["1997":].expanding(250).rank(pct=True)
-    ahead = np.log1p(daily["main"]).rolling(HORIZON).sum().shift(-HORIZON).reindex(rank.index)
+    return rank, next_return(daily["main"]).reindex(rank.index)
+
+
+def next_return(daily: pd.Series) -> pd.Series:
+    return np.log1p(daily).rolling(HORIZON).sum().shift(-HORIZON)
+
+
+def _screen(root: Path, out: Path) -> None:
+    daily = pd.read_parquet(out / "long.parquet")
+    rank, ahead = percentiles(daily, out)
     spans = {"98-04": ("1998", "2004"), "05-14": ("2005", "2014"), "15-21": ("2015", "2021"), "22+": ("2022", "2026")}
     ics = {}
     for name, (a, b) in ({"all": ("1998", "2026")} | spans).items():
@@ -526,16 +536,24 @@ def _screen(root: Path, out: Path) -> None:
     hindsight = useful(rank, ahead, True).query("kept")["ic"]
     cheat = pd.DataFrame(dict(zip(("cheat-D", "cheat-B"), exposure(rank, np.sign(hindsight)), strict=True)))
     everything = target.join(hold_between(cheat, "W").shift(1)).loc["2005-02":]
-    live = pd.read_parquet(out / "panel.parquet").loc["2015":END].dropna(subset=["strat", "strat_night"])
-    main_board = daily.loc["2005-02":END].rename(columns={"main": "strat", "night": "strat_night"})
     print("\npicked with hindsight:", hindsight.round(2).to_dict())
-    for title, d, years in (
-        ("main board", main_board, ("2005", "2015", "2022")), ("live micro-cap", live, ("2015", "2022"))
-    ):
-        w = everything.reindex(d.index)
+    strict = against_constant_share(everything, daily, out, ("2005", "2015", "2022"))
+    print("pass with the 2015+ condition:", [c for c in table.index[table["pass"]] if strict[c]])
+
+
+def against_constant_share(target: pd.DataFrame, daily: pd.DataFrame, out: Path, years: tuple[str, ...]) -> pd.Series:
+    """Print every case next to a constant share of the same volatility, on the main board and on the live-style run.
+
+    Returns whether a case beats full by 0.1 Sharpe, and the constant share by return, on the main board since 2015.
+    """
+    live = pd.read_parquet(out / "panel.parquet").loc["2015":END].dropna(subset=["strat", "strat_night"])
+    main_board = daily.loc[target.index[0]:END].rename(columns={"main": "strat", "night": "strat_night"})
+    tables = []
+    for title, d, starts in (("main board", main_board, years), ("live micro-cap", live, ("2015", "2022"))):
+        w = target.reindex(d.index)
         r = pd.DataFrame(simulate(w.to_numpy(), d)[0], d.index, w.columns)
         rows = {}
-        for year in years:
+        for year in starts:
             hold = d["strat"].loc[year:]
             rows["full", year] = [*metrics(hold), 1.0, np.nan, np.nan]
             for case in w:
@@ -543,12 +561,74 @@ def _screen(root: Path, out: Path) -> None:
                 share = mine.std() / hold.std()
                 rows[case, year] = [*metrics(mine), share, metrics(hold * share)[0], slope_mean_t(mine - hold * share)]
         columns = ["ann", "sharpe", "mdd", "same-vol share", "its ann", "t of difference"]
-        print(f"\n{title}\n" + pd.DataFrame(rows, index=columns).T.unstack().round(2).to_string())
-        if title == "main board":
-            now = pd.DataFrame(rows, index=columns).T.unstack()
-            strict = now["sharpe"]["2015"] >= now["sharpe"]["2015"]["full"] + 0.1
-            strict &= now["ann"]["2015"] > now["its ann"]["2015"]
-            print("pass with the 2015+ condition:", [c for c in table.index[table["pass"]] if strict[c]])
+        tables.append(pd.DataFrame(rows, index=columns).T.unstack())
+        print(f"\n{title}\n" + tables[-1].round(2).to_string())
+    since = tables[0].xs("2015", axis=1, level=1)
+    return (since["sharpe"] >= since["sharpe"]["full"] + 0.1) & (since["ann"] > since["its ann"])
+
+
+def whole_cases(rank: pd.DataFrame, market: pd.Series) -> tuple[pd.DataFrame, dict[str, pd.Series]]:
+    """Pick once on every day of ``market`` and hold that pick over the same days: in-sample on purpose."""
+    cases, picks = {}, {}
+    ahead = next_return(market)
+    for sign in "PS":
+        chosen = useful(rank.loc[market.index], ahead, sign == "S").query("kept")["ic"].astype(float)
+        picks[sign] = chosen
+        for how, weight in (("e", np.sign(chosen)), ("i", chosen)):
+            pair = exposure(rank, weight) if len(chosen) else (pd.Series(1.0, rank.index),) * 2
+            cases |= {f"{sign}{how}-{kind}": values for kind, values in zip("DB", pair, strict=True)}
+    return hold_between(pd.DataFrame(cases), "W").shift(1).loc[market.index], picks
+
+
+def whole_shifted(job: tuple[pd.DataFrame, pd.DataFrame, np.ndarray]) -> list[tuple]:
+    """Pick, combine and backtest again with the market moved round its own history by each number of days."""
+    rank, d, offsets = job
+    found = []
+    for k in offsets:
+        moved = d.copy()
+        columns = ["strat", "strat_night", "stuck"]
+        moved[columns] = np.roll(d[columns].to_numpy(), int(k), axis=0)
+        target, picks = whole_cases(rank, moved["strat"])
+        r = simulate(target.fillna(1.0).to_numpy(), moved)[0]
+        found.append((len(picks["P"]), len(picks["S"]), *masked_sharpe(r, np.ones_like(r, dtype=bool))))
+    return found
+
+
+def _whole(root: Path, out: Path) -> None:
+    daily = pd.read_parquet(out / "long.parquet")
+    rank, _ = percentiles(daily, out)
+    d = daily.loc[START:END].rename(columns={"main": "strat", "night": "strat_night"})
+    now, ahead = rank.loc[d.index], next_return(d["strat"])
+    table = useful(now, ahead, True).rename(columns={"kept": "kept S"}).astype({"kept S": bool})
+    table["kept P"] = useful(now, ahead, False)["kept"].astype(bool)
+    table["high"] = [ahead[now[c] > 2 / 3].mean() for c in table.index]
+    table["low"] = [ahead[now[c] <= 1 / 3].mean() for c in table.index]
+    table["from"] = [now[c].first_valid_index().strftime("%Y-%m") for c in table.index]
+    print(table.sort_values("t", key=lambda t: -t.astype(float).abs()).map(
+        lambda v: round(v, 3) if isinstance(v, float) else v).to_string())
+    print("mean 20-day return", round(ahead.mean(), 4))
+    target, picks = whole_cases(rank, d["strat"])
+    print({k: v.round(2).to_dict() for k, v in picks.items()}, "\n")
+    judged, returns = judge(target, daily, out, "whole")
+    strict = against_constant_share(target, daily, out, ("2000", "2015", "2022"))
+
+    offsets = np.linspace(0.03 * len(d), 0.97 * len(d), 1000).astype(int)
+    with ProcessPoolExecutor(8) as pool:
+        jobs = [(rank, d, chunk) for chunk in np.array_split(offsets, 40)]
+        null = pd.DataFrame([row for part in pool.map(whole_shifted, jobs) for row in part],
+                            columns=["picked P", "picked S", *target])
+    null.to_csv(out / "whole_null.csv", index=False)
+    ours = judged["sh"].astype(float)
+    best = null[list(target)].max(axis=1)
+    print("\npicking again on a market moved round its history, 1000 times")
+    print(null.describe(percentiles=[0.05, 0.5, 0.95]).round(3).to_string())
+    print("best of 8 by luck:", best.quantile([0.05, 0.5, 0.95]).round(3).to_dict())
+    p = pd.DataFrame({"own p": [(1 + (null[c] >= ours[c]).sum()) / 1001 for c in target],
+                      "p of 8": [(1 + (best >= ours[c]).sum()) / 1001 for c in target]}, list(target))
+    print(p.round(3).to_string())
+    base = judged["sh"] >= judged["full sh"] + 0.1
+    base &= (judged["worse"] <= 1) & (judged["mdd"] > judged["full mdd"])
+    print("pass:", [c for c in target if base[c] and strict[c] and p.loc[c, "p of 8"] < 0.05])
 
 
 if __name__ == "__main__":
