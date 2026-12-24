@@ -53,7 +53,7 @@ def _panel(root: Path, out: Path) -> None:
         bars = bars[on_board(bars["instrument"], "main")]
         bars["member"] = universe_mask(bars, "main").to_numpy(dtype=bool)
         value = pd.read_parquet(root / f"data/canonical/reference/daily_basic/year={year}/data.parquet",
-                                columns=["datetime", "instrument", "total_mv"])
+                                columns=["datetime", "instrument", "total_mv", "pb"])
         value = value.drop_duplicates(["datetime", "instrument"], keep="last")
         for frame in (bars, value):
             frame["datetime"] = pd.to_datetime(frame["datetime"])
@@ -84,6 +84,7 @@ def _panel(root: Path, out: Path) -> None:
     held = member.shift(1, fill_value=False) & returns.abs().le(0.25)
     returns = returns.where(held)
     long_trend = filled > filled.rolling(160).mean()
+    traded, book = amount.where(member), panel("pb")
     daily = pd.DataFrame({
         "main": equal_weight(member, close), "micro": equal_weight(micro, close),
         "micro_night": equal_weight(micro, open_.where(close.notna())),
@@ -95,8 +96,10 @@ def _panel(root: Path, out: Path) -> None:
         "trend_main": (long_trend & member).sum(axis=1) / count,
         "trend_micro": (long_trend & micro).sum(axis=1) / micro.sum(axis=1).clip(lower=1),
         "micro_amount": amount.where(micro).sum(axis=1),
-        "micro_share": amount.where(micro).sum(axis=1) / amount.where(member).sum(axis=1),
-    })
+        "micro_share": amount.where(micro).sum(axis=1) / traded.sum(axis=1),
+        "micro_pb": book.where(micro).median(axis=1) / book.where(member).median(axis=1),
+        "micro_breadth": ((filled > filled.rolling(20).mean()) & micro).sum(axis=1) / micro.sum(axis=1).clip(lower=1),
+    }).join(leaders_share(traded))
     run = root / "runs" / "walk-forward" / RUN
     portfolio = pd.read_parquet(run / "portfolio.parquet").set_index("datetime")
     portfolio.index = pd.to_datetime(portfolio.index)
@@ -118,6 +121,12 @@ def _panel(root: Path, out: Path) -> None:
     sectors = pd.DataFrame({str(int(c)): returns.where(sector == c).mean(axis=1) for c in codes})
     sectors.to_parquet(out / "sector.parquet")
     print(daily.describe().T.to_string())
+
+
+def leaders_share(amount: pd.DataFrame) -> pd.DataFrame:
+    """Share of each day's turnover in its 1, 3, 5, 10 and 20 percent most traded stocks."""
+    place, total = amount.rank(axis=1, pct=True), amount.sum(axis=1)
+    return pd.DataFrame({f"crowd{n}": amount.where(place > 1 - n / 100).sum(axis=1) / total for n in (1, 3, 5, 10, 20)})
 
 
 def _flow(root: Path, out: Path) -> None:

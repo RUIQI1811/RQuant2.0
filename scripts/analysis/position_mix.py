@@ -69,14 +69,19 @@ def _fetch(out: Path) -> None:
 
 
 def hosts(out: Path) -> dict[str, pd.DataFrame]:
-    """Daily returns of the strategy, its partners and cash: the live-style run, and the main board over more years."""
+    """Daily returns of the strategy, its partners and cash.
+
+    ``live`` is the live-style run, ``board`` the main board over more years, ``micro`` the 300 smallest stocks
+    before the run starts.
+    """
     price = pd.read_parquet(out / "ref" / "mix_assets.parquet")
     shibor = pd.read_parquet(out / "ref" / "shibor.parquet")
     overnight = pd.Series(shibor["on"].astype(float).to_numpy(), pd.to_datetime(shibor["date"])).sort_index() / 100
-    live = pd.read_parquet(out / "panel.parquet")["strat"].loc["2015":END].dropna()
+    panel = pd.read_parquet(out / "panel.parquet")
+    live, micro = panel["strat"].loc["2015":END].dropna(), panel["micro"].loc["2010":"2014"]
     board = pd.read_parquet(out / "long.parquet")["main"].loc["2006":END]
     found = {}
-    for name, strat, kind in (("live", live, "etf"), ("board", board, "index")):
+    for name, strat, kind in (("live", live, "etf"), ("board", board, "index"), ("micro", micro, "index")):
         days = strat.index
         level = price.reindex(price.index.union(days)).ffill().reindex(days)
         fee = {"bond": 0.0, "gold": 0.0, "div": 0.006}  # the ETF values are already after fees
@@ -127,23 +132,31 @@ def weights(r: pd.DataFrame) -> dict[str, pd.DataFrame]:
     return cases
 
 
-def account(target: pd.DataFrame, r: pd.DataFrame) -> tuple[pd.Series, pd.DataFrame]:
-    """Net daily returns with weights decided at a close, traded at the next close and drifting in between."""
-    plan, moves, cash = target.shift(1).to_numpy(), r[ASSETS].to_numpy(), r["cash"].to_numpy()
+def simulate_mix(plan: np.ndarray, r: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """Net daily returns (days x cases) and held shares of ``plan`` (days x cases x assets, NaN = no decision).
+
+    Weights are decided at a close, traded at the next close and drift in between.
+    """
+    moves, cash = r[ASSETS].to_numpy(), r["cash"].to_numpy()
     stamp = np.where(r.index < pd.Timestamp("2023-08-28"), 0.001, 0.0005)
-    held = target.iloc[0].to_numpy(dtype=float).copy()
-    returns, shares = np.empty(len(r)), np.empty(moves.shape)
+    held = plan[0].astype(float).copy()
+    returns, shares = np.empty(plan.shape[:2]), np.empty(plan.shape)
     for t in range(len(r)):
         shares[t] = held
-        gain = held @ moves[t] + (1 - held.sum()) * cash[t]
-        held = held * (1 + moves[t]) / (1 + gain)
-        cost = 0.0
-        if not np.isnan(plan[t, 0]):
-            change = plan[t] - held
-            cost = abs(change[0]) * FEE + max(-change[0], 0) * stamp[t] + np.abs(change[1:]).sum() * OTHER_FEE
-            held = plan[t].copy()
-        returns[t] = (1 + gain) * (1 - cost) - 1
-    return pd.Series(returns, r.index), pd.DataFrame(shares, r.index, ASSETS)
+        gain = held @ moves[t] + (1 - held.sum(axis=1)) * cash[t]
+        held = held * (1 + moves[t]) / (1 + gain)[:, None]
+        new = plan[t - 1] if t else held
+        new = np.where(np.isnan(new), held, new)
+        change = new - held
+        cost = np.abs(change[:, 0]) * FEE + np.maximum(-change[:, 0], 0) * stamp[t]
+        cost += np.abs(change[:, 1:]).sum(axis=1) * OTHER_FEE
+        returns[t], held = (1 + gain) * (1 - cost) - 1, new
+    return returns, shares
+
+
+def account(target: pd.DataFrame, r: pd.DataFrame) -> tuple[pd.Series, pd.DataFrame]:
+    returns, shares = simulate_mix(target.to_numpy(dtype=float)[:, None, :], r)
+    return pd.Series(returns[:, 0], r.index), pd.DataFrame(shares[:, 0], r.index, ASSETS)
 
 
 def excess_sharpe(r: np.ndarray) -> np.ndarray:

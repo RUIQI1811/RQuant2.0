@@ -27,7 +27,16 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from market_timing import HORIZON, as_known, hold_between, metrics, simulate, slope_mean_t, walk_forward  # noqa: E402
+from market_timing import (  # noqa: E402
+    HORIZON,
+    as_known,
+    hold_between,
+    leaders_share,
+    metrics,
+    simulate,
+    slope_mean_t,
+    walk_forward,
+)
 
 START, END, EARLY_END = "2000-01-04", "2026-12-08", pd.Timestamp("2008-05-12")
 PERIODS = {"00-07": ("2000", "2007"), "08-14": ("2008", "2014"), "15-21": ("2015", "2021"), "22+": ("2022", "2026")}
@@ -113,7 +122,7 @@ def _panel(root: Path, out: Path) -> None:
             "trend": ((price > price.rolling(160).mean()) & member).sum(axis=1) / count,
             "csad": returns.sub(returns.mean(axis=1), axis=0).abs().mean(axis=1),
             "amount": amount.sum(axis=1), "count": count,
-        })
+        }).join(leaders_share(amount.where(member)))
         sector = panel("sector").ffill()
         return daily, pd.DataFrame({f"s{c}": returns.where(sector == c).mean(axis=1) for c in range(31)})
 
