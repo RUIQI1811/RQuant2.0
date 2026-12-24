@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-23（美西时间）。
+最后更新：2026-12-24（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -83,6 +83,10 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   日净收益差 t 1.03，5 对的最大回撤都更深。66 列就是按 2015 至 2021 年挑的，那段的提升不能当证据；**2022 年以后的差在噪声内，不算证明有用，
   不加进 jq240，实盘不变**（`blend5-jq240_rdagent_screen-seeds42-46` 对 `blend5-jq240-seeds42-46`，各种子 run id 和分年表在 Windows 的
   `runs\factor_sets\rdagent_screen\summary.md`，筛选明细在 `runs\rdagent\rescreen_20261223\`）。
+  加进最新的 GRU 版本（2026-12-24，用户要求；GRU 占一半不变，另一半 LightGBM 从 jq240 + paper_alpha 267 列加到 333 列；20 万、最小 1000 只池、top50 每天换 5、
+  万 1 最低 5 元，数据到 2026-12-08，种子 42 至 46 配对，标准在开跑前写死）：2022 年以后只有 2/5 对更好，平均每年 -0.8 个百分点；
+  5 种子平均预测 54.6%/1.56/-39.8% 对 52.2%/1.48/-40.4%，日收益差 t 0.57。最小 300 只池 4/5 对、+1.6；主板全池 4/5 对、+2.0；不带 GRU 的主板 0/5 对、-4.0，
+  都不显著。**没有提升，新版保持 GRU + 论文因子**（333 列并集只在台式机本地，汇总在 `runs\factor_sets\paper_rdagent_screen\summary.md`）。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
