@@ -170,7 +170,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |
-| #63 | 回测误差范围脚本 `bootstrap_metrics.py`，和 Ridge 线性对照的结论 | 草稿 |
+| #63 | 回测误差范围脚本 `bootstrap_metrics.py`、Ridge 线性对照的结论，以及 20 天分钟线 Transformer（`docs/day-transformer.md`）和六篇论文的复现（`docs/paper-reproductions.md`），后两项训练中 | 草稿 |
 
 2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
