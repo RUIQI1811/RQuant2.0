@@ -48,4 +48,4 @@ def test_reality_check_accounts_for_the_number_of_variants():
 def test_ledger_lists_every_group_once_per_base():
     ledger = mt.tried_groups(ROOT)
     assert not ledger.duplicated(["group", "base"]).any()
-    assert set(ledger["added"]) == {"yes", "no"}
+    assert set(ledger["added"]) <= {"yes", "no", "pending"}  # pending: entered before its runs, no result yet

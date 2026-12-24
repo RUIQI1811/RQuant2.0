@@ -12,3 +12,7 @@ date,group,base,seeds,rank_ic_t_2022,top_t_2022,added,run
 2026-12-23,rdagent_screen,jq240,5,0.74,1.12,no,PR 60
 2026-12-23,rdagent_screen,jq240_paper_alpha,5,,,no,PR 60
 2026-12-23,hf_min,jq240_paper_alpha,5,0.57,0.54,no,blend5-jq240_paper_alpha_hf_min-seeds42-46
+2026-12-24,select_all,jq240_paper_alpha,5,,,pending,screen-m1-all-s42
+2026-12-24,select_gate,jq240_paper_alpha,5,,,pending,screen-m1-gate-s42
+2026-12-24,select_recent,jq240_paper_alpha,5,,,pending,screen-m1-recent-s42
+2026-12-24,select_contribution,jq240_paper_alpha,5,,,pending,screen-m1-contribution-s42
