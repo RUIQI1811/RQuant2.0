@@ -9,7 +9,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "analysis"))
 
 from market_timing import FEE, as_known, hold_between, simulate  # noqa: E402
-from market_timing_long import hmm_probability, hysteresis, low_lag_trend  # noqa: E402
+from market_timing_long import exposure, hmm_probability, hysteresis, low_lag_trend  # noqa: E402
 
 
 def test_exit_at_the_open_keeps_the_overnight_move_and_unsellable_shares():
@@ -39,3 +39,10 @@ def test_long_rules_use_only_the_past() -> None:
         pd.testing.assert_series_equal(rule(returns).iloc[:800], rule(changed).iloc[:800])
     state = hysteresis(pd.Series([0.0, 0.8, 0.1, -0.8, 0.0]), 0.7, -0.7)
     assert state.isna().iloc[0] and state.iloc[1:].tolist() == [1.0, 1.0, 0.0, 0.0]
+
+
+def test_negative_weight_uses_the_signal_upside_down():
+    up = np.linspace(0, 1, 400)
+    rank = pd.DataFrame({"a": up, "b": 1 - up}, pd.bdate_range("2020-01-01", periods=400))
+    dynamic, switch = exposure(rank, pd.Series({"a": 0.2, "b": -0.1}))
+    assert dynamic.iloc[-1] == 1 and switch.iloc[0] == 0 and switch.iloc[-1] == 1

@@ -5,10 +5,12 @@ Usage (project root, rquant environment):
     python scripts/analysis/market_timing_long.py panel --root .   # 1996-12 onwards, about a minute
     python scripts/analysis/market_timing_long.py test --root .    # 8 processes, a minute or two
     python scripts/analysis/market_timing_long.py robust --root .
+    python scripts/analysis/market_timing_long.py screen --root .  # pick useful signals yearly, combine
 
 Rules, parameters and the pass criterion were fixed before any result in ``runs/rules/market-timing/plan2.md`` and
-``plan3.md``. ``runs/rules/market-timing/fetch_early.py`` downloaded the bars before 2008-05-12. Published rules follow
-the broker reports replicated in github.com/hugo2046/QuantsPlaybook and the papers named in the plan.
+``plan3.md`` (``plan4.md`` for the screen). ``runs/rules/market-timing/fetch_early.py`` downloaded the bars before
+2008-05-12. Published rules follow the broker reports replicated in github.com/hugo2046/QuantsPlaybook and the papers
+named in the plan.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from market_timing import HORIZON, as_known, hold_between, metrics, simulate, walk_forward  # noqa: E402
+from market_timing import HORIZON, as_known, hold_between, metrics, simulate, slope_mean_t, walk_forward  # noqa: E402
 
 START, END, EARLY_END = "2000-01-04", "2026-12-08", pd.Timestamp("2008-05-12")
 PERIODS = {"00-07": ("2000", "2007"), "08-14": ("2008", "2014"), "15-21": ("2015", "2021"), "22+": ("2022", "2026")}
@@ -33,11 +35,12 @@ DAILY_RULES = ("RS", "LL", "AL", "BB", "DI", "CK", "UD", "M5", "VE", "PV", "HM")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("panel", "test", "robust"))
+    parser.add_argument("command", choices=("panel", "test", "robust", "screen"))
     parser.add_argument("--root", default=".")
     args = parser.parse_args()
     root = Path(args.root).resolve()
-    {"panel": _panel, "test": _test, "robust": _robust}[args.command](root, root / "runs" / "rules" / "market-timing")
+    commands = {"panel": _panel, "test": _test, "robust": _robust, "screen": _screen}
+    commands[args.command](root, root / "runs" / "rules" / "market-timing")
 
 
 def _panel(root: Path, out: Path) -> None:
@@ -363,6 +366,11 @@ def shifted_sharpe(job: tuple[np.ndarray, np.ndarray, np.ndarray, pd.DataFrame])
 def _test(root: Path, out: Path) -> None:
     daily = pd.read_parquet(out / "long.parquet")
     target = build(daily, pd.read_parquet(out / "long_sector.parquet"), out).shift(1).loc[START:END]
+    judge(target, daily, out, "long")
+
+
+def judge(target: pd.DataFrame, daily: pd.DataFrame, out: Path, name_of_run: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compare each traded exposure path with always full over the same days; returns the table and daily returns."""
     d = daily.loc[START:END].rename(columns={"main": "strat", "night": "strat_night"})
     begins = target.apply(index_from)
     first = d.index.get_indexer(begins)
@@ -399,16 +407,17 @@ def _test(root: Path, out: Path) -> None:
         rows[case] = row
     assert np.allclose(simulate(np.ones((len(d), 1)), d)[0][:, 0], full), "full exposure must reproduce the index"
     table = pd.DataFrame(rows).T
-    table.to_csv(out / "long_timing.csv")
+    table.to_csv(out / f"{name_of_run}_timing.csv")
     for name, (s, e) in ({"2000+": ("2000", "2026")} | PERIODS).items():
         print("full", name, [round(v, 3) for v in metrics(d["strat"].loc[s:e])])
     shown = table.sort_values("sh", key=lambda v: (table["sh"] - table["full sh"]).astype(float), ascending=False)
     print(shown.map(lambda v: round(v, 3) if isinstance(v, float) else v).to_string())
     print("sharpe above full:", int((observed > base).sum()), "of", len(base))
     print("pass:", table.index[table["pass"]].tolist())
-    returns.where(mask).assign(full=d["strat"]).to_parquet(out / "long_returns.parquet")
-    weights.where(mask).to_parquet(out / "long_weights.parquet")
-    target.to_parquet(out / "long_target.parquet")
+    returns.where(mask).assign(full=d["strat"]).to_parquet(out / f"{name_of_run}_returns.parquet")
+    weights.where(mask).to_parquet(out / f"{name_of_run}_weights.parquet")
+    target.to_parquet(out / f"{name_of_run}_target.parquet")
+    return table, returns
 
 
 def _robust(root: Path, out: Path) -> None:
@@ -429,6 +438,117 @@ def _robust(root: Path, out: Path) -> None:
             tag = f"{'late ' if delay == 2 else ''}{'2x cost ' if slip else ''}{name}"
             rows[tag] = returns.loc[a:b].apply(lambda v: metrics(v)[1]) - metrics(d["strat"].loc[a:b])[1]
     print("Sharpe minus always full\n" + pd.DataFrame(rows).round(2).to_string())
+
+
+def useful(rank: pd.DataFrame, ahead: pd.Series, either_sign: bool) -> pd.DataFrame:
+    """Rank IC of each signal with the next 20 days; ``kept`` marks the reliable ones without near-copies."""
+    rows = {}
+    for name in rank:
+        z = pd.concat([rank[name], ahead], axis=1).dropna().rank()
+        if len(z) < 750 or z.iloc[:, 0].nunique() < 2:
+            continue
+        product = (z - z.mean()).div(z.std()).prod(axis=1)
+        same = (np.sign(product.groupby(product.index.year).mean()) == np.sign(product.mean())).mean()
+        rows[name] = (product.mean(), slope_mean_t(product, 40), same)
+    table = pd.DataFrame(rows, index=["ic", "t", "same"]).T
+    good = table[(table["t"].abs() >= 1.65) & (table["same"] >= 0.6)]
+    if not either_sign:
+        good = good[good["ic"] > 0]
+    kept: list[str] = []
+    alike = rank.corr().abs()
+    for name in good["t"].abs().sort_values(ascending=False).index:
+        if all(not alike.loc[name, k] > 0.7 for k in kept):
+            kept.append(name)
+    return table.assign(kept=table.index.isin(kept))
+
+
+def exposure(rank: pd.DataFrame, weight: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Dynamic and on/off exposure from signed weights; a negative weight uses the signal upside down."""
+    part = rank[weight.index]
+    aligned = part * np.sign(weight) + (weight < 0)
+    size = part.notna().mul(weight.abs(), axis=1)
+    score = (aligned.fillna(0) * size).sum(axis=1) / size.sum(axis=1).replace(0, np.nan)
+    return (score.expanding(250).rank(pct=True) * 10).round() / 10, (score > 0.5).astype(float)
+
+
+def _screen(root: Path, out: Path) -> None:
+    daily = pd.read_parquet(out / "long.parquet")
+    x, on, dynamic = signals(daily, pd.read_parquet(out / "long_sector.parquet"), out)
+    raw = pd.concat([x, dynamic, on[[c for c in on if c not in x and c not in dynamic]]], axis=1)
+    rank = raw.loc["1997":].expanding(250).rank(pct=True)
+    ahead = np.log1p(daily["main"]).rolling(HORIZON).sum().shift(-HORIZON).reindex(rank.index)
+    spans = {"98-04": ("1998", "2004"), "05-14": ("2005", "2014"), "15-21": ("2015", "2021"), "22+": ("2022", "2026")}
+    ics = {}
+    for name, (a, b) in ({"all": ("1998", "2026")} | spans).items():
+        found = useful(rank.loc[a:b], ahead.loc[a:b], True)
+        ics[f"IC {name}"], ics[f"t {name}"] = found["ic"], found["t"]
+    print(f"{rank.shape[1]} signals: rank IC with the next {HORIZON} days\n"
+          + pd.DataFrame(ics).sort_values("t all", ascending=False).round(2).to_string())
+
+    pieces: dict[str, list[pd.Series]] = {}
+    picks, checks = {}, []
+    for year in range(2005, 2027):
+        for window, start in (("E", "1998"), ("L", str(year - 8))):
+            past = slice(start, str(year - 1))
+            known = ahead.loc[past].iloc[:-HORIZON]
+            for sign in "PS":
+                table = useful(rank.loc[past].iloc[:-HORIZON], known, sign == "S")
+                chosen = table[table["kept"]]
+                picks[year, window + sign] = " ".join(f"{'-' if v < 0 else ''}{c}" for c, v in chosen["ic"].items())
+                if sign == "S":
+                    now = rank.loc[str(year)].corrwith(ahead.loc[str(year)], method="spearman")
+                    checks.append(pd.DataFrame({"window": window, "year": year, "past": table["ic"], "now": now,
+                                                "kept": table["kept"]}).dropna())
+                for how, weight in (("e", np.sign(chosen["ic"])), ("i", chosen["ic"])):
+                    if len(chosen):
+                        pair = exposure(rank.loc[start : str(year)], weight)
+                    else:
+                        pair = (pd.Series(1.0, rank.loc[str(year)].index),) * 2
+                    for kind, values in zip("DB", pair, strict=True):
+                        pieces.setdefault(f"{window}{sign}{how}-{kind}", []).append(values.loc[str(year)])
+    cases = {name: pd.concat(parts) for name, parts in pieces.items()}
+    for kind, values in zip("DB", exposure(rank, pd.Series(1.0, rank.columns)), strict=True):
+        cases[f"ALL-{kind}"] = values.loc["2005":]
+    print("\npicked each year\n" + pd.Series(picks).unstack().to_string())
+    check = pd.concat(checks)
+    for window, part in check.groupby("window"):
+        signed = np.sign(part["past"]) * part["now"]
+        yearly = part["past"].corr(part["now"], "spearman")
+        print(f"{window}: correlation of past IC with the IC of the year {yearly:+.2f};",
+              f"IC of the year in the past direction: picked {signed[part['kept']].mean():+.3f}, other",
+              f"{signed[~part['kept'].astype(bool)].mean():+.3f};",
+              "picked by period", {n: round(signed[part["kept"] & part["year"].between(int(a), int(b))].mean(), 3)
+                                   for n, (a, b) in spans.items() if n != "98-04"})
+
+    target = hold_between(pd.DataFrame(cases), "W").shift(1).loc["2005":END].reindex(daily.loc[START:END].index)
+    print()
+    table, returns = judge(target, daily, out, "screen")
+    hindsight = useful(rank, ahead, True).query("kept")["ic"]
+    cheat = pd.DataFrame(dict(zip(("cheat-D", "cheat-B"), exposure(rank, np.sign(hindsight)), strict=True)))
+    everything = target.join(hold_between(cheat, "W").shift(1)).loc["2005-02":]
+    live = pd.read_parquet(out / "panel.parquet").loc["2015":END].dropna(subset=["strat", "strat_night"])
+    main_board = daily.loc["2005-02":END].rename(columns={"main": "strat", "night": "strat_night"})
+    print("\npicked with hindsight:", hindsight.round(2).to_dict())
+    for title, d, years in (
+        ("main board", main_board, ("2005", "2015", "2022")), ("live micro-cap", live, ("2015", "2022"))
+    ):
+        w = everything.reindex(d.index)
+        r = pd.DataFrame(simulate(w.to_numpy(), d)[0], d.index, w.columns)
+        rows = {}
+        for year in years:
+            hold = d["strat"].loc[year:]
+            rows["full", year] = [*metrics(hold), 1.0, np.nan, np.nan]
+            for case in w:
+                mine = r[case].loc[year:]
+                share = mine.std() / hold.std()
+                rows[case, year] = [*metrics(mine), share, metrics(hold * share)[0], slope_mean_t(mine - hold * share)]
+        columns = ["ann", "sharpe", "mdd", "same-vol share", "its ann", "t of difference"]
+        print(f"\n{title}\n" + pd.DataFrame(rows, index=columns).T.unstack().round(2).to_string())
+        if title == "main board":
+            now = pd.DataFrame(rows, index=columns).T.unstack()
+            strict = now["sharpe"]["2015"] >= now["sharpe"]["2015"]["full"] + 0.1
+            strict &= now["ann"]["2015"] > now["its ann"]["2015"]
+            print("pass with the 2015+ condition:", [c for c in table.index[table["pass"]] if strict[c]])
 
 
 if __name__ == "__main__":
