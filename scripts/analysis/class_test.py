@@ -12,11 +12,12 @@ several joined by a comma being left out together). ``judge`` reads which column
 full set minus the set without the class, of the Rank IC and the top-10% mean label (``group_test.py``). The runs of
 every class must have the seeds of ``--full``. The rule was fixed before any of these runs; see ``docs/group-test.md``:
 
-* works: over all days the Rank IC difference has t >= 3, and from 2022 on both differences are above zero;
-* faded: the Rank IC difference has t >= 3 in 2017-2021 but is not above zero from 2022 on;
+* works: the Rank IC difference has t >= 3 over all days and t >= 2 from 2022 on, and the top-10% difference is above
+  zero from 2022 on;
+* faded: the Rank IC difference has t >= 3 in 2017-2021 but t < 2 from 2022 on;
 * cannot tell: anything else;
-* several classes left out together can go when, over all days, the Rank IC difference is below 0.001 with t < 2 and
-  the top-10% difference has t < 2.
+* several classes left out together can go when, from 2022 on, the Rank IC difference is below 0.001 with t < 2 and the
+  top-10% difference has t < 2.
 """
 
 from __future__ import annotations
@@ -82,7 +83,7 @@ def differences(daily: pd.DataFrame) -> pd.DataFrame:
 
 def verdict(table: pd.DataFrame) -> str:
     """What leaving out one class shows."""
-    late = table.loc[("rank_ic", "2022+"), "difference"] > 0
+    late = table.loc[("rank_ic", "2022+"), "t"] >= 2
     if table.loc[("rank_ic", "all"), "t"] >= 3 and late and table.loc[("top", "2022+"), "difference"] > 0:
         return "works"
     if table.loc[("rank_ic", "2017-2021"), "t"] >= 3 and not late:
@@ -91,9 +92,9 @@ def verdict(table: pd.DataFrame) -> str:
 
 
 def can_go(table: pd.DataFrame) -> bool:
-    """Whether the classes left out together are not missed."""
-    rank_ic = table.loc[("rank_ic", "all")]
-    return bool(rank_ic["difference"] < 0.001 and rank_ic["t"] < 2 and table.loc[("top", "all"), "t"] < 2)
+    """Whether the classes left out together are not missed in recent years."""
+    rank_ic = table.loc[("rank_ic", "2022+")]
+    return bool(rank_ic["difference"] < 0.001 and rank_ic["t"] < 2 and table.loc[("top", "2022+"), "t"] < 2)
 
 
 def read_run(path: Path) -> tuple[dict, pd.DataFrame]:

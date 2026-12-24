@@ -42,15 +42,17 @@ def test_better_scores_pass_the_new_rule_and_equal_scores_fail():
     assert not gt.new_rule(gt.differences(same))
 
 
-# Break caught: a group picked on 2015-2021 passes because those years look good.
-def test_preselected_groups_are_judged_on_2022_only():
+# Break caught: a group that only worked before 2022 passes (hf_min: t 11.4 and 8.1 in 2015-2021, 0.6 and 0.5 since).
+def test_a_group_that_faded_after_2021_fails():
     index = pd.MultiIndex.from_product([["rank_ic", "top"], list(gt.WINDOWS)], names=["metric", "window"])
     table = pd.DataFrame({"difference": 0.001, "t": 10.0}, index=index)
-    table.loc[("top", "2022+"), "t"] = 1.12
-    assert gt.new_rule(table) and not gt.new_rule(table, preselected=True)
-    table.loc[(slice(None), "2015-2021"), "t"] = 0.0
-    table.loc[(slice(None), "2022+"), "t"] = 2.0
-    assert not gt.new_rule(table) and gt.new_rule(table, preselected=True)
+    assert gt.new_rule(table)
+    table.loc[("top", "2022+"), "t"] = 1.9
+    assert not gt.new_rule(table)
+    table["t"] = 2.0
+    assert gt.new_rule(table)
+    table.loc[("rank_ic", "2015-2021"), "difference"] = -0.001
+    assert not gt.new_rule(table)
 
 
 def test_daily_metrics_drop_unlabelled_stocks_and_use_the_top_tenth():

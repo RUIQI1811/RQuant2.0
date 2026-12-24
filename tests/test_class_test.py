@@ -34,10 +34,11 @@ def test_verdicts():
     assert ct.verdict(_table()) == "works"
     assert ct.verdict(_table(rank_ic__all=(0.001, 2.9))) == "cannot tell"
     assert ct.verdict(_table(top__late=(-0.01, -0.2))) == "cannot tell"
-    assert ct.verdict(_table(rank_ic__late=(-0.001, -0.5))) == "faded"
+    assert ct.verdict(_table(rank_ic__late=(0.001, 1.9))) == "faded"
+    assert ct.verdict(_table(rank_ic__late=(0.001, 1.9), rank_ic__early=(0.001, 2.9))) == "cannot tell"
     assert not ct.can_go(_table())
-    assert ct.can_go(_table(rank_ic__all=(0.0005, 1.0), top__all=(0.01, 0.8)))
-    assert not ct.can_go(_table(rank_ic__all=(0.0015, 1.0), top__all=(0.01, 0.8)))
+    assert ct.can_go(_table(rank_ic__late=(0.0005, 1.0), top__late=(0.01, 0.8)))
+    assert not ct.can_go(_table(rank_ic__late=(0.0015, 1.0), top__late=(0.01, 0.8)))
 
 
 # Break caught: runs compared under the wrong class, or a run that leaves out part of a class.
