@@ -117,7 +117,7 @@ def main() -> None:
         if not note.exists():
             frame, entry = score_year(root / "data", manifest, window)
             base_rows = pd.read_parquet(base / f"year={window['window']}" / "predictions.parquet", columns=KEYS)
-            if len(frame) != len(base_rows) or any((frame[k].to_numpy() != base_rows[k].to_numpy()).any() for k in KEYS):
+            if len(frame) != len(base_rows) or not all(np.array_equal(frame[k], base_rows[k]) for k in KEYS):
                 raise SystemExit(f"{window['window']}: the scored rows are not those of {base.name}")
             frame.to_parquet(scores, index=False)
             note.write_text(json.dumps(entry, indent=2), encoding="utf-8")
