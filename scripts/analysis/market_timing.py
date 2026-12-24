@@ -24,7 +24,7 @@ import pandas as pd
 
 RUN = "poolsize-pool1-2015-live-300"
 START, END = "2015-01-06", "2026-12-08"
-FEE = 0.00125  # 50 orders at the 5 CNY minimum on 200k CNY, charged whenever exposure changes
+FEE = 0.00125  # 5 CNY minimum on one of 50 orders of 4,000 CNY, per unit of exposure traded
 WINDOWS = {"2015-21": ("2015", "2021"), "2020+": ("2020", "2026"), "2022+": ("2022", "2026"), "2015+": ("2015", "2026")}
 HORIZON = 20
 
@@ -45,8 +45,8 @@ def _panel(root: Path, out: Path) -> None:
     from rquant.universe import on_board, universe_mask
     from rquant.workflow.rule_strategies import RuleParams, microcap_score, top_n, tradable_base
 
-    columns = ["datetime", "instrument", "open", "close", "raw_close", "raw_pre_close", "raw_amount", "limit_sell",
-               "is_st", "listed_days"]
+    columns = ["datetime", "instrument", "open", "high", "low", "close", "raw_close", "raw_pre_close", "raw_amount",
+               "limit_sell", "sector", "is_st", "listed_days"]
 
     def read(year: int) -> pd.DataFrame:
         bars = pd.read_parquet(root / f"data/canonical/bars/year={year}/bars.parquet", columns=columns)
@@ -80,12 +80,21 @@ def _panel(root: Path, out: Path) -> None:
     filled = close.ffill()
     above = (filled > filled.rolling(60).mean()) & member
     count = member.sum(axis=1)
+    returns = close / close.shift(1) - 1
+    held = member.shift(1, fill_value=False) & returns.abs().le(0.25)
+    returns = returns.where(held)
+    long_trend = filled > filled.rolling(160).mean()
     daily = pd.DataFrame({
         "main": equal_weight(member, close), "micro": equal_weight(micro, close),
         "micro_night": equal_weight(micro, open_.where(close.notna())),
         "breadth": above.sum(axis=1) / count,
         # 9.7%: members exclude ST stocks, so the daily limit is 10%
         "limits": ((change >= 0.097) & member).sum(axis=1) / count - ((change <= -0.097) & member).sum(axis=1) / count,
+        "micro_high": equal_weight(micro, panel("high")), "micro_low": equal_weight(micro, panel("low")),
+        "csad": returns.sub(returns.mean(axis=1), axis=0).abs().mean(axis=1),
+        "trend_main": (long_trend & member).sum(axis=1) / count,
+        "trend_micro": (long_trend & micro).sum(axis=1) / micro.sum(axis=1).clip(lower=1),
+        "micro_amount": amount.where(micro).sum(axis=1),
         "micro_share": amount.where(micro).sum(axis=1) / amount.where(member).sum(axis=1),
     })
     run = root / "runs" / "walk-forward" / RUN
@@ -104,6 +113,10 @@ def _panel(root: Path, out: Path) -> None:
     daily["strat_night"] = night
     daily["stuck"] = value.where(limit_down | open_.isna()).sum(axis=1) / value.sum(axis=1)
     daily.to_parquet(out / "panel.parquet")
+    sector = panel("sector").ffill()
+    codes = sorted(set(np.unique(sector.to_numpy()[~np.isnan(sector.to_numpy())])))
+    sectors = pd.DataFrame({str(int(c)): returns.where(sector == c).mean(axis=1) for c in codes})
+    sectors.to_parquet(out / "sector.parquet")
     print(daily.describe().T.to_string())
 
 
@@ -186,16 +199,18 @@ def features(daily: pd.DataFrame, out: Path) -> pd.DataFrame:
     return pd.DataFrame(x)
 
 
-def walk_forward(x: pd.DataFrame, target: pd.Series, model: str) -> pd.Series:
+def walk_forward(
+    x: pd.DataFrame, target: pd.Series, model: str, first: int = 2015, since: int = 2009
+) -> pd.Series:
     """Yearly refit on everything before the year, minus the last HORIZON days whose target is not known yet."""
     from lightgbm import LGBMRegressor
     from sklearn.linear_model import Ridge
 
     prediction = pd.Series(np.nan, x.index)
-    for year in range(2015, 2027):
+    for year in range(first, 2027):
         test = x.index.year == year
         train = np.flatnonzero(x.index.year < year)[:-HORIZON]
-        train = train[target.iloc[train].notna() & (x.index[train].year >= 2009)]
+        train = train[target.iloc[train].notna() & (x.index[train].year >= since)]
         a, y = x.iloc[train], target.iloc[train]
         if model == "ridge":
             mean, std = a.mean(), a.std().replace(0, 1)
@@ -231,7 +246,7 @@ def simulate(
     for t in range(len(target)):
         new = np.maximum(target[t], weight * stuck[t])
         change = new - weight
-        cost = (np.abs(change) > 1e-9) * FEE + np.abs(change) * slip + np.maximum(-change, 0) * stamp[t]
+        cost = np.abs(change) * (FEE + slip) + np.maximum(-change, 0) * stamp[t]
         returns[t] = (1 + weight * night[t]) * (1 + new * day[t]) * (1 - cost) - 1 + (1 - new) * cash / 252
         weight = weights[t] = new
     return returns, weights
@@ -259,25 +274,35 @@ def slope_t(x: pd.Series, y: pd.Series, lags: int) -> tuple[float, float]:
     return slope, slope * (u @ u) / np.sqrt(variance)
 
 
-def _test(root: Path, out: Path) -> None:
+def load(out: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, pd.Series]]:
+    """Daily series, continuous signals, exposures of the 23 first-round cases, and the model forecasts."""
     daily = pd.read_parquet(out / "panel.parquet")
     x = features(daily, out)
     big = pd.read_parquet(out / "ref" / "csi300.parquet").assign(d=lambda f: pd.to_datetime(f["trade_date"]))
     daily["csi300"] = big.set_index("d")["pct_chg"].reindex(daily.index) / 100
-    log = np.log1p(daily[["csi300", "main", "micro", "strat"]])
-    ahead = {h: log.rolling(h).sum().shift(-h) for h in (5, 20, 60)}
-
+    ahead = forward(daily)[HORIZON]
     on = (x > 0).astype(float).where(x.notna())
     cases = on.copy()
     vote = on.mean(axis=1)
     cases["V"], cases["W"] = (vote >= 0.5).astype(float), (vote * 10).round() / 10
     forecast = {}
     for code, model in (("R", "ridge"), ("G", "lgbm")):
-        forecast[code] = walk_forward(x, ahead[HORIZON]["micro"], model)
-        forecast[code + "300"] = walk_forward(x, ahead[HORIZON]["csi300"], model)
+        forecast[code] = walk_forward(x, ahead["micro"], model)
+        forecast[code + "300"] = walk_forward(x, ahead["csi300"], model)
         cases[code] = (forecast[code] > 0).astype(float).where(forecast[code].notna())
-    cases = cases.fillna(1.0)  # no signal yet: stay invested
+    return daily, x, cases.fillna(1.0), forecast  # no signal yet: stay invested
 
+
+def forward(daily: pd.DataFrame) -> dict[int, pd.DataFrame]:
+    log = np.log1p(daily[["csi300", "main", "micro", "strat"]])
+    return {h: log.rolling(h).sum().shift(-h) for h in (5, 20, 60)}
+
+
+def _test(root: Path, out: Path) -> None:
+    daily, x, cases, forecast = load(out)
+    ahead = forward(daily)
+    on = (x > 0).astype(float).where(x.notna())
+    vote = on.mean(axis=1)
     print("latest signals", x.index[-1].date(), on.iloc[-1].astype(int).to_dict(), "vote", round(vote.iloc[-1], 2))
     print("coverage starts", {c: str(x[c].first_valid_index().date()) for c in x})
     rows = []
@@ -318,33 +343,8 @@ def _test(root: Path, out: Path) -> None:
         r, w = simulate(target.to_numpy(), d, **options)
         return pd.DataFrame(r, d.index, cases.columns), pd.DataFrame(w, d.index, cases.columns)
 
-    returns, weights = run()
-    target = hold_between(cases, "W").shift(1).fillna(1.0).loc[START:END].to_numpy()
-    offsets = np.arange(60, len(d) - 60, 5)
-    n_cases = target.shape[1]
-    shifted = np.concatenate([np.roll(target, k, axis=0) for k in offsets], axis=1)
-    null_returns, _ = simulate(shifted, d)
-    report = pd.DataFrame(index=["full", *cases.columns])
-    for span, (a, b) in WINDOWS.items():
-        for case in report.index:
-            r = d["strat"] if case == "full" else returns[case]
-            report.loc[case, [f"{span} ann", f"{span} sh", f"{span} mdd"]] = metrics(r.loc[a:b])
-    for case in cases:
-        w = weights[case]
-        report.loc[case, "invested"] = w.mean()
-        report.loc[case, "switches"] = float((w.diff().abs() > (1e-9 if case == "W" else 0.5)).sum())
-        report.loc[case, "const mdd 2020+"] = metrics((d["strat"] * w.loc["2020":].mean()).loc["2020":])[2]
-        report.loc[case, "diff t 2020+"] = slope_mean_t((returns[case] - d["strat"]).loc["2020":])
-        report.loc[case, "diff t 2022+"] = slope_mean_t((returns[case] - d["strat"]).loc["2022":])
-    for span in ("2015+", "2020+", "2022+"):
-        rows_in = (d.index >= WINDOWS[span][0])
-        observed = sharpe(returns.to_numpy()[rows_in])
-        null = sharpe(null_returns[rows_in]).reshape(len(offsets), n_cases)
-        p = (1 + (null >= observed).sum(axis=0)) / (1 + len(offsets))
-        ranks = (len(offsets) + 1 - pd.DataFrame(null).rank(method="min").to_numpy()) / (1 + len(offsets))
-        smallest = ranks.min(axis=1)
-        report.loc[cases.columns, f"p {span}"] = p
-        report.loc[cases.columns, f"p-adj {span}"] = [(1 + (smallest <= v).sum()) / (1 + len(offsets)) for v in p]
+    target = hold_between(cases, "W").shift(1).fillna(1.0).loc[START:END]
+    report, returns, weights = evaluate(target, d)
     report.to_csv(out / "timing.csv")
     print("\ntiming, weekly decision, next open, after cost")
     print(report.round(3).to_string())
@@ -365,6 +365,38 @@ def _test(root: Path, out: Path) -> None:
     _robust(daily, cases, d)
     returns.assign(full=d["strat"]).to_parquet(out / "returns.parquet")
     weights.to_parquet(out / "weights.parquet")
+
+
+def evaluate(target: pd.DataFrame, d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Metrics of every exposure path, with shift-test p-values adjusted for the number of columns of ``target``."""
+    simulated = simulate(target.to_numpy(), d)
+    returns, weights = (pd.DataFrame(v, d.index, target.columns) for v in simulated)
+    offsets = np.arange(60, len(d) - 60, 5)
+    n_cases = target.shape[1]
+    shifted = np.concatenate([np.roll(target.to_numpy(), k, axis=0) for k in offsets], axis=1)
+    null_returns, _ = simulate(shifted, d)
+    report = pd.DataFrame(index=["full", *target.columns])
+    for span, (a, b) in WINDOWS.items():
+        for case in report.index:
+            r = d["strat"] if case == "full" else returns[case]
+            report.loc[case, [f"{span} ann", f"{span} sh", f"{span} mdd"]] = metrics(r.loc[a:b])
+    for case in target:
+        w = weights[case]
+        report.loc[case, "invested"] = w.mean()
+        report.loc[case, "switches"] = float((w.diff().abs() > 0.05).sum())
+        report.loc[case, "const mdd 2020+"] = metrics((d["strat"] * w.loc["2020":].mean()).loc["2020":])[2]
+        report.loc[case, "diff t 2020+"] = slope_mean_t((returns[case] - d["strat"]).loc["2020":])
+        report.loc[case, "diff t 2022+"] = slope_mean_t((returns[case] - d["strat"]).loc["2022":])
+    for span in ("2015+", "2020+", "2022+"):
+        rows_in = (d.index >= WINDOWS[span][0])
+        observed = sharpe(returns.to_numpy()[rows_in])
+        null = sharpe(null_returns[rows_in]).reshape(len(offsets), n_cases)
+        p = (1 + (null >= observed).sum(axis=0)) / (1 + len(offsets))
+        ranks = (len(offsets) + 1 - pd.DataFrame(null).rank(method="min").to_numpy()) / (1 + len(offsets))
+        smallest = ranks.min(axis=1)
+        report.loc[target.columns, f"p {span}"] = p
+        report.loc[target.columns, f"p-adj {span}"] = [(1 + (smallest <= v).sum()) / (1 + len(offsets)) for v in p]
+    return report, returns, weights
 
 
 def _robust(daily: pd.DataFrame, cases: pd.DataFrame, d: pd.DataFrame) -> None:
