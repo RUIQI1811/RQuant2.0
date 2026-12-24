@@ -36,11 +36,17 @@ rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 python scripts/analysis/window_metrics.py runs 2015-01-01 jq240=20261211T224640Z-f1f25484 <名字>=<RUN_ID>
 python scripts/analysis/window_metrics.py runs 2020-01-01 jq240=20261211T224640Z-f1f25484 <名字>=<RUN_ID>
 python scripts/analysis/window_metrics.py runs 2022-01-01 jq240=20261211T224640Z-f1f25484 <名字>=<RUN_ID>
+python scripts/analysis/bootstrap_metrics.py runs 2020-01-01 jq240=20261211T224640Z-f1f25484 <名字>=<RUN_ID>
+python scripts/analysis/bootstrap_metrics.py runs 2022-01-01 jq240=20261211T224640Z-f1f25484 <名字>=<RUN_ID>
 ```
+
+`bootstrap_metrics.py` 把每日收益按 20 天一段成对重抽 5000 次，给出年化、Sharpe、最大回撤、最差 5% 日子平均亏损的 95% 区间，
+以及减去第一个 run 的差的区间（几秒钟）。
 
 ## 4. 报告
 
 - 主要看 2020 年以后；2022 年以后是干净样本外。每个窗口给年化、Sharpe、最大回撤，写清楚口径和两个 run id。
 - Sharpe 的标准误约 ±0.45，差距不到这个量级就说「在噪声内」，不要说成提升。
+  差的 95% 区间（`bootstrap_metrics.py`）含 0 也一样；报告里写出 2020 年以后的区间。
 - 默认不加微盘池（最小 300 只）对比，用户要求才加。
 - 结论有用的话，按 `AGENTS.md` 在同一个 PR 里更新 `docs/PROJECT_STATUS.md`。
