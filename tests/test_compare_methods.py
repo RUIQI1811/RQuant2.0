@@ -70,12 +70,36 @@ def market(monkeypatch, tmp_path):
     return tmp_path, data
 
 
+def test_chunked_dataset_trains_the_same_model_as_one_in_memory(monkeypatch):
+    import lightgbm as lgb
+
+    monkeypatch.setattr(cm, "CHUNK_ROWS", 700)
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((6000, 12)).astype(np.float32)
+    x[rng.random(x.shape) < 0.1] = np.nan
+    x[:, 5] = 1e11 * (1 + 1e-3 * x[:, 5])
+    train = np.arange(6000) < 4000
+    known = np.where(np.isfinite(x[train]), x[train], np.nan).astype(np.float64)
+    expected = np.nan_to_num((x - np.nanmean(known, axis=0)) / np.nanstd(known, axis=0))
+    cm.standardise(x, train)
+    assert np.allclose(x, expected, atol=1e-5)
+    label = x[:, 0] + x[:, 5] * x[:, 3] + rng.standard_normal(6000)
+    label[::11] = np.nan
+    columns = np.array([0, 3, 5, 7])
+    rows = np.flatnonzero(train & np.isfinite(label))
+    settings = {**cm.params(42), "lambda_l1": 1.0, "lambda_l2": 1.0, "num_threads": 1}
+    whole = lgb.train(settings, lgb.Dataset(x[np.ix_(rows, columns)], label=label[rows]), num_boost_round=20)
+    chunked = lgb.train(settings, cm.dataset(x, label, train, columns), num_boost_round=20)
+    every = np.arange(6000)
+    assert (cm.predict(chunked, x, every, columns) == whole.predict(x[:, columns])).all()
+
+
 def test_contribution_keeps_what_the_model_needs_and_never_reads_the_test_year(market):
     root, data = market
-    kept, table = cm.contribution(root, 2022, KEYS, np.eye(len(KEYS)))
+    kept, table = cm.contribution(root, root, 2022, KEYS, np.eye(len(KEYS)))
     assert "jq240:x" in kept and table["t"].max() == table.loc[table["columns"] == "jq240:x", "t"].item()
     del data[2022]
-    assert cm.contribution(root, 2022, KEYS, np.eye(len(KEYS)))[0] == kept
+    assert cm.contribution(root, root, 2022, KEYS, np.eye(len(KEYS)))[0] == kept
 
 
 def test_train_writes_every_method_and_seed(market, monkeypatch):
@@ -97,4 +121,5 @@ def test_train_writes_every_method_and_seed(market, monkeypatch):
     other = pd.read_parquet(runs / "screen-t-all-s43" / "predictions.parquet")
     assert not np.allclose(scores["score"], other["score"])
     assert json.loads((runs / "screen-t-gate-s43" / "walk_forward.json").read_text())["seed"] == 43
+    assert not list(out.glob("scratch-*"))
     assert len(json.loads((runs / "screen-t-gate-s42" / "windows" / "2022.json").read_text())["features"]) == 5

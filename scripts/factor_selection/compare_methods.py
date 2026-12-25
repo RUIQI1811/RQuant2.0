@@ -27,8 +27,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +48,7 @@ FIXED_STORES = ("jq240", "paper_alpha")
 METHODS = ("fixed", "all", "gate", "recent", "contribution")
 SEEDS = (42, 43, 44, 45, 46)
 MAX_CORR = 0.7
+CHUNK_ROWS = 20_000
 EVAL_EVERY = 3  # of the trading days of Y-1, for the shuffles
 MIN_DROP_T = 1.0
 
@@ -99,39 +103,78 @@ def shuffle_drops(predict, x: np.ndarray, label: np.ndarray, day_codes: np.ndarr
     return pd.DataFrame.from_dict(rows, orient="index", columns=["drop", "t"])
 
 
-def load_window(root: Path, year: int, keys: list[str], last_year: int) -> tuple[pd.DataFrame, np.ndarray]:
-    """As ``rolling_screen.load_window`` up to ``last_year``, without holding the block twice."""
+@contextmanager
+def window(root: Path, out: Path, year: int, keys: list[str], last_year: int) -> Iterator[tuple]:
+    """Target rows and factor values of Y-3..``last_year``, as ``rolling_screen.load_window``. The values (13 GB for
+    every column) live in a scratch file, not in memory, so that other jobs can run beside this one."""
     years = [y for y in range(year - rs.TRAIN_YEARS, last_year + 1)
              if (root / "data" / "canonical" / "bars" / f"year={y}" / "bars.parquet").exists()]
     frames = [rs.load_targets(root / "data" / "canonical", y) for y in years]
-    block = np.empty((sum(map(len, frames)), len(keys)), dtype=np.float32)
-    first = 0
-    for current, frame in zip(years, frames, strict=True):
-        values = rs.load_block(root / "data" / f"factors-{rs.UNIVERSE}", current, frame, keys)
-        block[first : first + len(frame)] = values
-        first += len(frame)
-    return pd.concat(frames, ignore_index=True), block
+    scratch = out / f"scratch-{os.getpid()}.dat"
+    x = np.memmap(scratch, dtype=np.float32, mode="w+", shape=(sum(map(len, frames)), len(keys)))
+    try:
+        first = 0
+        for current, frame in zip(years, frames, strict=True):
+            values = rs.load_block(root / "data" / f"factors-{rs.UNIVERSE}", current, frame, keys)
+            x[first : first + len(frame)] = values
+            del values
+            first += len(frame)
+        yield pd.concat(frames, ignore_index=True), x
+    finally:
+        x._mmap.close()  # Windows cannot delete a file that is still mapped
+        scratch.unlink()
 
 
 def standardise(x: np.ndarray, train: np.ndarray) -> None:
     """In place: z-score with the training rows' mean and std, missing values at the mean (as RQuant's processors)."""
-    for column in range(x.shape[1]):
-        values = x[:, column].astype(np.float64)
-        known = values[train]
-        known = known[np.isfinite(known)]
-        mean, std = (known.mean(), known.std()) if len(known) else (0.0, 1.0)
-        x[:, column] = np.nan_to_num((values - mean) / (std if std > 0 else 1.0), nan=0.0, posinf=0.0, neginf=0.0)
+
+    def sums(centre: np.ndarray | float, power: int) -> tuple[np.ndarray, np.ndarray]:
+        total, count = np.zeros(x.shape[1]), np.zeros(x.shape[1])
+        for first in range(0, len(x), CHUNK_ROWS):
+            part = x[first : first + CHUNK_ROWS][train[first : first + CHUNK_ROWS]].astype(np.float64)
+            known = np.isfinite(part)
+            total += np.where(known, (part - centre) ** power, 0.0).sum(axis=0)
+            count += known.sum(axis=0)
+        return total, np.maximum(count, 1)
+
+    with np.errstate(invalid="ignore"):
+        total, count = sums(0.0, 1)
+        mean = total / count
+        total, count = sums(mean, 2)
+        std = np.sqrt(total / count)
+        std[~(std > 0)] = 1.0
+        for first in range(0, len(x), CHUNK_ROWS):
+            values = (x[first : first + CHUNK_ROWS] - mean) / std
+            x[first : first + CHUNK_ROWS] = np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def dataset(x: np.ndarray, label: np.ndarray, rows: np.ndarray, columns: np.ndarray, reference=None):
+    """A LightGBM dataset of the labelled ``rows``, read in chunks so that no second copy of them is held."""
     import lightgbm as lgb
 
     rows = np.flatnonzero(rows & np.isfinite(label))
-    values = np.empty((len(rows), len(columns)), dtype=np.float32)
-    for first in range(0, len(rows), 200_000):
-        part = rows[first : first + 200_000]
-        values[first : first + len(part)] = x[part] if len(columns) == x.shape[1] else x[np.ix_(part, columns)]
-    return lgb.Dataset(values, label=label[rows], reference=reference, free_raw_data=True).construct()
+
+    class Rows(lgb.Sequence):
+        batch_size = CHUNK_ROWS
+
+        def __len__(self) -> int:
+            return len(rows)
+
+        def __getitem__(self, index):
+            return np.asarray(x[rows[index]])[..., columns].astype(np.float64)
+
+    return lgb.Dataset(Rows(), label=label[rows], reference=reference).construct()
+
+
+def predict(model, x: np.ndarray, rows: np.ndarray, columns: np.ndarray) -> np.ndarray:
+    return np.concatenate([model.predict(np.asarray(x[rows[first : first + CHUNK_ROWS]])[:, columns])
+                           for first in range(0, len(rows), CHUNK_ROWS)])
+
+
+def params(seed: int) -> dict:
+    # force_col_wise: LightGBM otherwise also builds a row-wise copy of the bins to time both, and the trees only
+    # differ by the order of floating-point sums. Every method gets the same setting.
+    return {**rs.BASE_PARAMS, "seed": seed, "force_col_wise": True}
 
 
 def early_stopped(params: dict, train, valid) -> tuple:
@@ -142,24 +185,24 @@ def early_stopped(params: dict, train, valid) -> tuple:
     return model, max(1, int(model.best_iteration or rs.MAX_ROUNDS))
 
 
-def contribution(root: Path, year: int, keys: list[str], corr: np.ndarray) -> tuple[list[str], pd.DataFrame]:
+def contribution(root: Path, out: Path, year: int, keys: list[str], corr: np.ndarray) -> tuple[list[str], pd.DataFrame]:
     """Columns of the clusters that the Y-3..Y-2 model needs on Y-1. Reads nothing of year Y."""
-    targets, x = load_window(root, year, keys, last_year=year - 1)
-    calendar = pd.DatetimeIndex(sorted(targets["datetime"].unique()))
-    inner = rs.window_dates(calendar, year - 1)
-    day = targets["datetime"].to_numpy()
-    train = day <= np.datetime64(inner["inner_end"])
-    valid = (day >= np.datetime64(inner["valid_start"])) & (day <= np.datetime64(inner["train_end"]))
-    standardise(x, train)
-    label = rs.daily_zscore(targets["label"].to_numpy(dtype=np.float64), day)
-    every = np.arange(len(keys))
-    train_set = dataset(x, label, train, every)
-    model, rounds = early_stopped(rs.BASE_PARAMS, train_set, dataset(x, label, valid, every, train_set))
-    del train_set
-    evaluation = calendar[calendar >= pd.Timestamp(year - 1, 1, 1)][: -rs.PURGE_DAYS][::EVAL_EVERY]
-    rows = targets["datetime"].isin(evaluation).to_numpy() & np.isfinite(label)
-    sample, day_codes = x[rows], pd.factorize(targets["datetime"][rows])[0]
-    del x
+    with window(root, out, year, keys, last_year=year - 1) as (targets, x):
+        calendar = pd.DatetimeIndex(sorted(targets["datetime"].unique()))
+        inner = rs.window_dates(calendar, year - 1)
+        day = targets["datetime"].to_numpy()
+        train = day <= np.datetime64(inner["inner_end"])
+        valid = (day >= np.datetime64(inner["valid_start"])) & (day <= np.datetime64(inner["train_end"]))
+        standardise(x, train)
+        label = rs.daily_zscore(targets["label"].to_numpy(dtype=np.float64), day)
+        every = np.arange(len(keys))
+        train_set = dataset(x, label, train, every)
+        model, rounds = early_stopped(params(rs.BASE_PARAMS["seed"]), train_set,
+                                      dataset(x, label, valid, every, train_set))
+        del train_set
+        evaluation = calendar[calendar >= pd.Timestamp(year - 1, 1, 1)][: -rs.PURGE_DAYS][::EVAL_EVERY]
+        rows = np.flatnonzero(targets["datetime"].isin(evaluation).to_numpy() & np.isfinite(label))
+        sample, day_codes = np.array(x[rows]), pd.factorize(day[rows])[0]
     gain = model.feature_importance("gain", iteration=rounds)
     number = clusters(corr)
     groups = {int(c): np.flatnonzero(number == c) for c in np.unique(number)}
@@ -191,15 +234,48 @@ def _select(args: argparse.Namespace) -> None:
         last = rs.read_stats(out, [year - 1])
         chosen["recent"] = single_factor_screen(last, rs.training_mask(last["dates"], year), keys,
                                                 ScreenRules(min_sign_years=1))
-        chosen["contribution"], table = contribution(root, year, keys, stats["corr"])
+        chosen["contribution"], table = contribution(root, out, year, keys, stats["corr"])
         table.to_csv(out / "methods" / f"{year}_contribution.csv", index_label="cluster", encoding="utf-8")
         path.write_text(json.dumps(chosen, ensure_ascii=False, indent=1), encoding="utf-8")
         print(year, {name: len(columns) for name, columns in chosen.items()}, f"{time.time() - began:.0f}s", flush=True)
 
 
-def _train(args: argparse.Namespace) -> None:
+def _train_year(year: int, targets: pd.DataFrame, x: np.ndarray, keys: list[str], chosen: dict, todo: dict) -> None:
     import lightgbm as lgb
 
+    dates = rs.window_dates(pd.DatetimeIndex(sorted(targets["datetime"].unique())), year)
+    day = targets["datetime"].to_numpy()
+    train = day <= np.datetime64(dates["train_end"])
+    inner = day <= np.datetime64(dates["inner_end"])
+    valid = train & (day >= np.datetime64(dates["valid_start"]))
+    test = np.flatnonzero(day >= np.datetime64(dates["test_start"]))
+    standardise(x, train)
+    label = rs.daily_zscore(targets["label"].to_numpy(dtype=np.float64), day)
+    for method in METHODS:
+        seeds = [s for s in SEEDS if (method, s) in todo]
+        if not seeds:
+            continue
+        began = time.time()
+        columns = np.array([keys.index(k) for k in chosen[method]])
+        inner_set = dataset(x, label, inner, columns)
+        valid_set = dataset(x, label, valid, columns, inner_set)
+        tuned = {s: early_stopped(params(s), inner_set, valid_set)[1] for s in seeds}
+        del inner_set, valid_set
+        full_set = dataset(x, label, train, columns)
+        for seed in seeds:
+            model = lgb.train(params(seed), full_set, num_boost_round=tuned[seed])
+            gains = dict(zip(chosen[method], model.feature_importance("gain").tolist(), strict=True))
+            windows = todo[method, seed] / "windows"
+            info = {"year": year, "rounds": tuned[seed], "features": chosen[method], "gains": gains,
+                    **{k: str(v.date()) for k, v in dates.items()}}
+            (windows / f"{year}.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+            prediction = targets.loc[test, ["datetime", "instrument"]].assign(score=predict(model, x, test, columns))
+            prediction.to_parquet(windows / f"{year}.parquet", index=False)
+        del full_set
+        print(f"{year} {method}: {len(columns)} columns, rounds {tuned}, {time.time() - began:.0f}s", flush=True)
+
+
+def _train(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     out = rs._out(root, args.tag)
     keys = json.loads((out / "stats" / "columns.json").read_text(encoding="utf-8"))
@@ -211,38 +287,8 @@ def _train(args: argparse.Namespace) -> None:
         if not todo:
             continue
         chosen = json.loads((out / "methods" / f"{year}.json").read_text(encoding="utf-8"))
-        targets, x = load_window(root, year, keys, last_year=year)
-        dates = rs.window_dates(pd.DatetimeIndex(sorted(targets["datetime"].unique())), year)
-        day = targets["datetime"].to_numpy()
-        train = day <= np.datetime64(dates["train_end"])
-        inner = day <= np.datetime64(dates["inner_end"])
-        valid = train & (day >= np.datetime64(dates["valid_start"]))
-        test = np.flatnonzero(day >= np.datetime64(dates["test_start"]))
-        standardise(x, train)
-        label = rs.daily_zscore(targets["label"].to_numpy(dtype=np.float64), day)
-        for method in METHODS:
-            seeds = [s for s in SEEDS if (method, s) in todo]
-            if not seeds:
-                continue
-            began = time.time()
-            columns = np.array([keys.index(k) for k in chosen[method]])
-            inner_set = dataset(x, label, inner, columns)
-            valid_set = dataset(x, label, valid, columns, inner_set)
-            tuned = {s: early_stopped({**rs.BASE_PARAMS, "seed": s}, inner_set, valid_set)[1] for s in seeds}
-            del inner_set, valid_set
-            full_set, sample = dataset(x, label, train, columns), x[np.ix_(test, columns)]
-            for seed in seeds:
-                model = lgb.train({**rs.BASE_PARAMS, "seed": seed}, full_set, num_boost_round=tuned[seed])
-                gains = dict(zip(chosen[method], model.feature_importance("gain").tolist(), strict=True))
-                windows = todo[method, seed] / "windows"
-                info = {"year": year, "rounds": tuned[seed], "features": chosen[method], "gains": gains,
-                        **{k: str(v.date()) for k, v in dates.items()}}
-                (windows / f"{year}.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
-                prediction = targets.loc[test, ["datetime", "instrument"]].assign(score=model.predict(sample))
-                prediction.to_parquet(windows / f"{year}.parquet", index=False)
-            del full_set, sample
-            print(f"{year} {method}: {len(columns)} columns, rounds {tuned}, {time.time() - began:.0f}s", flush=True)
-        del x
+        with window(root, out, year, keys, last_year=year) as (targets, x):
+            _train_year(year, targets, x, keys, chosen, todo)
     for (method, seed), run in runs.items():
         rs._write_run(run, method, args.tag, {"seed": seed, "script": "scripts/factor_selection/compare_methods.py"})
 
