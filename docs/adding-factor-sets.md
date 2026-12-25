@@ -157,7 +157,7 @@ python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); prin
 
 最后一条的输出应为总数 1845+N，且原有各因子集的列数不变：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
 `qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、
-`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`。
+`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`paper_alpha=34`、`paper_alpha2=23`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`、`jq240_event_alpha=252`、`jq240_paper_alpha=267`、`jq240_paper_alpha2=290`、`jq240_paper_alpha2_dedup=282`、`jq240_paper_alpha2_ic=276`。
 
 你没有 Tushare token，也没有本地数据，**不要**运行 `rquant data ...`、`rquant factors build/validate`、
 `rquant walk-forward`、`rquant report`，也不要在 PR 里声称真实数据构建或回测已经验证。

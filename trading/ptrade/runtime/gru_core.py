@@ -7,6 +7,7 @@ GRU_BARS = 48
 GRU_MINUTES_PER_BAR = 5
 GRU_ACTIVITY_DAYS = 20
 GRU_FIELDS = ["open", "high", "low", "close", "volume", "money"]
+GRU_LAST_MINUTE = 14 * 60 + 59  # a finished session's bars reach it, whether labelled by their start or their end
 GRU_CHUNK = 100  # stocks per get_price call for the minute bars
 GRU_ROWS = 1024  # stocks per numpy forward block
 
@@ -195,6 +196,11 @@ def fetch_session_minutes(codes, day, log=print):
     log("gru.minutes", "%d of %d stocks with minute bars of %s in %.1fs" % (len(out), len(codes), day,
                                                                         time.time() - began))
     return out
+
+
+def gru_finished(minutes, codes):
+    """How many of ``codes`` have minute bars through the end of the session."""
+    return sum(1 for code in codes if code in minutes and max(minutes[code][0]) >= GRU_LAST_MINUTE)
 
 
 def gru_day_scores(model, inputs, date, minutes, log=print):
