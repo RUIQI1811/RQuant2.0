@@ -20,10 +20,10 @@ RQuant 是个人、非商业用途的 A 股日频研究框架：
 实现、测试和文档必须保持以下研究口径：
 
 - 正式研究从 2010 年开始，并保留至少 300 个交易日的预热数据；
-- 股票池按历史时点判断（默认沪深 300 成分，可选沪深主板 `main`：逐日剔除 ST 与上市不足 60 个交易日的次新股），不得使用当前成分或当前名称回填历史；
+- 股票池按历史时点判断（默认沪深主板 `main`：逐日剔除 ST 与上市不足 60 个交易日的次新股；可选沪深 300 成分 `csi300`），不得使用当前成分或当前名称回填历史；
 - 1 日标签为下一开盘到再下一开盘的收益；5 日标签为下一开盘到第六个开盘的收益；
 - 滚动训练使用此前三个完整自然年，测试下一年；
-- 组合是 A 股约束下的 long-only TopkDropout（默认持股 50、每 5 个交易日全量调仓），而不是可交易的多空组合；
+- 组合是 A 股约束下的 long-only TopkDropout（默认持股 50、每个交易日最多换 5 只），而不是可交易的多空组合；
 - 交易约束包括次日开盘成交、100 股买入单位、T+1、停牌与涨跌停限制，以及未能在期末卖出的持仓披露。
 
 ## 2. 先确认工作区与解释器
@@ -58,10 +58,11 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
 发生冲突时，按以下顺序核对事实：
 
 1. 当前任务的用户要求；
-2. 本文件及更深层 agent 指令；
-3. 可执行源码和测试；
-4. `config/default.yaml`、数据清单和运行清单；
-5. `README.md`。
+2. `.claude/rules/`（用户的长期规则）；
+3. 本文件及更深层 agent 指令；
+4. 可执行源码和测试；
+5. `config/default.yaml`、数据清单和运行清单；
+6. `README.md`。
 
 主要目录：
 
@@ -156,62 +157,11 @@ git worktree 只建在 `.claude/worktrees/<名字>/`，不得在项目根目录�
 - 当前注册表共有 1788 个可构建因子：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
   `qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`。原先拼接 Alpha158 与 Alpha101 的 `combined` 因子集已按用户要求移除；若要组合多个库，
   应注册一个新的、名称稳定的因子集；
-- `oap_jq_cnc` 是唯一的选择型因子集，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（当前 254 列）：oap、jq240、
-  china_chars 的 484 个因子用同一个 sh_main 全期秩相关矩阵按 0.8 去重，同类里按覆盖率、再按因子库顺序留，不用收益信息；
-  由 `scripts/factor_selection/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
-  代码构建；成员保留源规范列名和原值，`direction` 只是元数据，存储值不取负。Hquality、recent、recent_sh_main、
-  remove_duplicates 等按单因子效果或收益挑选的因子集已按用户要求删除，需要时从 git 历史找回；
-- `china_chars` 列名为 `cnc_001` 至 `cnc_109`，来源名为特征简称；它是按 Quantactix/ChinaAShareEquityCharacteristics
-  公布定义独立重写的日频版本（未使用其 GPL 代码），读取参考数据中的 daily_basic、市场因子和财报。财报必须是
-  首次披露值，报告期从公告日起且所有更早报告期都已公告后才可用；任何特征都不得使用当日之后的行情、市场收益或
-  财报，`tests/test_china_chars.py` 用截断数据重算来回归验证；
-- `size_value_china` 列名为 `svc_001` 至 `svc_021`，是按 Liu-Stambaugh-Yuan（2019）“Size and Value in China”公布定义
-  独立实现的规模、EP、异常换手率与 CH-3/CH-4 载荷。因子收益在 `rquant.data.ch4_factors` 中由全 A 截面构建，
-  每月初只用上月末及以前的数据分组、日收益用前一日市值加权；个股回归窗口只到当日。
-  `tests/test_size_value_china.py` 用截断数据重算来回归验证；
-- `talib` 列名为 `ta_001` 至 `ta_125`，每列在 KunQuant 中调用仓库内 TA-Lib C 源码的一个经典函数：每只股票只在自身有完整 OHLCV 的交易日上
-  计算（停牌行先剔除再写回为空），价格单位的输出必须无量纲化（除以当日 close 或成交量），不能发布随后复权价格水平
-  变化的值。`TALIB_INDICATORS` 中的 lookback 必须与锁定的 TA-Lib 对照包一致；实现指纹包含公式及仓库内 C 源码。
-  `tests/test_talib_indicators.py` 用截断数据重算、价格缩放不变性和停牌缺口回归验证；
-- `jq240` 列名为 `jq_001` 至 `jq_233`，来源名为聚宽因子名；它是按聚宽因子库公开定义独立重写的日频版本（未使用聚宽代码或数据），
-  读取参考数据中的 daily_basic、全 A 市场收益、首次披露财报，以及引擎传入的当日研究股票池成员。价量指标只在每只股票自身的交易日上计算，
-  截面标准化、排序与正交化只用当日研究股票池成员；财报口径与 `china_chars` 相同。它需要 `FUNDAMENTAL_ENDPOINT_FIELDS`
-  中标注为 jq240 的字段，增删这些字段会使财报分区与 `fundamentals.parquet` 失效，须重新 `data sync-fundamentals` 与
-  `data build-reference`，并重建 `china_chars`。`tests/test_jq240.py` 用截断数据重算、停牌窗口和直接公式回归验证；
-- `oap` 列名为 `oap_001` 至 `oap_142`，来源名为 Open Source Asset Pricing 信号简称；它是按 Chen-Zimmermann `SignalDoc`
-  公开定义独立重写的日频版本（未使用其代码或数据）。`OAP_NAMES` 与 `OAP_SKIPPED` 必须合起来恰好覆盖 212 个 Predictor，
-  跳过的信号要写明原因。月度信号在以当日结尾的不重叠 21 日块上计算；财报口径与 `china_chars` 相同；截面运算只用当日
-  研究股票池成员（引擎传入）。`tests/test_oap.py` 用截断数据重算回归验证无前视；
-- `barra_cne6` 列名为 `cne6_001` 至 `cne6_038`，来源名为 CNE6 描述子名（小写）；按 MSCI 公开定义独立实现，读取参考数据中的
-  daily_basic（换手率、dv_ttm）、全 A 市场收益、首次披露财报与标准数据的 `in_csi300`。MIDCAP、INDMOM 的截面运算只用当日沪深 300
-  成分股；财报口径与 `china_chars` 相同。`tests/test_barra_cne6.py` 用截断数据重算、直接公式与加权回归验证；
-- `tushare_tech` 列名为 `tst_001` 至 `tst_075`，来源名为 Tushare `stk_factor_pro` 的字段名（去掉复权后缀）；按通达信公式与
-  Tushare 参数重算，规则与 `talib` 相同：只在自身交易日上计算，价格单位的输出无量纲化。`tests/test_tushare_tech.py` 用截断数据
-  重算、价格与成交量缩放不变性、停牌缺口和直接公式验证；
-- `jkp153` 列名为 `jkp_001` 至 `jkp_144`，来源名为 JKP 特征名；按 Jensen-Kelly-Pedersen 公开定义独立重写的日频版本，
-  读取 daily_basic、全 A 市场与 SMB/HML 收益、首次披露财报、`stock_basic` 上市日与标准数据的 `in_csi300`。它需要
-  `FUNDAMENTAL_ENDPOINT_FIELDS` 中标注为 jq240 与 jkp153 的字段；mispricing 与 QMJ 只在当日沪深 300 成分股内排序。
-  `tests/test_jkp153.py` 用截断数据重算、直接公式和截面排序回归验证；
-- `hf_min` 列名为 `hfm_001` 至 `hfm_044`，来源名如 `rskew_20`、`smart_q_1`；先由 `rquant data sync-minutes` 下载 Tushare
-  `stk_mins` 1 分钟线、`rquant data build-minute-daily` 算出每只股票每天 26 个日内统计量（`rquant.data.minutes`，
-  写在 `data/canonical/minute_daily/`），因子库在 KunQuant 里取 20 日/5 日均值、当日值和 20 日标准差，没有截面运算。
-  `jq240_hf_min` 是 jq240 与 hf_min 全部列的并集（不按收益挑），由两个源因子库复制。`tests/test_hf_min.py` 用直接定义、
-  截断数据重算和下载到建库的端到端假数据验证；
-- `alt_flow` 列名为 `altf_001` 至 `altf_018`，来源名如 `main_net_5`、`fin_buy_20`；先由 `rquant data sync-alt` 下载 Tushare
-  `moneyflow`、`margin_detail`、`top_list`（2015 年起），`rquant.data.alt_daily.alt_daily_panels` 读成面板：两融数据次日早上才公布，
-  放在下一个交易日；不能融资融券和没上龙虎榜的股票日填 0。没有截面运算，清单在回测之前定死，不按收益挑。
-  `jq240_alt_flow` 是 jq240 与 alt_flow 全部列的并集。`tests/test_alt_flow.py` 用 pandas 直接定义和截断数据重算验证；
-- `event_alpha` 列名为 `evta_001` 至 `evta_019`，来源名如 `fc_pchg`、`hn_chg`、`sf_next_30`；先由 `rquant data sync-events` 下载
-  Tushare 业绩预告、快报、股东户数、增减持、回购、解禁、质押、大宗交易、龙虎榜机构席位、北向持股（2015 年起），
-  `rquant.data.event_panels.event_panels` 按公布日放进面板（北向次日、质押周末后 5 个交易日）。清单在回测之前定死，不按收益挑。
-  `jq240_event_alpha` 是 jq240 与 event_alpha 全部列的并集。`tests/test_event_alpha.py` 用手算值、pandas 定义和截断数据重算验证；
-- `gtja_030` 虽保留完整公式实现，但在获得可审计的逐日 `mkt`、`smb`、`hml` 风格收益前必须排除在
-  `gtja191` 构建目录外；不得用常数、横截面均值或未来数据伪造这些输入；
-- `gtja_075`、`gtja_149`、`gtja_181`、`gtja_182` 依赖 `data/canonical/reference/index_daily.parquet`
-  中的沪深 300 序列；引擎优先选择 `000300.SH`，缺失时才选 `399300.SZ`，并把参考文件哈希写入
-  因子清单；
-- 可选风格收益文件只能使用 `--external-input style_factors=PROJECT_LOCAL_PATH` 显式提供，且路径必须位于
-  项目根目录内。仅提供该文件不会自动把 `gtja_030` 加回公开构建目录；还需同时更新注册契约和回归测试；
+- 每个因子集自己的契约（列名、来源、所需数据、截面口径、回归测试）在 `docs/factor-sets.md` 的「各因子集的契约」，
+  和本节同等有效：改动、重建或注册某个因子集前，必须先读它那一条；
+- 对所有因子集都成立的底线：任何特征不得使用当日之后的行情、市场收益或财报；财报用首次披露值，报告期从公告日起、
+  且所有更早报告期都已公告后才可用；次日才公布的数据放到下一个交易日；每个因子集都要有截断数据重算的无前视回归测试；
+- 除用户指定的 `oap_jq_cnc_ic` 外，因子集成员不按收益或单因子 IC 挑；
 - 目录指纹按所选 factor set 计算，执行清单还必须记录库实现指纹、后端、标准数据指纹和外部参考输入；
   不能用全目录指纹替代某一因子集的契约，也不能复用实现指纹已过期的历史产物；
 - `factors build --start/--end` 会在 staging 目录完成计算后原子替换整个
@@ -295,43 +245,17 @@ rquant data sync --through YYYY-MM-DD
 rquant data build-qlib
 rquant data sync-fundamentals --through YYYY-MM-DD
 rquant data build-reference
-rquant factors build --factor-set qlib_alpha158
-rquant factors validate --factor-set qlib_alpha158
-rquant factors build --factor-set wq_alpha101
-rquant factors validate --factor-set wq_alpha101
-rquant factors build --factor-set gtja191
-rquant factors validate --factor-set gtja191
-rquant factors build --factor-set qlib_alpha360
-rquant factors validate --factor-set qlib_alpha360
-rquant factors build --factor-set china_chars
-rquant factors validate --factor-set china_chars
-rquant factors build --factor-set size_value_china
-rquant factors validate --factor-set size_value_china
-rquant factors build --factor-set talib
-rquant factors validate --factor-set talib
-rquant factors build --factor-set jq240
-rquant factors validate --factor-set jq240
-rquant factors build --factor-set barra_cne6
-rquant factors validate --factor-set barra_cne6
-rquant factors build --factor-set tushare_tech
-rquant factors validate --factor-set tushare_tech
-rquant factors build --factor-set jkp153
-rquant factors validate --factor-set jkp153
-rquant --universe main data sync-minutes --through 2026-12-08
+rquant data sync-minutes --through YYYY-MM-DD
 rquant data build-minute-daily
-rquant --universe main factors build --factor-set hf_min
-rquant --universe main factors validate --factor-set hf_min
-rquant data sync-alt --through 2026-12-08
-rquant --universe main factors build --factor-set alt_flow
-rquant --universe main factors validate --factor-set alt_flow
-rquant data sync-events --through 2026-12-08
-rquant --universe main factors build --factor-set event_alpha
-rquant --universe main factors validate --factor-set event_alpha
-rquant --universe sh_main factors build --factor-set oap_jq_cnc
-rquant --universe sh_main factors validate --factor-set oap_jq_cnc
-rquant walk-forward --model lgb --horizon 1d --factor-set jq240
-rquant report RUN_ID
+rquant data sync-alt --through YYYY-MM-DD
+rquant data sync-events --through YYYY-MM-DD
+rquant --universe main factors build --factor-set <factor-set>
+rquant --universe main factors validate --factor-set <factor-set>
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240 --first-year 2015
+rquant --universe main report RUN_ID --topk 50 --n-drop 5 --rebalance-days 1
 ```
+
+各因子集需要先跑哪些数据命令、用哪个股票池，见 `docs/factor-sets.md`（`oap_jq_cnc` 只适用于 `sh_main`）。
 
 上述任何 `factors build` 都会替换同名 factor set 的完整现有目录；因此 Alpha360 的完整构建会替换
 `data/factors/qlib_alpha360/`。`--start/--end` 只是缩小新产物的日期范围，不会创建独立诊断目录。

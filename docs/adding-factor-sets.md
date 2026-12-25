@@ -109,10 +109,10 @@ cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_`，新前缀
    （在 `hf_min` 和 `oap_jq_cnc` 之间），并加一行它的 `required_inputs` 断言。
 4. **测试** `tests/test_<name>.py`：见第 6 节。
 5. **文档**：
-   - `agent.md` 第 5 节加一条新因子集说明（列名范围、来源、读哪些数据、截面口径、回归测试文件），更新第 5、6 节
-     的计数列表，第 6 节长任务命令列表里加上 build/validate；
+   - `docs/factor-sets.md` 的「各因子集的契约」加一条（列名范围、来源、读哪些数据、截面口径、回归测试文件），
+     并仿照“JKP 因子集 jkp153”加一节（来源、口径、构建命令）；
+   - `agent.md`：只更新第 5、6 节的计数列表；
    - `README.md`：doctor 一节的因子总数和列表、因子集列表、目录树注释，以及第 6 节「各因子集的说明」里的名单；
-   - `docs/factor-sets.md`：仿照“JKP 因子集 jkp153”加一节；
    - `THIRD_PARTY_NOTICES.md`：加一节写来源和“只用了定义、未使用其代码或数据”；若确实迁入了带许可证的代码，
      把许可证全文放进 `licenses/` 并写明修改边界。
 
@@ -164,13 +164,13 @@ python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); prin
 
 ### 用户在 Windows 上跑的（写进 PR 描述）
 
-用户的计算机器是家里的 Windows（PowerShell，conda 环境 `rquant`，项目在 `D:\自己瞎搞\RQuant2.0`，编译器为
+用户的计算机器是家里的 Windows（PowerShell，conda 环境 `rquant`，项目在 `F:\项目\RQuant2.0`，编译器为
 VS 2022 Build Tools 的 `cl.exe`，`factors.workers` 保持默认 4）。PR 描述里给出下面这组命令，把 `<branch>`、
 `<name>` 换成实际值；若新增了财报字段，在最前面加上同步与重建参考数据的两行，并列出需要重建的其他因子集。
 
 ```powershell
 conda activate rquant
-cd D:\自己瞎搞\RQuant2.0
+cd F:\项目\RQuant2.0
 git fetch origin
 git checkout <branch>
 python -m pip install -e ".[dev]"   # 仅当 pyproject.toml 有变化
@@ -180,36 +180,32 @@ python -m pip install -e ".[dev]"   # 仅当 pyproject.toml 有变化
 # rquant data build-reference
 
 rquant doctor --skip-permission-check
-rquant factors build --factor-set <name>
-rquant factors validate --factor-set <name>
-rquant --universe sh_main factors build --factor-set <name>
-rquant --universe sh_main factors validate --factor-set <name>
+rquant --universe main factors build --factor-set <name>
+rquant --universe main factors validate --factor-set <name>
 
-# 回测：sh_main、LightGBM、1 日标签，数据截止日与 jq240 基准一致
-rquant --universe sh_main walk-forward --model lgb --horizon 1d --factor-set <name> --through 2026-10-21
-# 默认组合：top 50，每 5 个交易日全量调仓（n_drop 50、rebalance_days 5）
-rquant --universe sh_main report <RUN_ID>
-# 每日换 5 只的口径：复制一份运行目录再跑，避免覆盖上一份回测
-Copy-Item -Recurse runs\walk-forward\<RUN_ID> runs\walk-forward\<RUN_ID>-daily5
-rquant --universe sh_main report <RUN_ID>-daily5 --n-drop 5 --rebalance-days 1
+# 回测：沪深主板、LightGBM、1 日标签、2015 年起，数据截止日与 jq240 基线一致
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set <name> --first-year 2015 --through 2026-12-08
+# 组合：top 50，每天最多换 5 只
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
 
 说明：
 
-- csi300 的因子库写在 `data/factors/<name>/`，sh_main 的写在 `data/factors-sh_main/<name>/`。每次 `factors build`
+- `main` 的因子库写在 `data/factors-main/<name>/`。每次 `factors build`
   会原子替换同名整个目录，需要的空闲磁盘至少是输出体积的两倍加 1 GiB。
 - 每条命令的 stdout 是 JSON，`run_directory/run.json` 的 `status` 为 `complete` 才算成功；失败先看同目录的 `run.log`。
 - `walk-forward` 的 stdout 里有 `run_id`，回测结果在 `runs/walk-forward/<RUN_ID>/report.md`。
 
 ### 和 jq240 比什么
 
-jq240 是当前默认、也是表现最好的基础因子集，sh_main、LGB 1d、top 50 的基准（walk-forward 运行
-`20261027T202921Z-41fb3dde`，数据到 2026-10-21）：
+jq240 是当前默认因子集。基线口径见 `.claude/rules/research-defaults.md`：`main`、LGB 1d、2015 年起、top 50 每天最多换 5 只，
+run `20261211T224640Z-f1f25484`，数据到 2026-12-08（数据日期不同就先重跑基线）：
 
-| 口径 | 2013–2026 Sharpe | 2020–2026 Sharpe | 2022 年以后 年化 / Sharpe / 最大回撤 |
-|---|---|---|---|
-| 每 5 天全换（默认） | 1.02 | 0.88 | 19.1% / 0.76 / -33.0% |
-| 每日换 5 只 | 1.26 | 1.11 | 28.8% / 1.03 / -35.5% |
+| 时间段 | 年化 / Sharpe / 最大回撤 |
+|---|---|
+| 2015 年以后 | 33.9% / 1.06 / -42.2% |
+| 2020 年以后 | 26.1% / 0.90 / -38.2% |
+| 2022 年以后 | 21.1% / 0.75 / -38.2% |
 
 新因子集要报告同样的指标，外加预测 RankIC。基础因子库没有用收益挑过，2022 年以后是真正的样本外区间，
 比较以这一段为主。这些数字只用于对照，不是合并门槛；合不合并由用户决定。
