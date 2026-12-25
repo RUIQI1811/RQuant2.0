@@ -37,7 +37,7 @@
 LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8）：只改浮点求和顺序，结果会有零点零几的差别，不是系统性变化；之前的回测都是 8 线程。实盘模型是导出的固定树，不受影响。
 
 用户 2026-11-19 要求：以后的回测都从 2020 年开始（`walk-forward --first-year 2020`，2020 年模型用 2017 至 2019 年训练；因子库仍全期建）。
-用户 2026-11-19 要求：以后研究只考虑沪深主板（`main` 股票池，60 + 000/001/002/003），不再拿 `sh_main` 做对比；实盘从 2026-11-23 起是 `main` 上 jq240 + size_value_china 合并版。
+用户 2026-11-19 要求：以后研究只考虑沪深主板（`main` 股票池，60 + 000/001/002/003），不再拿 `sh_main` 做对比（例外：2026-12-16 用户要求每天在线更新的对比加上创业板和科创板，股票池 `a_share`，数据单独放在 `data/a_share/`）；实盘从 2026-11-23 起是 `main` 上 jq240 + size_value_china 合并版。
 
 非 csi300 股票池的因子库在 `data/factors-<universe>/`（如 `data/factors-sh_main/jq240`）。
 
@@ -72,6 +72,25 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   Rank IC 2022 年以后 +0.0012（t 3.6）但收益没变好。微盘池 + 模型（20 万，最小 300 只 top50 换 5）2022 年以后 40.1%/1.21 对 jq240 44.2%/1.31（t -1.6）。
   单因子都很弱（|Rank IC| ≤ 0.015），19 列 gain 占比每年 1.5%–5.3%。**不加进 jq240，不在这批数据上跑 RD-Agent，实盘不变**
   （`20261217T132318Z-df9bbd1f` 对 `20261211T224640Z-f1f25484`，汇总在 Windows 的 `runs\factor_sets\event_alpha\summary.md`）。
+- 论文因子集 `paper_alpha`（2026-12-21，PR #54，34 列）和并集 `jq240_paper_alpha`（267 列）：用户要求「找找论文然后挖」。只收在 A 股有公开实证、
+  用已有数据能算、其他因子库没有的因子（代码相邻和高相关股票的溢出、涨跌停、显著性、方正和开源的分钟线因子），清单在看任何结果之前定死，
+  出处和没做的想法见 `docs/factor-sets.md`。回测（`main`，LGB 1d，`--first-year 2015`，数据到 2026-12-08，top50 每天换 5，研究口径，种子 42 至 46）。
+  5 个种子的预测平均后，并集对 jq240：2015 年以后 37.3%/1.11/-44.3% 对 29.5%/0.96/-43.4%，2020 年以后 33.9%/1.07/-42.3% 对 20.5%/0.76/-37.4%，
+  2022 年以后 29.1%/0.93/-35.8% 对 17.4%/0.66/-37.4%；日收益差 2022 年以后 +9.9%/年（Newey-West t 2.75）。同种子配对的年化差 5 个全为正
+  （2022 年以后均值 +9.8%，标准差 3.7%），Rank IC 12 年里每年都更高（2022 年以后 0.0553 对 0.0499，NW t 4.95）。
+  **主板上按事先定的标准（5 个种子全为正且 NW t ≥ 2）算有提升，是第一个通过的新因子集；实盘口径上没通过（见下）；用户 2026-12-22 仍决定加入实盘（第 5 节），对账前实盘不换。**
+  注意：5 个种子是同一段行情，不是 5 次独立验证；Sharpe 差 0.27 仍小于标准误 ±0.45；2016 至 2018 年并集每年净收益更低；2020 年以后回撤更深。
+  日收益差对小盘因子回归后截距仍有 +8.8%/年（NW t 2.47），不是靠买更小的股票。jq240 基线 run 的种子 42 是 5 个种子里最好的一个
+  （2022 年以后其他 4 个种子 13.5% 至 21.0%），单种子对比会偏向或偏离基线几个点，差距小的结论应当用多种子配对看。
+  单独 paper_alpha（1 个种子）2022 年以后 15.3%/0.63/-42.6%，不如 jq240。`code_nb_10` 和 `code_nb_res_10` 没有预测力且两列几乎相同。
+  run：平均版 `blend5-jq240_paper_alpha-seeds42-46` 对 `blend5-jq240-seeds42-46`；种子 42 并集 `20261222T064557Z-4844f694`、
+  单独 `20261222T072110Z-0fbebea7`；全部 run id 和表格在 Windows 的 `runs\factor_sets\paper_alpha\summary.md`。
+  **实盘口径（2026-12-22，在噪声内）**：主板能交易的最小 300 只，池内 top50 每天换 5，20 万、万 1 最低 5 元，2020-01-02 至 2026-12-08，
+  LightGBM 分数和 5 分钟线 GRU 每天截面百分位各半，同一标准。GRU + 并集对 GRU + jq240（都是 5 个种子平均）：2020 年以后 54.7%/1.59/-41.2% 对 52.0%/1.54/-40.6%，
+  2022 年以后 53.6%/1.49/-41.2% 对 50.6%/1.44/-40.6%；5 对种子 2022 年以后年化差全为正（均值 +3.9%，标准差 2.6%），但日收益差只有 +2.1%/年（NW t 0.97），没到 2。
+  池内 Rank IC 2022 年以后 0.0606 对 0.0546（NW t 6.45），但两边每天前 50 名有 42 只相同，收益差很小。不加 GRU 时 48.0%/1.37 对 43.3%/1.28（t 1.50）。
+  34 列里 20 列要 1 分钟线（最多 20 个交易日历史），其中 10 列必须取整个主板的分钟线。
+  run：`rules-pamc-gru-pa5-microcap_model-live200k-from2020` 对 `rules-pamc-gru-jq5-…`，表格在 Windows 的 `runs\factor_sets\paper_alpha\microcap.md`。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -125,7 +144,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 ## 5. 实盘（国金证券，2026-11-13 起用 PTrade，2026-11-23 起是沪深主板合并版）
 
 - 代码在 `trading/`（见 `trading/README.md`）：`trading/ptrade/` 是在用的 PTrade 策略，`trading/qmt/` 是停用的 QMT 策略，但 PTrade 的构建脚本、模型和打分代码也在里面。
-- 交给用户实盘的文件（`LIVE_DRY_RUN = False`）放在新机本地 `F:\项目\RQuant2.0\live\current\`，旧版本在 `liverchive\`，说明在 `live\README.md`（不进 git）。现在实盘的是 `live\current\ptrade_main_blend_live.py`（与提交 `ec38e66` 的生成文件只差 `LIVE_DRY_RUN`）。
+- 交给用户实盘的文件（`LIVE_DRY_RUN = False`）放在新机本地 `F:\项目\RQuant2.0\live\current\`，旧版本在 `live\archive\`，说明在 `live\README.md`（不进 git）。现在实盘的是 `live\current\ptrade_microcap_live.py`（微盘池 + 模型，2026-12-08 起；与提交 `8108fe8` 的 `microcap_blend_ptrade_live.py` 只差 `LIVE_DRY_RUN`），之前的主板合并版 `ec38e66` 在 `live\archive\`。
 
 - **2026-11-11 起迁到 PTrade**（策略跑在券商服务器上，不用开电脑）。说明在 `trading/ptrade/README.md`。
   研究模块对账已通过（2026-11-12）：用 2026-11-10 数据打分，top30 与 QMT 11-11 实盘的 `live.top30` 同一组股票。
@@ -137,6 +156,11 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   2026-11-18 起 PTrade 策略另加 `LIVE_EXIT_RANK_PCT = 0.7`（持仓排名跌出 sh_main 前 70% 就卖，PR #32），需要用户重新粘贴文件才生效。
   **2026-11-23 起实盘换成沪深主板合并版**（jq240 + size_value_china，top50 换 5，`trading/ptrade/generated/main_blend_ptrade_live.py`，研究模块对账已通过，用户跳过只打印直接上线，JQ2.0 停掉）。PTrade 前一天日线 09:10 才到、早上打分约 16 分钟，赶不上 09:21 竞价（11-25、11-26 都在 09:31 开盘后补单）；用户要开盘价同时买卖，2026-11-26 改成当天 15:10 用收盘快照拼当天日线、下午就打好分，第二天 09:21 竞价（`LIVE_SNAPSHOT_AT`，见 `trading/ptrade/README.md`），需要用户重新粘贴文件。以下是 QMT 的记录。
   **2026-12-08 用户决定换成「微盘池 + 模型」**：沪深主板能交易的最小 300 只里按合并分数选 top50、每天最多换 5（回测 `rules-r1-microcap_model-live200k`，20 万从 2020 年起 48.4%/1.46/-43.6%），实盘文件 `trading/ptrade/generated/microcap_blend_ptrade_live.py`（`trading/ptrade/README.md`「微盘池 + 模型」）。研究模块对账 2026-12-09 通过（AS_OF 2026-10-21：候选池 300/300、池内 top50 50/50）。数据更新到 2026-12-08 后（tag `r2`），20 万 top50 换 5 从 2020 年起：微盘池 + 合并版 43.0%/1.33/-43.6%，微盘池 + jq240 44.6%/1.38，纯微盘 38.1%/1.20，合并版 25.1%/0.89；10-22 至 12-08 微盘各版本约 -17%、合并版 -14.5%、主板等权 -7.4%。
+  **2026-12-21 用户要求把打分换成 5 分钟线 GRU 和 jq240 各一半**（候选池和交易规则不变，回测 `rules-mc-grujqlive-microcap_model-live200k-from2020` 2022 年以后 50.5%/1.44/-40.7%，对实盘 44.1%/1.30，收益差 t 1.3）：PTrade 代码在 `trading/ptrade/build_microcap_gru.py`（`trading/ptrade/README.md`「微盘池 + GRU/jq240 各半」），研究模块对账还没跑，**对账通过前实盘不换**。
+  **2026-12-22 用户要求把论文因子加入实盘**（知道实盘口径的提升在噪声内）：上一条里的 jq240 换成 jq240 + paper_alpha 的 5 个种子平均，其余不变
+  （回测 `rules-pamc-gru-pa5-microcap_model-live200k-from2020`）。**2026-12-23 用户决定这一版的候选池用最小 1000 只**（回测 `poolsize-pool1-gru_paper-1000`，
+  2022 年以后 52.2%/1.48/-40.4%，和 300 只的差别在噪声内），现在的实盘保持 300 只。PTrade 代码在 `trading/ptrade/build_microcap_paper.py`（`trading/ptrade/README.md` 最后一节），
+  研究模块对账还没跑，**对账通过前实盘不换**。
 
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
   打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
@@ -159,14 +183,13 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #47 | 每天在线更新模型（Kaggle 第 8 名做法移植到 jq240） | 草稿，好处很小 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |
 
 2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
-已合并的重要 PR：#65（2026-12-24，实盘保护 hook：在 worktree 里、或从 worktree 会话里改 `live/`、`trading/` 也先问用户）、#52（2026-12-22，RD-Agent 按因子自身 IC/Rank IC 采纳，第五轮 `main_v5`，结论见第 7 节）、#49（2026-12-21，事件数据下载 `rquant data sync-events`、因子集 `event_alpha` 和并集 `jq240_event_alpha`，回测没有提升，见第 3 节）、#51（2026-12-21，按 Ponytail 审查缩减仓库，默认配置改成实际口径）、#50（2026-12-21，Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/`）、#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#46（2026-12-17，滚动因子筛选：`src/rquant/factors/rolling_screen.py`、`scripts/factor_selection/rolling_screen.py`、`docs/rolling-factor-screen.md`，结论见第 7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
+已合并的重要 PR：#65（2026-12-24，实盘保护 hook：在 worktree 里、或从 worktree 会话里改 `live/`、`trading/` 也先问用户）、#54（2026-12-24，论文因子集 `paper_alpha`、并集 `jq240_paper_alpha`、`rquant data build-paper-minutes`，GRU + 论文因子的 PTrade 代码；含 #47 的每天在线更新、5 分钟线 GRU 研究和 `a_share` 股票池；实盘没换，等研究模块对账和用户确认，见第 3、5、7 节）、#52（2026-12-22，RD-Agent 按因子自身 IC/Rank IC 采纳 `--decision standalone`，第五轮 `main_v5` 的结论，见第 7 节）、#49（2026-12-21，事件数据下载 `rquant data sync-events`、因子集 `event_alpha` 和并集 `jq240_event_alpha`，回测没有提升，见第 3 节）、#51（2026-12-21，按 Ponytail 审查缩减仓库，默认配置改成实际口径）、#50（2026-12-21，Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/`）、#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#46（2026-12-17，滚动因子筛选：`src/rquant/factors/rolling_screen.py`、`scripts/factor_selection/rolling_screen.py`、`docs/rolling-factor-screen.md`，结论见第 7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
 #24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）。
@@ -182,6 +205,25 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 - FinRL 不建议用；以后要试强化学习，用 qlib.rl。
 - 日内数据：Tushare `stk_mins` 足够做沪深 300 分钟级研究，还没开始。
 - 规则策略（PR #36，`scripts/analysis/rule_strategies.py`，`main`，2020-01-02 至 2026-10-21，run tag `r1`，汇总在 `runs/rules/r1/summary.md`）。20 万 top50 每天换 5（实盘口径），全期年化/Sharpe/最大回撤：实盘合并模型 28.9%/1.01/-39.8%；微盘（总市值最小，20 日均成交额 ≥ 500 万、股价 ≥ 2 元）43.5%/1.34/-44.4%；微盘池（最小 300 只）+ 模型分 48.4%/1.46/-43.6%；红利 11.6%/0.72/-23.6%；红利低波 15.5%/1.04/-14.8%；红利池 + 模型 19.1%/1.09/-20.7%。2022 年以后：实盘模型 30.5%/1.01，微盘 47.5%/1.35，微盘池 + 模型 51.1%/1.46，红利低波 18.0%/1.19。实盘模型和微盘的日收益相关 0.90，说明实盘模型本身大部分是小市值暴露。没有计冲击成本，微盘的容量和退市风险（数据含已退市股票）要另外评估；还没决定是否用于实盘。
+- 每天在线更新模型（2026-12-15，`docs/online-update.md`，`main`、jq240、1 日标签，基线 `20261211T224640Z-f1f25484`，研究口径 top50 每天换 5，参数只用 2015 至 2021 年挑）：
+  2022 年以后 LightGBM 每天重新拟合叶子 21.3%/0.77/-36.4%，对基线 21.1%/0.75/-38.2%；小神经网络（5 个种子平均）每天更新一步 36.1%/1.12/-40.6%，对不更新 33.4%/1.05/-40.1%（收益差 t 值 0.8）。
+  每天更新不加进流程。run 目录 `…-f1f25484-online-<方案>-top50-drop5`。
+  神经网络（不更新）也不进实盘（2026-12-16）：微盘池（最小 300 只）里 20 万 top50 换 5、2020 年起步，2022 年以后 37.2%/1.16/-45.6%，对 LightGBM 5 个种子平均 43.3%/1.28/-42.4%、1 个种子 44.8%/1.33/-41.4%
+  （`rules-nn-{mlp5,lgb5,lgb1}-microcap_model-live200k-from2020`）。整个主板上它 1.02 对 0.64、0.73，但持股更偏小盘，进了微盘池领先就没了。LightGBM 5 个种子平均不比 1 个好。
+  加上创业板和科创板（2026-12-17，股票池 `a_share`，基线 `20261217T062251Z-2bbb4169`，其他设置不变）也没有更好：2022 年以后研究口径 LightGBM 全 A 训练、全 A 交易 15.4%/0.58/-37.3%，
+  全 A 训练、只买主板 20.2%/0.74/-33.2%（只用主板是 21.1%/0.75）；主板最小 300 只里 20 万实盘口径 44.8%/1.33/-43.9%，和只用主板训练的 44.8%/1.33/-41.4% 一样；
+  全 A 最小 300 只 39.7%/1.12/-47.0%（`rules-{asmain,ashare}-lgb_static-microcap_model-live200k-from2020`）。训练继续只用主板，实盘不变。
+- 5 分钟线 GRU（2026-12-17，`docs/minute-gru.md`，`main`，1 分钟线合成每天 48 根 5 分钟 K 线，Kaggle Jane Street 第 8 名的 GRU 结构，
+  3 个种子，每年用前 3 年训练，分钟线 2016-07 起所以从 2020 年测；对照 jq240 LightGBM `20261211T224640Z-f1f25484`，top50 每天换 5）：
+  GRU 单独 2022 年以后研究口径 13.5%/0.63/-33.5%，对 LightGBM 21.4%/0.76/-38.2%，Rank IC 0.053 对 0.049（t 0.8）；每天更新没有提升。
+  **GRU 和 LightGBM 每天截面百分位各半**：Rank IC 2022 年以后 0.0625（对 LightGBM t 6.9），研究口径 2020 年以后 37.0%/1.21/-34.5%、
+  2022 年以后 30.4%/1.01/-34.2%；20 万实盘口径（万 1）2022 年以后 30.2%/1.01/-34.1%；扣费日收益差对 LightGBM 2020 年以后 +7.7%/年（t 2.1）、
+  2022 年以后 +6.7%（t 1.6），7 年里 3 年不如 LightGBM。两个模型截面排名相关只有 0.18，合并版日收益和 LightGBM 相关 0.96、持股市值相近。
+  同样佣金和实盘合并版比（2026-12-21，`main-blend-…-to20261208-samecost-*`）：2022 年以后实盘合并版研究口径 25.8%/0.87、20 万 25.3%/0.86；
+  GRU + jq240 各半 30.4%/1.01、30.2%/1.01；GRU + 实盘合并版各半（事先定的权重）30.2%/0.98/-41.4%、30.7%/1.00；Rank IC 0.0640 对 0.0503（t 6.4），
+  但收益差对实盘合并版 t 只有 0.6 到 1.0（2020 年以后 1.1 到 1.8），还不能说更好。20 万口径每笔都按最低 5 元收，万 1 和万 3 几乎没差别。
+  run 目录 `20261211T224640Z-f1f25484-gru-<方案>-{top50-drop5,live200k-from2020}`。这里的「实盘合并版」指主板上的合并版（2026-12-08 以前的实盘）；现在实盘是微盘池 + 合并版。在实盘的微盘池里（最小 300 只，20 万万 1，`rules-mc-{live,grulive,grujq}-microcap_model-live200k-from2020`）：实盘 2022 年以后 44.1%/1.30/-43.6%，GRU + 合并分数各半 48.2%/1.39/-41.7%，GRU + jq240 各半 49.0%/1.41/-41.1%；池内 Rank IC 0.060、0.054 对 0.037（t 9、6），收益差 2022 年以后 t 0.9、1.1，2020 年以后 1.4、1.6，还不显著。没进实盘：PTrade 文档说 `get_price` 支持 1 分钟线，但没说当天的收盘后多久能取到；
+  numpy 版 GRU 3000 只一个种子单线程约 2.4 秒，3 个种子的权重约 9 MB（现在实盘文件 0.37 MB）。研究模块的只读探测 `trading/ptrade/probe_minutes.py` 还没请用户跑。
 - 微盘池大小（2026-12-23，`scripts/analysis/microcap_pool_size.py`，tag `pool1`，沪深主板，20 万 top50 每天换 5，万 1 最低 5 元，
   2020-01-02 至 2026-12-08，没算冲击成本）。2022 年以后年化/Sharpe/最大回撤，最小 300、400、500、800、1000 只、不限市值：
   现在的实盘模型 44.1%/1.30/-43.6%、42.3%/1.27/-42.9%、40.4%/1.22/-43.1%、40.1%/1.22/-42.8%、38.3%/1.18/-42.1%、27.9%/0.92/-40.0%；
