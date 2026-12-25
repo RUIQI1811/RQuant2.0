@@ -76,6 +76,40 @@ def test_other_files_pass(path: str) -> None:
     assert hook.decide(_edit(path, new_string="x = 1"), POSIX_ROOT) is None
 
 
+POSIX_WORKTREE = f"{POSIX_ROOT}/.claude/worktrees/agent-1"
+WIN_WORKTREE = f"{WIN_ROOT}\\.claude\\worktrees\\agent-1"
+
+
+@pytest.mark.parametrize(
+    ("path", "root", "cwd"),
+    [
+        (f"{POSIX_WORKTREE}/trading/ptrade/a.py", POSIX_ROOT, POSIX_ROOT),
+        ("trading/ptrade/a.py", POSIX_ROOT, POSIX_WORKTREE),
+        ("../trading/a.py", POSIX_ROOT, f"{POSIX_WORKTREE}/src"),
+        ("f:/项目/rquant2.0/.Claude/Worktrees/Agent-1/Trading/a.py", WIN_ROOT, WIN_ROOT),
+        # The session itself runs in the worktree: its own trading/, and the main checkout's real live file.
+        (f"{POSIX_WORKTREE}/trading/a.py", POSIX_WORKTREE, POSIX_WORKTREE),
+        (f"{POSIX_ROOT}/live/current/ptrade_microcap_live.py", POSIX_WORKTREE, POSIX_WORKTREE),
+        (f"{WIN_ROOT}\\live\\current\\ptrade_microcap_live.py", WIN_WORKTREE, WIN_WORKTREE),
+    ],
+)
+def test_edits_from_or_in_a_worktree_ask(path: str, root: str, cwd: str) -> None:
+    assert hook.decide(_edit(path, cwd=cwd), root) is not None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{POSIX_WORKTREE}/src/rquant/cli.py",
+        f"{POSIX_WORKTREE}/docs/trading/notes.md",
+        f"{POSIX_ROOT}/.claude/worktrees/live/src/x.py",
+    ],
+)
+@pytest.mark.parametrize("root", [POSIX_ROOT, POSIX_WORKTREE])
+def test_other_worktree_files_pass(path: str, root: str) -> None:
+    assert hook.decide(_edit(path, new_string="x = 1"), root) is None
+
+
 def test_writing_live_dry_run_anywhere_asks() -> None:
     payload = _edit(f"{POSIX_ROOT}/scripts/tmp.py", tool="Write", content="LIVE_DRY_RUN = False\n")
     assert hook.decide(payload, POSIX_ROOT) is not None

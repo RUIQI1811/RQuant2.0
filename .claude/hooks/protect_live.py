@@ -2,7 +2,8 @@
 
 It asks (permissionDecision "ask") when a tool call
 - edits or writes a file under ``live/`` (delivered live files, LIVE_DRY_RUN = False) or ``trading/``
-  (PTrade strategy, its build scripts, the exported models and the shared QMT scoring code);
+  (PTrade strategy, its build scripts, the exported models and the shared QMT scoring code), in the main checkout
+  or in any worktree under ``.claude/worktrees/``;
 - writes text that mentions ``LIVE_DRY_RUN`` in any file;
 - runs a shell command that names one of those folders and looks like it writes (redirect, cp/mv/rm, sed -i,
   PowerShell Set-Content/Copy-Item/..., git checkout/restore, a build script), or that mentions ``LIVE_DRY_RUN``.
@@ -23,6 +24,9 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
 # A protected folder named as a path segment: preceded by start, space, quote, '=', '/' or '\', followed by '/' or '\'.
 _DIR_IN_COMMAND = re.compile(r"(?:^|[\s\"'=/\\])(?:live|trading)[/\\]", re.IGNORECASE)
+# Worktrees are only created in .claude/worktrees/<name>/ (docs/file-layout.md, worktree_location.py).
+_WORKTREE_SUFFIX = re.compile(r"/\.claude/worktrees/.*$", re.IGNORECASE)
+_WORKTREE_PREFIX = re.compile(r"^\.claude/worktrees/[^/]+/", re.IGNORECASE)
 _WRITE_IN_COMMAND = re.compile(
     r"(?<![0-9&])>(?!&)"  # shell redirect (not 2>&1)
     r"|\b(?:cp|mv|rm|rmdir|tee|truncate|touch|ln|install|rsync|patch|unzip|tar|del|erase|ren|rename|copy|move"
@@ -67,11 +71,14 @@ def _project_relative(path: str, project_dir: str, cwd: str) -> str | None:
 
 
 def _protected_path(path: str, project_dir: str, cwd: str) -> bool:
-    relative = _project_relative(path, project_dir, cwd)
+    # A session may run inside a worktree and still write the main checkout's live/, so judge from the main checkout.
+    main_checkout = _WORKTREE_SUFFIX.sub("", project_dir.replace("\\", "/"))
+    relative = _project_relative(path, main_checkout, cwd)
     if relative is None:
         return False
-    first = relative.split("/", 1)[0]
-    return first in PROTECTED_DIRS
+    # Every worktree has its own live/ and trading/: drop the ".claude/worktrees/<name>/" in front.
+    inside_checkout = _WORKTREE_PREFIX.sub("", relative)
+    return inside_checkout.split("/", 1)[0] in PROTECTED_DIRS
 
 
 def _written_text(tool: str, tool_input: dict) -> str:
