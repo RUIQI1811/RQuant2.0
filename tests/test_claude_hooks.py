@@ -62,6 +62,12 @@ def test_windows_paths_ask_whatever_the_case_and_separator() -> None:
     assert hook.decide(payload, WIN_ROOT) is not None
 
 
+@pytest.mark.parametrize("prefix", ["/f/项目/RQuant2.0", "\\\\?\\F:\\项目\\RQuant2.0"])
+def test_other_spellings_of_a_windows_path(prefix: str) -> None:
+    assert hook.decide(_edit(f"{prefix}/live/current/a.py", cwd=WIN_ROOT), WIN_ROOT) is not None
+    assert hook.decide(_edit(f"{prefix}/src/a.py", cwd=WIN_ROOT, new_string="x = 1"), WIN_ROOT) is None
+
+
 @pytest.mark.parametrize(
     "path",
     [

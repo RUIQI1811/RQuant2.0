@@ -47,7 +47,9 @@ def _normalise(path: str) -> str:
 
 def _project_relative(path: str, project_dir: str, cwd: str) -> str | None:
     """The path relative to the project root, lower case with '/' separators, or None when it is outside."""
-    raw = path.replace("\\", "/")
+    raw = path.replace("\\", "/").removeprefix("//?/")
+    if re.match(r"^[a-zA-Z]:", project_dir):  # Git Bash spells F:\x as /f/x
+        raw = re.sub(r"^/([a-zA-Z])/", r"\1:/", raw)
     is_absolute = raw.startswith("/") or re.match(r"^[a-zA-Z]:/", raw) is not None
     if not is_absolute:
         raw = cwd.replace("\\", "/").rstrip("/") + "/" + raw
