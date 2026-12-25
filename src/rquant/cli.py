@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SUPPORTED_UNIVERSES,
         help=(
             "Override data.universe: csi300, main (SH/SZ main board without ST and new listings), sh_main "
-            "(Shanghai main board only, same screens) or all"
+            "(Shanghai main board only, same screens), a_share (main plus ChiNext and STAR, same screens) or all"
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -154,6 +154,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build_minute_daily.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
     build_minute_daily.set_defaults(handler=_data_build_minute_daily, run_category="data")
+    build_paper_minutes = data_commands.add_parser(
+        "build-paper-minutes", help="Turn the synced minute bars into the daily statistics paper_alpha reads"
+    )
+    build_paper_minutes.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
+    build_paper_minutes.set_defaults(handler=_data_build_paper_minutes, run_category="data")
 
     factors = commands.add_parser("factors", help="Inspect, build and validate factor stores")
     factor_commands = factors.add_subparsers(dest="factor_command", required=True)
@@ -452,7 +457,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1788,
+        len(get_catalog().specs) == 1822,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -696,6 +701,16 @@ def _data_build_minute_daily(args: argparse.Namespace) -> int:
     def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
         run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
         return MinuteDailyBuilder(paths.raw, paths.canonical).build(workers=args.workers, log=run.log)
+
+    return _run(args, action)
+
+
+def _data_build_paper_minutes(args: argparse.Namespace) -> int:
+    from rquant.data.paper_minutes import PaperMinuteBuilder
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        return PaperMinuteBuilder(paths.raw, paths.canonical).build(workers=args.workers, log=run.log)
 
     return _run(args, action)
 

@@ -41,3 +41,8 @@ tmp_*
 # Claude Code: personal settings and local worktrees stay out of git (.claude/settings.json is shared)
 .claude/settings.local.json
 .claude/worktrees/
+
+# GRU bundles are about 3 MB per seed; rebuild them with trading/ptrade/build_microcap_gru.py
+trading/ptrade/generated/microcap_gru_*.py
+trading/ptrade/models/gru_minute_*.json
+trading/ptrade/generated/microcap_paper_*.py

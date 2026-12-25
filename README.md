@@ -121,8 +121,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1788 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha）；
+- 1822 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -143,7 +143,7 @@ rquant doctor --skip-permission-check
 | `data.formal_start`              | `2010-01-01` | 正式研究起点                 |
 | `data.warmup_trading_days`       |        `300` | 正式研究前预热交易日数       |
 | `data.through`                   |         `null` | `data sync` 与 `walk-forward` 未传 `--through` 时使用的截止日 |
-| `data.universe`                  |       `main` | 研究股票池：`main`（沪深主板，见下文）、`csi300`（历史时点沪深 300）、`sh_main`（沪市主板）或 `all` |
+| `data.universe`                  |       `main` | 研究股票池：`main`（沪深主板，见下文）、`csi300`（历史时点沪深 300）、`sh_main`（沪市主板）、`a_share`（主板加创业板、科创板）或 `all` |
 | `data.max_requests_per_minute`   |        `190` | 所有请求及重试共享的分钟限速 |
 | `data.sync_workers`              |          `8` | 逐日分区并发请求线程数，用于掩盖网络延迟；总速率仍受上面的限速约束 |
 | `data.fundamentals_start_year`   |       `2004` | `data sync-fundamentals` 抓取财报的最早公告年份 |
@@ -284,6 +284,7 @@ python -m json.tool data/qlib/manifest.json
 | `csi300` | 当日可知的沪深 300 成分股 |
 | `main`   | 沪市 60 开头、深市 00 开头的主板 A 股（含原中小板 002/003），剔除创业板 30、科创板 68、北交所和 B 股；当日名称为 ST、\*ST 或“退”（退市整理）的股票，以及上市后前 60 个交易日的次新股，当日也不在池内 |
 | `sh_main` | `main` 中只保留沪市 60 开头的股票，ST 与次新股剔除规则相同 |
+| `a_share` | `main` 加上创业板 30 开头和科创板 68 开头的股票（需要另外开通交易权限），ST 与次新股剔除规则相同；不含北交所和 B 股。财报要先用 `--universe a_share` 同步 |
 | `all`    | 全部 A 股 |
 
 ST 状态按 Tushare `namechange` 的历史名称逐日判断（生效日即 `start_date`），上市天数按交易日历从 `list_date` 起数。
@@ -375,6 +376,8 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   jq240 加 alt_flow 的 251 列并集。见 `docs/factor-sets.md`。
 - `event_alpha`：`evta_001` 至 `evta_019`，共 19 列，业绩预告和快报、股东户数、增减持、回购、解禁、大宗交易、龙虎榜机构席位、
   北向持股、质押等事件因子；`jq240_event_alpha` 是 jq240 加 event_alpha 的 252 列并集。见 `docs/factor-sets.md`。
+- `paper_alpha`：`ppr_001` 至 `ppr_034`，共 34 列，论文和券商研报里在 A 股有实证、其他因子库没有的因子（相邻代码和相关股票的溢出、
+  涨跌停、显著性、分钟线量价）；`jq240_paper_alpha` 是 jq240 加 paper_alpha 的 267 列并集。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -424,6 +427,8 @@ src/rquant/factors/
     ├── jq240_alt_flow.py                # jq240 与 alt_flow 的并集
     ├── event_alpha.py                   # 19 个业绩预告、股东和公司事件、北向因子
     ├── jq240_event_alpha.py             # jq240 与 event_alpha 的并集
+    ├── paper_alpha.py                   # 34 个有 A 股实证的论文和研报因子
+    ├── jq240_paper_alpha.py             # jq240 与 paper_alpha 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
 

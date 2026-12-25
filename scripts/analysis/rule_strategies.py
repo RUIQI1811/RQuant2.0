@@ -34,6 +34,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from rquant.universe import BOARD_PREFIXES
 from rquant.workflow.rule_strategies import (
     RuleParams,
     build_scores,
@@ -82,6 +83,7 @@ def main() -> None:
     build.add_argument("--tag", required=True)
     build.add_argument("--start", default="2020-01-01")
     build.add_argument("--end", default="2026-10-21")
+    build.add_argument("--universe", default=UNIVERSE, choices=sorted(BOARD_PREFIXES), help="stocks in the pools")
     build.add_argument("--model-run", help="walk-forward run whose predictions the overlays rank by")
     backtest = commands.add_parser("backtest")
     backtest.add_argument("--root", default=".")
@@ -103,7 +105,7 @@ def _build(args: argparse.Namespace) -> None:
     began = time.time()
     params = RuleParams()
     load_start = pd.Timestamp(args.start) - pd.DateOffset(years=LOOKBACK_YEARS)
-    panels = load_panels(root / "data" / "canonical", load_start, args.end)
+    panels = load_panels(root / "data" / "canonical", load_start, args.end, args.universe)
     print(f"panels {panels['close'].shape} loaded in {time.time() - began:.0f}s", flush=True)
     model = None
     model_predictions = None
@@ -143,7 +145,7 @@ def _build(args: argparse.Namespace) -> None:
         json.dumps(
             {
                 "created": datetime.now(UTC).isoformat(),
-                "universe": UNIVERSE,
+                "universe": args.universe,
                 "start": args.start,
                 "end": args.end,
                 "model_run": args.model_run,
@@ -159,8 +161,10 @@ def _build(args: argparse.Namespace) -> None:
     print(f"build done in {time.time() - began:.0f}s -> {out}", flush=True)
 
 
-def load_panels(canonical_root: Path, start: object, end: object) -> dict[str, pd.DataFrame]:
-    """Date x instrument panels of every instrument that is ever in ``main`` between ``start`` and ``end``."""
+def load_panels(
+    canonical_root: Path, start: object, end: object, universe: str = UNIVERSE
+) -> dict[str, pd.DataFrame]:
+    """Date x instrument panels of every instrument that is ever in ``universe`` between ``start`` and ``end``."""
     from rquant.universe import on_board, universe_mask
 
     first, last = pd.Timestamp(start), pd.Timestamp(end)
@@ -169,8 +173,8 @@ def load_panels(canonical_root: Path, start: object, end: object) -> dict[str, p
         frame = pd.read_parquet(canonical_root / "bars" / f"year={year}" / "bars.parquet", columns=list(BAR_COLUMNS))
         frame["datetime"] = pd.to_datetime(frame["datetime"])
         frame = frame[(frame["datetime"] >= first) & (frame["datetime"] <= last)]
-        frame = frame[on_board(frame["instrument"], UNIVERSE)]
-        frame["member"] = universe_mask(frame, UNIVERSE).to_numpy(dtype=bool)
+        frame = frame[on_board(frame["instrument"], universe)]
+        frame["member"] = universe_mask(frame, universe).to_numpy(dtype=bool)
         frames.append(frame.drop(columns=["is_st", "listed_days"]))
     bars = pd.concat(frames, ignore_index=True)
     del frames
@@ -216,7 +220,7 @@ def _write_run(
         "status": "complete",
         "kind": "rule-strategy",
         "signal": signal,
-        "universe": UNIVERSE,
+        "universe": args.universe,
         "horizon": "1d",
         "start": args.start,
         "end": args.end,
