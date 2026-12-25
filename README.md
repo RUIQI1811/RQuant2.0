@@ -123,8 +123,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1891 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、rdagent_v5、rdagent_screen）；
+- 1914 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、rdagent_v5、rdagent_screen、paper_alpha2）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -380,6 +380,10 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   北向持股、质押等事件因子；`jq240_event_alpha` 是 jq240 加 event_alpha 的 252 列并集。见 `docs/factor-sets.md`。
 - `paper_alpha`：`ppr_001` 至 `ppr_034`，共 34 列，论文和券商研报里在 A 股有实证、其他因子库没有的因子（相邻代码和相关股票的溢出、
   涨跌停、显著性、分钟线量价）；`jq240_paper_alpha` 是 jq240 加 paper_alpha 的 267 列并集。见 `docs/factor-sets.md`。
+- `paper_alpha2`：`pp2_001` 至 `pp2_023`，共 23 列，2020 年以后中国因子论文的第二批，只用日线（隔夜和日内动量、换手顺序、后悔值、
+  前景理论值、尾部、特征相对自身均值的偏离）；`jq240_paper_alpha2` 是 jq240、paper_alpha 和 paper_alpha2 的 290 列并集，
+  `jq240_paper_alpha2_dedup` 再去掉其中 8 个和旧列秩相关 ≥ 0.80 的列（282 列），
+  `jq240_paper_alpha2_ic` 只留 paper_alpha2 里过了 Rank IC 粗筛的 9 列（276 列）。见 `docs/factor-sets.md`。
 - `rdagent_v5`：`rda5_001` 至 `rda5_003`，共 3 列，RD-Agent 第五轮（按单因子 IC 采纳）的隔夜减日内、分钟涨跌占比和龙虎榜
   上榜强度；`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。见 `docs/factor-sets.md`。
 - `rdagent_screen`：`rds_001` 至 `rds_066`，共 66 列，RD-Agent 五轮因子按 2015–2021 年单因子 IC 重筛后的固定名单；
@@ -435,6 +439,10 @@ src/rquant/factors/
     ├── jq240_event_alpha.py             # jq240 与 event_alpha 的并集
     ├── paper_alpha.py                   # 34 个有 A 股实证的论文和研报因子
     ├── jq240_paper_alpha.py             # jq240 与 paper_alpha 的并集
+    ├── paper_alpha2.py                  # 23 个 2020 年以后中国论文的日线因子
+    ├── jq240_paper_alpha2.py            # jq240、paper_alpha 与 paper_alpha2 的并集
+    ├── jq240_paper_alpha2_dedup.py      # 同上，去掉 8 个和旧列重复的列
+    ├── jq240_paper_alpha2_ic.py         # 同上，paper_alpha2 只留过了 Rank IC 粗筛的 9 列
     ├── rdagent_screen.py                # RD-Agent 五轮重筛后的 66 个因子
     ├── jq240_rdagent_screen.py          # jq240 与 rdagent_screen 的并集
     └── custom.py                        # 自定义小型因子库构造器

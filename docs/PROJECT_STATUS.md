@@ -91,6 +91,23 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   池内 Rank IC 2022 年以后 0.0606 对 0.0546（NW t 6.45），但两边每天前 50 名有 42 只相同，收益差很小。不加 GRU 时 48.0%/1.37 对 43.3%/1.28（t 1.50）。
   34 列里 20 列要 1 分钟线（最多 20 个交易日历史），其中 10 列必须取整个主板的分钟线。
   run：`rules-pamc-gru-pa5-microcap_model-live200k-from2020` 对 `rules-pamc-gru-jq5-…`，表格在 Windows 的 `runs\factor_sets\paper_alpha\microcap.md`。
+- 论文因子集第二批 `paper_alpha2`（2026-12-22，PR #56，23 列）和并集 `jq240_paper_alpha2`（jq240 + paper_alpha + paper_alpha2，290 列）：用户要求先找全
+  2020 年以后关于中国股票的因子论文再挖。检索约 6400 条记录、重点看 273 篇，取「A 股有实证、只用已有日频数据、其他库没有」的因子，
+  清单在算出任何一列之前定死，出处见 `docs/factor-sets.md`；合入后目录总数 1914。回测（`main`，LGB 1d，`--first-year 2015`，数据到 2026-12-08，
+  top50 每天换 5，研究口径，种子 42 至 46 的预测平均）对 `jq240_paper_alpha`：2015 年以后 36.5%/1.10/-45.8% 对 37.3%/1.11/-44.3%，
+  2020 年以后 31.4%/1.02/-37.1% 对 33.9%/1.07/-42.3%，2022 年以后 29.1%/0.93/-35.9% 对 29.1%/0.93/-35.8%；2022 年以后同种子年化差 4/5 为正
+  （均值 +1.5%，种子 43 是 -4.2%），日收益差 NW t -0.02，Rank IC 差 -0.0008（t -1.69）；2020 年以后只有 1/5 为正。
+  **事先定的标准（5/5 为正且 NW t ≥ 2）没通过：在第一批之上没有提升，不加，实盘不变。** 它比 jq240 好（2022 年以后 +9.8%/年，t 2.54）是第一批带来的。
+  可能的原因（推测）：23 列里 8 列和已有某列的秩相关绝对值在 0.80 以上（最高 0.87），gain 占比每年 9%–11%。单独 23 列（种子 42）2022 年以后 21.2%/0.82/-39.0%，
+  Rank IC 0.038，和同种子 jq240 的差距在噪声内。run：`blend5-jq240_paper_alpha2-seeds42-46`，种子 42 `20261222T212025Z-e49e525a`，
+  单独 `20261222T212212Z-75159350`；全部 run id 和表格在 Windows 的 `runs\factor_sets\paper_alpha2\summary.md`。
+  **去重版 `jq240_paper_alpha2_dedup`（282 列，用户 2026-12-23 要求去掉和旧列相关 ≥ 0.80 的 8 列）也没通过**：同口径 2022 年以后 30.3%/0.96/-36.0%，
+  2020 年以后 33.8%/1.08/-38.6%；2022 年以后同种子年化差只有 1/5 为正（均值 -1.1%），平均版日收益差 +0.9%/年（NW t 0.34），Rank IC 差 -0.0007（t -1.63）。
+  run：`blend5-jq240_paper_alpha2_dedup-seeds42-46`，种子 42 `20261223T024015Z-73675e5f`；表格在 `runs\factor_sets\paper_alpha2_dedup\seeds\tables.md`。
+  **只留过了 RD-Agent 新粗筛的 9 列的 `jq240_paper_alpha2_ic`（276 列，用户 2026-12-23 要求）同样没通过**：2022 年以后 29.9%/0.95/-34.5%，
+  2020 年以后 33.5%/1.07/-36.8%；2022 年以后同种子年化差 2/5 为正（均值 -1.2%），日收益差 +0.6%/年（NW t 0.22），Rank IC 差 -0.0006（t -1.56）。
+  run：`blend5-jq240_paper_alpha2_ic-seeds42-46`，种子 42 `20261223T055455Z-dcac9237`；表格在 `runs\factor_sets\paper_alpha2_ic\seeds\tables.md`。
+  **第二批 23 列都不加；同一段 2022 年以后的数据已经试过 3 种组合，不要再换组合试。**
 - RD-Agent 重筛因子集 `rdagent_screen`（2026-12-23，PR #60，66 列）和并集 `jq240_rdagent_screen`（299 列），合入后目录总数 1891。用户要求用新粗筛规则
   （2015 至 2021 年主板成分股 |Rank IC| ≥ 0.01、最多 1 年反向、和已有因子相关 < 0.7，规则代码在 PR #56）重筛 RD-Agent 五轮全部 268 个因子，66 个通过，
   其中 56 个以前被拒；2022 年以后 64 个方向不变，平均 |Rank IC| 从 0.018 降到 0.015。
@@ -207,7 +224,8 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 已合并的重要 PR：#60（2026-12-25，RD-Agent 五轮因子按新粗筛规则重筛出的 66 列 `rdagent_screen`、并集 `jq240_rdagent_screen` 和 `rquant data build-half-hour-daily`，没有证明有提升，见第 3 节）、#57（2026-12-25，RD-Agent 第五轮因子集 `rdagent_v5` 和并集 `jq240_rdagent_v5`，5 个种子没有证明有提升，见第 7 节）、#65（2026-12-24，实盘保护 hook：在 worktree 里、或从 worktree 会话里改 `live/`、`trading/` 也先问用户）、#54（2026-12-24，论文因子集 `paper_alpha`、并集 `jq240_paper_alpha`、`rquant data build-paper-minutes`，GRU + 论文因子的 PTrade 代码；含 #47 的每天在线更新、5 分钟线 GRU 研究和 `a_share` 股票池；实盘没换，等研究模块对账和用户确认，见第 3、5、7 节）、#52（2026-12-22，RD-Agent 按因子自身 IC/Rank IC 采纳 `--decision standalone`，第五轮 `main_v5` 的结论，见第 7 节）、#49（2026-12-21，事件数据下载 `rquant data sync-events`、因子集 `event_alpha` 和并集 `jq240_event_alpha`，回测没有提升，见第 3 节）、#51（2026-12-21，按 Ponytail 审查缩减仓库，默认配置改成实际口径）、#50（2026-12-21，Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/`）、#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#46（2026-12-17，滚动因子筛选：`src/rquant/factors/rolling_screen.py`、`scripts/factor_selection/rolling_screen.py`、`docs/rolling-factor-screen.md`，结论见第 7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
-#24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）。
+#24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）、
+#56（2026-12-24，论文因子集第二批 `paper_alpha2` 和三个并集，回测没有提升、不加；RD-Agent 的新粗筛门槛，见第 3、7 节）。
 
 ## 7. 其他结论
 
@@ -223,6 +241,10 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   平均日收益差 Newey-West t -0.33。**没有证明有提升（事先写定的标准没达到），不加进 jq240，实盘不变**；这些因子是看过 2022 年以后单因子 IC 后选的，
   不是干净样本外。并集 run：`20261222T114501Z-6cc371b8`（42）、`20261222T215650Z-4bcae5c2`（43）、`20261222T223123Z-7ac60af2`（44）、
   `20261222T230956Z-348da66b`（45）、`20261222T235218Z-037dc48b`（46），汇总在 Windows 的 `runs\rdagent\rda5\summary.md`。
+- RD-Agent 粗筛门槛（2026-12-23，用户认为原门槛太严、3 年太短，`docs/rdagent.md` 1.6 节）：`--decision standalone` 改为默认，
+  2015 至 2021 年 |Rank IC| ≥ 0.01、7 年里最多 1 年反向、和已有因子相关 < 0.7，去掉 IR 和 IC 两条；过了的整组再用 5 个种子的回测决定。
+  原门槛 jq240 的 233 列只过 3 列（只做 IC 检验）。`paper_alpha2` 23 列里过 9 列。五轮旧因子已按它重筛（PR #60，第 3 节）；
+  还没有用它挖过新的一轮，挖之前要重新导出数据。
 - FinRL 不建议用；以后要试强化学习，用 qlib.rl。
 - 日内数据：Tushare `stk_mins` 足够做沪深 300 分钟级研究，还没开始。
 - 规则策略（PR #36，`scripts/analysis/rule_strategies.py`，`main`，2020-01-02 至 2026-10-21，run tag `r1`，汇总在 `runs/rules/r1/summary.md`）。20 万 top50 每天换 5（实盘口径），全期年化/Sharpe/最大回撤：实盘合并模型 28.9%/1.01/-39.8%；微盘（总市值最小，20 日均成交额 ≥ 500 万、股价 ≥ 2 元）43.5%/1.34/-44.4%；微盘池（最小 300 只）+ 模型分 48.4%/1.46/-43.6%；红利 11.6%/0.72/-23.6%；红利低波 15.5%/1.04/-14.8%；红利池 + 模型 19.1%/1.09/-20.7%。2022 年以后：实盘模型 30.5%/1.01，微盘 47.5%/1.35，微盘池 + 模型 51.1%/1.46，红利低波 18.0%/1.19。实盘模型和微盘的日收益相关 0.90，说明实盘模型本身大部分是小市值暴露。没有计冲击成本，微盘的容量和退市风险（数据含已退市股票）要另外评估；还没决定是否用于实盘。

@@ -94,4 +94,4 @@ were used; no code or data from any report or paper is included.
 `src/rquant/factors/libraries/paper_alpha.py`, `src/rquant/data/paper_minutes.py` and `src/rquant/data/paper_panels.py`
 implement definitions published in the academic papers and in the Founder Securities (方正证券) and Kaiyuan Securities
 (开源证券) reports listed in `docs/factor-sets.md`. Only the published descriptions were used; no code or data from any
-paper or report is included.
+paper or report is included. The same holds for the definitions in `src/rquant/factors/libraries/paper_alpha2.py`.

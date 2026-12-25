@@ -584,3 +584,55 @@ rquant --universe main factors build --factor-set jq240_paper_alpha   # 需要 m
 rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha --first-year 2015 --through 2026-12-08
 rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
+
+## 论文因子集 paper_alpha2
+
+2026-12-22 用户要求先尽量找全 2020 年以后关于中国股票的因子论文，再从里面挖。检索约 6400 条记录，初筛 723 篇、重点看 273 篇，
+从中取「A 股有实证、只用项目已有的日频数据、jq240 和 paper_alpha 里没有」的 23 列。清单在算出任何一列之前定死，不按收益挑。
+
+**因子**（`src/rquant/factors/libraries/paper_alpha2.py`，`pp2_001` 至 `pp2_023`，不需要新数据）：
+
+| 列 | 定义 | 出处 |
+| --- | --- | --- |
+| 001–002 | 20 日平均日内收益（收盘比开盘）、平均隔夜收益（开盘比前收） | [日内反转 2023](https://doi.org/10.1016/j.bir.2023.01.002)、[隔夜情绪 2021](https://doi.org/10.1016/j.iref.2021.06.003) |
+| 003–004 | 过去 240 日去掉最近 20 日的日内收益、隔夜收益 | [白颢睿、吴辉航、柯岩 2020](https://doi.org/10.16538/j.cnki.jfe.2020.04.010)、[隔夜趋势 2024](https://doi.org/10.1016/j.jedc.2024.104997) |
+| 005 | 20 日内低开高走（隔夜跌、日内涨）的天数占比 | 王婉菁、张兵、朱红兵，经济学报 2022 |
+| 006 | 12-1 动量，剔除触及涨停的日子 | [涨停修正动量 2022](https://doi.org/10.1016/j.econmod.2022.105910) |
+| 007 | 近 60 个交易日里，和下一交易日同一星期几的平均收益 | [同星期动量 2026](https://doi.org/10.1016/j.iref.2026.105819) |
+| 008 | 换手率和时间先后的相关系数，60 日 | [换手顺序 2024](https://doi.org/10.1016/j.irfa.2024.103518) |
+| 009 | 换手率加权的 20 日平均收益 | 源达证券 2026-09-30 |
+| 010 | 20 日收益相对行业均值的显著性偏离（带方向） | [Salience and return reversals 2025](https://doi.org/10.1016/j.pacfin.2025.103037) |
+| 011–012 | 后悔值：行业内、同市值组（20 组）内最高的 20 日收益减自身 | [Regret to reward 2025](https://doi.org/10.1016/j.gfj.2025.101205) |
+| 013 | 前景理论值（250 个日收益，减市场均值） | [Prospect theory 2026](https://doi.org/10.1016/j.bir.2026.100845) |
+| 014 | 20 日内最大的 CH-3 残差收益（60 日回归） | [IMAX 2025](https://doi.org/10.1080/00036846.2025.2584716) |
+| 015 | 250 日里最差 5% 的日收益均值 | [左尾风险 2026](https://doi.org/10.1080/1540496x.2026.2777597) |
+| 016 | 高于均值 1 个标准差的天数占比减低于的占比，250 日 | [收益不对称 2022](https://doi.org/10.1016/j.pacfin.2022.101757) |
+| 017 | 12 种 beta 估计的标准差 | [beta 离散度 2022](https://doi.org/10.1016/j.iref.2022.02.025) |
+| 018–022 | 账面市值比、销售市值比、换手、波动率、非流动性对自身 250 日均值的对数偏离 | 杨琳、戈舒怡、李少然，北京大学工作论文 C-2025-12-1 |
+| 023 | 账面市值比的 20 日变化 | 风险感知因子，计量经济学报 2025 |
+
+和原文不同的地方：论文多为月频排序，这里全部是日频滚动窗口；多数英文论文只读到摘要，窗口和细节是自己定的（007、008、010、011–012、
+013、014 尤其如此）；017 原文用 27 种估计，这里 12 种（60/120/250 日 × 日和 5 日收益 × 等权和市值加权市场）；010 原文可能不带方向。
+
+**结果**（2026-12-22）：5 个种子平均，2022 年以后和 `jq240_paper_alpha` 一样（29.1%/0.93，日收益差 NW t -0.02），没有通过事先定的标准，不加。
+口径和 run id 见 `docs/PROJECT_STATUS.md` 第 3 节。
+
+`jq240_paper_alpha2_dedup`（282 列，2026-12-23 用户要求）：并集里去掉和 jq240 或 paper_alpha 某列平均秩相关绝对值 ≥ 0.80 的 8 列
+（001、002、009、010、014、018、020、023），剩 15 列。只看相关性，不看收益。
+结果：2022 年以后 30.3%/0.96，同种子年化差 1/5 为正，日收益差 NW t 0.34，也没有通过，不加。
+
+`jq240_paper_alpha2_ic`（276 列，2026-12-23 用户要求）：并集里 paper_alpha2 只留过了 RD-Agent 粗筛（`docs/rdagent.md` 1.6 节）的 9 列：
+005、006、007、011、012、013、017、019、022。没过的 14 列里 11 列和旧列相关 ≥ 0.7，003、004、016 的 Rank IC 不到 0.01。
+这套挑选用了 2015 至 2021 年的收益，只有 2022 年以后算样本外；而 2022 年以后的数据已经在前两个并集上看过，通过了也要打折扣。
+结果：2022 年以后 29.9%/0.95，同种子年化差 2/5 为正，日收益差 NW t 0.22，也没有通过，不加。
+
+没做的想法和原因写在 `PAPER_ALPHA2_SKIPPED`，例如合同负债要重新同步财报字段、分析师和新闻联动没有数据、模糊厌恶两篇论文方向相反。
+`jq240_paper_alpha2` 是 jq240 233 列、paper_alpha 34 列和 paper_alpha2 23 列的并集，和 `jq240_paper_alpha` 比，看第二批有没有增量。
+
+```powershell
+rquant --universe main factors build --factor-set paper_alpha2
+rquant --universe main factors validate --factor-set paper_alpha2
+rquant --universe main factors build --factor-set jq240_paper_alpha2   # 需要 main 的 jq240 和 paper_alpha 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha2 --first-year 2015 --through 2026-12-08 --seed 42
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```
