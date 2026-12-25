@@ -25,6 +25,8 @@ from rquant.integrations.rdagent_setup import (
     ORIGINAL_LGB,
     PROMPT_JUDGING_ORIGINAL,
     PROMPT_RESULT_ORIGINAL,
+    SOTA_FACTORS_ORIGINAL,
+    SOTA_FACTORS_SCREENED,
     YEARLY_IC_ORIGINAL,
     check_qlib,
     convert_data,
@@ -225,7 +227,9 @@ class FactorRunnerPatchTests(unittest.TestCase):
     def test_runner_calls_the_novelty_screen_and_keeps_missing_values(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             runner = Path(temporary) / "factor_runner.py"
-            runner.write_text("def develop(self, exp):\n" + DEDUPLICATION_ORIGINAL, encoding="utf-8")
+            head = "def develop(self, exp):\n            if True:\n"
+            original = head + SOTA_FACTORS_ORIGINAL + DEDUPLICATION_ORIGINAL
+            runner.write_text(original, encoding="utf-8")
             source = Path(temporary) / "rdagent_novelty.py"
             source.write_text("def screen_new_factors(new, accepted=None):\n    return new, []\n", encoding="utf-8")
             patch_factor_runner(runner, source)
@@ -233,7 +237,25 @@ class FactorRunnerPatchTests(unittest.TestCase):
             text = runner.read_text(encoding="utf-8")
             self.assertEqual(1, text.count("screen_new_factors(new_factors, SOTA_factor, codes=codes)"))
             self.assertNotIn(".dropna()", text)
+            compile(text, "factor_runner.py", "exec")
             self.assertEqual(source.read_text(encoding="utf-8"), (Path(temporary) / "rquant_novelty.py").read_text())
+
+    @unittest.skipUnless(HAS_QLIB, "pandas is not installed")
+    def test_factors_rejected_in_an_accepted_round_do_not_count_as_accepted(self) -> None:
+        import textwrap
+        from types import SimpleNamespace
+
+        import pandas as pd
+
+        first = SimpleNamespace(sub_tasks=["a", "b"], columns=["a", "b"], rquant_rejected_columns=["b"])
+        second = SimpleNamespace(sub_tasks=["c"], columns=["c"])  # From the cache: nothing recorded.
+        scope = {
+            "pd": pd,
+            "process_factor_data": lambda exp: pd.DataFrame(1.0, index=[0, 1], columns=exp.columns),
+            "sota_factor_experiments_list": [SimpleNamespace(sub_tasks=[]), first, second],
+        }
+        exec(textwrap.dedent(SOTA_FACTORS_SCREENED), scope)
+        self.assertEqual(["a", "c"], list(scope["SOTA_factor"].columns))
 
     def test_label_runs_open_to_open_over_the_horizon(self) -> None:
         self.assertEqual('["Ref($open, -11)/Ref($open, -1) - 1"]', label_expression(10))
@@ -292,6 +314,82 @@ class DecisionRuleTests(unittest.TestCase):
         self.assertFalse(sota_decision({"Rank IC 2020": 0.07, "Rank IC 2021": float("nan")}, sota)[0])
         self.assertFalse(sota_decision({"IC": 0.07}, sota)[0])
         self.assertFalse(sota_decision({"Rank IC 2020": 0.07}, None)[0])
+
+
+@unittest.skipUnless(HAS_QLIB, "pandas is required")
+class StandaloneICTests(unittest.TestCase):
+    """The standalone gate: a factor's own IC and Rank IC against the next open-to-open return."""
+
+    def setUp(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        rng = np.random.default_rng(3)
+        days = pd.bdate_range("2019-01-02", "2021-12-31")
+        stocks = [f"SH{600000 + index}" for index in range(80)]
+        index = pd.MultiIndex.from_product([days, stocks], names=["datetime", "instrument"])
+        returns = rng.normal(0, 0.02, len(index))
+        opens = pd.Series(np.exp(np.cumsum(returns.reshape(len(days), -1), axis=0)).ravel(), index=index)
+        self.frame = pd.DataFrame({"$open": opens})
+        from rquant.integrations.rdagent_novelty import label_from_opens
+
+        self.label = label_from_opens(self.frame["$open"])
+        future = self.label.reindex(index).to_numpy()
+        self.good = pd.Series(np.where(np.isnan(future), 0.0, future) + rng.normal(0, 0.06, len(index)), index=index)
+        self.noise = pd.Series(rng.normal(size=len(index)), index=index)
+
+    def test_label_is_next_open_to_the_open_after(self) -> None:
+        opens = self.frame["$open"].xs("SH600000", level="instrument")
+        expected = opens.iloc[2] / opens.iloc[1] - 1.0
+        self.assertAlmostEqual(expected, self.label.loc[(opens.index[0], "SH600000")])
+
+    def test_only_rows_of_members_count(self) -> None:
+        from rquant.integrations.rdagent_novelty import on_members
+
+        with tempfile.TemporaryDirectory() as temporary:
+            members = Path(temporary) / "main.txt"
+            members.write_text(
+                "SH600000\t2019-02-01\t2019-02-28\nSH600000\t2020-01-02\t2020-01-03\nSH600999\t2019-01-02\t2021-12-31\n",
+                encoding="utf-8",
+            )
+            kept = on_members(self.label, members)
+        self.assertEqual({"SH600000"}, set(kept.index.get_level_values("instrument")))
+        days = kept.index.get_level_values("datetime")
+        expected = len(self.pd_range("2019-02-01", "2019-02-28")) + 2
+        self.assertEqual(expected, len(days))
+        self.assertEqual("2019-02-01", f"{days.min():%Y-%m-%d}")
+        self.assertEqual("2020-01-03", f"{days.max():%Y-%m-%d}")
+
+    @staticmethod
+    def pd_range(start: str, end: str):
+        import pandas as pd
+
+        return pd.bdate_range(start, end)
+
+    def test_gate_keeps_a_predictive_factor_and_rejects_noise(self) -> None:
+        from rquant.integrations.rdagent_novelty import standalone_failure, standalone_ic
+
+        good = standalone_ic(self.good, self.label)
+        self.assertGreater(good["rank_ic"], 0.1)
+        self.assertEqual({2019, 2020, 2021}, set(good["rank_ic_by_year"]))
+        self.assertIsNone(standalone_failure(good))
+        noise = standalone_ic(self.noise, self.label)
+        self.assertIn("too weak", standalone_failure(noise))
+        # A negative factor is as good as a positive one; the model can use either sign.
+        self.assertIsNone(standalone_failure(standalone_ic(-self.good, self.label)))
+        flipped = dict(good, rank_ic_by_year={2019: -0.05, 2020: 0.2, 2021: 0.2})
+        self.assertIn("other sign in 2019", standalone_failure(flipped))
+
+    def test_decision_keeps_what_the_screen_passed(self) -> None:
+        from rquant.integrations import rdagent_novelty
+
+        rdagent_novelty.LAST_KEPT.clear()
+        self.assertFalse(rdagent_novelty.standalone_decision({"IC": 0.05})[0])
+        rdagent_novelty.LAST_KEPT["f"] = rdagent_novelty.standalone_ic(self.good, self.label)
+        keep, rule = rdagent_novelty.standalone_decision({"IC": 0.05})
+        self.assertTrue(keep)
+        self.assertIn("f: IC", rule)
+        rdagent_novelty.LAST_KEPT.clear()
 
 
 @unittest.skipUnless(HAS_QLIB, "pandas is required")

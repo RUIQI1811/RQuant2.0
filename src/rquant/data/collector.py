@@ -38,6 +38,8 @@ class FetchArtifact:
     max_date: str | None
     sha256: str
     status: str = "complete"
+    # Rows the provider returned before duplicates were dropped (paging needs it); None in older manifests.
+    fetched_rows: int | None = None
 
 
 class RequestRateLimiter:
@@ -178,6 +180,7 @@ class TushareCollector:
             frame = pd.DataFrame(frame)
         frame = frame.copy()
         frame.columns = [str(column) for column in frame.columns]
+        fetched_rows = len(frame)
         if not frame.empty:
             frame = frame.drop_duplicates().reset_index(drop=True)
         elif require_rows:
@@ -212,6 +215,7 @@ class TushareCollector:
             min_date=min_date,
             max_date=max_date,
             sha256=sha256_file(target),
+            fetched_rows=fetched_rows,
         )
         atomic_write_json(manifest_path, {**asdict(artifact), "query_fingerprint": stable_hash(query)})
         return artifact, False
@@ -235,7 +239,7 @@ class TushareCollector:
             return None
         if manifest.get("sha256") != sha256_file(target):
             return None
-        fields = {key: manifest[key] for key in FetchArtifact.__dataclass_fields__}
+        fields = {key: manifest[key] for key in FetchArtifact.__dataclass_fields__ if key in manifest}
         # The manifest's absolute path is where the partition was first written; after the project moves (another
         # drive or machine) the validated file is the one at ``target``.
         fields["path"] = str(target)

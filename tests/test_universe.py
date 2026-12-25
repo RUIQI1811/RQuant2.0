@@ -60,6 +60,7 @@ class UniverseTests(unittest.TestCase):
             ],
             members,
         )  # fmt: skip
+
     def test_csi300_and_all(self) -> None:
         self.assertEqual(
             ["SH600000", "SZ000001", "SZ300750"],

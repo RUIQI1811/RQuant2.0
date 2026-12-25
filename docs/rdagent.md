@@ -110,6 +110,8 @@ RD-Agent 1.0.0 只在新因子和它已采纳的因子日均相关达到 0.99 �
   因子里套滚动岭回归，后面几轮又换成 LightGBM、ElasticNet，这样的"因子"只是另一个收益预测；
 - 同一天各股票几乎取同一个值（全市场的偏度、状态权重，或恒等于 1 的比值）也拒绝；
 - 一轮的因子全被拒时，拒绝原因作为报错交给 RD-Agent，作为下一轮的反馈；
+- 一轮里只有部分因子过筛时，被拒的因子不再算作已采纳：之后的相关性检查和回测只带过了筛的那些。到 `main_v5` 为止的五次运行
+  没有这一条，RD-Agent 会把采纳轮的全部因子都带上；
 - 不再删除有缺失值的行，qlib 的数据加载把这些因子左连接到基线因子上，LightGBM 自己处理缺失。
 
 RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因子任务、不看模板，改了标签或基线以后基线回测会
@@ -117,6 +119,23 @@ RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因�
 `pickle_cache.stale-<时间>`，确认不需要后可以删掉。
 
 两个门槛可以在 `.env` 里用 `RQUANT_MAX_CORRELATION`、`RQUANT_MIN_COVERAGE` 覆盖。
+
+### 1.6 按因子自身 IC 采纳（`--decision standalone`，第五轮 `main_v5` 起）
+
+前四轮按「加进基线后模型 Rank IC 每年都升」或回测超额采纳，几乎什么都没留下。用户 2026-12-21 要求改看因子**自身**的 IC 和 Rank IC。
+准备工作目录时加 `--decision standalone`，并在 `.env` 里设 `RQUANT_STANDALONE_IC=1`，筛选在相关性检查之后再加一步：
+对下一开盘到再下一开盘的收益（和 walk-forward 的 1 日标签相同，由 `daily_pv.h5` 的 `$open` 算），在 2019 至 2021 年
+（`RQUANT_IC_YEARS`，挖掘窗口的验证和测试年，2022 年以后仍留出）逐日算截面 IC 和 Rank IC，要求
+
+- 日均 Rank IC 绝对值 ≥ 0.03（`RQUANT_MIN_ABS_RANKIC`），Rank IC IR（日均 / 标准差）绝对值 ≥ 0.3（`RQUANT_MIN_RANKIC_IR`）；
+- 日均 IC 绝对值 ≥ 0.015（`RQUANT_MIN_ABS_IC`）且和 Rank IC 同号；
+- 每一年的 Rank IC 都和总体同号。正负方向都可以，模型会自己用。
+
+只算当天在股票池里的股票（准备脚本把 Qlib 的 `instruments/<股票池>.txt` 复制成 `git_ignore_folder/rquant_members.txt`）。
+`main_v5` 用的旧版算了 `daily_pv.h5` 的全部行（含 ST、进池前和离池后），误拒了龙虎榜上榜强度：IC 旧口径 -0.007，主板池口径 -0.017。
+
+没过的因子带着它的 IC 数字被拒，作为下一轮的反馈；过了的进回测，SOTA 由 `standalone_decision` 决定：只要有因子过了筛选就采纳，
+模型回测只作参考。采纳的因子之后要单独在 2022 年以后检查 IC 是否还在。
 
 ## 2. 在 Windows 上准备 WSL2（只做一次）
 

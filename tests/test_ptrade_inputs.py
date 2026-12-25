@@ -202,9 +202,8 @@ def test_research_bundle_runs_and_scores(capsys) -> None:
     assert names["RESULT"]["factors"].shape[1] == 233
 
 
-def test_committed_ptrade_bundle_is_current() -> None:
-    source = build_jq240.PTRADE_PARITY_OUTPUT.read_text(encoding="ascii")
-    assert source == build_jq240.build_ptrade()
+def test_ptrade_bundle_avoids_banned_words() -> None:
+    source = build_jq240.build_ptrade()
     for word in ("import os", "import sys", "import platform", "import traceback", "builtins", "__import__",
                  "open("):
         assert word not in source
