@@ -97,6 +97,9 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 - **Ridge 线性对照**（2026-12-24，`docs/ridge-baseline.md`，`main`，jq240，1 日标签，top50 每天换 5，研究口径，数据到 2026-12-08；LightGBM 用 5 种子平均，标准看结果前写死）：
   2020 年以后逐年 Rank IC 比 LightGBM 略稳（标准差 0.012 对 0.013，最差一年 0.040 对 0.034），但单独用 2020 年以后只有 8.9%/0.44/-42.6%，LightGBM 20.5%/0.76/-37.4%（`ridge-jq240-main`）。
   混合都在噪声内：LightGBM + Ridge 减 LightGBM，2020 年以后年化 -0.5 点、2022 年以后 +5.6 点；GRU + LightGBM 再加 Ridge，-7.4 点、+1.7 点。**不采用，实盘不变。**
+- **20 天分钟线 Transformer**（2026-12-24，`docs/day-transformer.md`，`main`，1 日标签，top50 每天换 5，研究口径，数据到 2026-12-08，3 种子平均，标准看结果前写死）：
+  单独用 2020 年以后 15.3%/0.69/-38.7%，5 分钟线 GRU 22.1%/0.92/-33.5%，Rank IC 每年都低于 GRU（0.047 对 0.059，`day-transformer-main`）。
+  对 GRU + LightGBM（31.2%/1.04）：换成 Transformer + LightGBM，2020 年以后年化 +2.7 点、2022 年以后 +3.4 点；三个一起，+4.1 点、+0.3 点，都在噪声内。**不采用，实盘不变。**
 - 风险提示：2022 年以后的收益主要来自 2025 年；Sharpe 的标准误约 ±0.45；没有计冲击成本。
 - 内置 LGB 参数（Qlib Alpha158 调的）在 jq240 + sh_main 上按 MSE 早停选出的树数很不稳定：2013 至 2021 年 144 到 741 棵，
   2022 年 22、2025 年 26、2026 年只有 8 棵（2026 年平均每天 31% 的股票同分）。调参方案（IC 早停、排名标签、多种子，
@@ -170,7 +173,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |
-| #63 | 回测误差范围脚本 `bootstrap_metrics.py`、Ridge 线性对照的结论，以及 20 天分钟线 Transformer（`docs/day-transformer.md`）和六篇论文的复现（`docs/paper-reproductions.md`），后两项训练中 | 草稿 |
+| #63 | 回测误差范围脚本 `bootstrap_metrics.py`、Ridge 线性对照的结论，20 天分钟线 Transformer 的结论（`docs/day-transformer.md`），以及六篇论文的复现（`docs/paper-reproductions.md`，训练中） | 草稿 |
 
 2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
