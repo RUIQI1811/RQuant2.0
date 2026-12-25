@@ -756,6 +756,15 @@ python scripts/analysis/window_metrics.py runs 2019-01-01 2026-10-21 \
 
 每个 `标签=目录` 指向 `runs/walk-forward/` 下已经运行过 `report` 的目录，结束日期可以省略。输出按夏普排序，包含年化、夏普、最大回撤、Calmar、累计收益、相对基准的年化超额和信息比率、日均换手和年化成本。每日净收益为 `return - cost`，夏普为日均收益 × 252 / (日收益标准差 × √252)，和报告一样按 252 天折算。
 
+指标的误差范围用 `scripts/analysis/bootstrap_metrics.py` 算，参数相同，第一个 `标签=目录` 是对照：
+
+```bash
+python scripts/analysis/bootstrap_metrics.py runs 2020-01-01 \
+  live=poolsize-pool1-live-300 new=poolsize-pool1-gru_paper-1000
+```
+
+它把每日净收益按连续 20 天一段有放回地重抽 5000 次（各 run 抽同样的日期），输出年化、夏普、最大回撤和最差 5% 日子的平均收益（`cvar5`）的 95% 区间，以及每个 run 减对照的差的区间。差的区间含 0 就是在噪声内。
+
 ## 9. 运行清单与状态判断
 
 所有会改变数据或产生研究结果的主流程命令都会创建 `run.json` 和 `run.log`，按命令放在分类目录里：
