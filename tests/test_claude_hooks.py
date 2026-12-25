@@ -62,6 +62,12 @@ def test_windows_paths_ask_whatever_the_case_and_separator() -> None:
     assert hook.decide(payload, WIN_ROOT) is not None
 
 
+@pytest.mark.parametrize("prefix", ["/f/项目/RQuant2.0", "\\\\?\\F:\\项目\\RQuant2.0"])
+def test_other_spellings_of_a_windows_path(prefix: str) -> None:
+    assert hook.decide(_edit(f"{prefix}/live/current/a.py", cwd=WIN_ROOT), WIN_ROOT) is not None
+    assert hook.decide(_edit(f"{prefix}/src/a.py", cwd=WIN_ROOT, new_string="x = 1"), WIN_ROOT) is None
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -74,6 +80,40 @@ def test_windows_paths_ask_whatever_the_case_and_separator() -> None:
 )
 def test_other_files_pass(path: str) -> None:
     assert hook.decide(_edit(path, new_string="x = 1"), POSIX_ROOT) is None
+
+
+POSIX_WORKTREE = f"{POSIX_ROOT}/.claude/worktrees/agent-1"
+WIN_WORKTREE = f"{WIN_ROOT}\\.claude\\worktrees\\agent-1"
+
+
+@pytest.mark.parametrize(
+    ("path", "root", "cwd"),
+    [
+        (f"{POSIX_WORKTREE}/trading/ptrade/a.py", POSIX_ROOT, POSIX_ROOT),
+        ("trading/ptrade/a.py", POSIX_ROOT, POSIX_WORKTREE),
+        ("../trading/a.py", POSIX_ROOT, f"{POSIX_WORKTREE}/src"),
+        ("f:/项目/rquant2.0/.Claude/Worktrees/Agent-1/Trading/a.py", WIN_ROOT, WIN_ROOT),
+        # The session itself runs in the worktree: its own trading/, and the main checkout's real live file.
+        (f"{POSIX_WORKTREE}/trading/a.py", POSIX_WORKTREE, POSIX_WORKTREE),
+        (f"{POSIX_ROOT}/live/current/ptrade_microcap_live.py", POSIX_WORKTREE, POSIX_WORKTREE),
+        (f"{WIN_ROOT}\\live\\current\\ptrade_microcap_live.py", WIN_WORKTREE, WIN_WORKTREE),
+    ],
+)
+def test_edits_from_or_in_a_worktree_ask(path: str, root: str, cwd: str) -> None:
+    assert hook.decide(_edit(path, cwd=cwd), root) is not None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{POSIX_WORKTREE}/src/rquant/cli.py",
+        f"{POSIX_WORKTREE}/docs/trading/notes.md",
+        f"{POSIX_ROOT}/.claude/worktrees/live/src/x.py",
+    ],
+)
+@pytest.mark.parametrize("root", [POSIX_ROOT, POSIX_WORKTREE])
+def test_other_worktree_files_pass(path: str, root: str) -> None:
+    assert hook.decide(_edit(path, new_string="x = 1"), root) is None
 
 
 def test_writing_live_dry_run_anywhere_asks() -> None:
