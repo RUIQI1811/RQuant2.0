@@ -125,6 +125,22 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   万 1 最低 5 元，数据到 2026-12-08，种子 42 至 46 配对，标准在开跑前写死）：2022 年以后只有 2/5 对更好，平均每年 -0.8 个百分点；
   5 种子平均预测 54.6%/1.56/-39.8% 对 52.2%/1.48/-40.4%，日收益差 t 0.57。最小 300 只池 4/5 对、+1.6；主板全池 4/5 对、+2.0；不带 GRU 的主板 0/5 对、-4.0，
   都不显著。**没有提升，新版保持 GRU + 论文因子**（333 列并集只在台式机本地，汇总在 `runs\factor_sets\paper_rdagent_screen\summary.md`）。
+- 因子筛选办法核对（2026-12-23，只读，文档 https://claude.ai/artifact/ST6GyVHUtPrhhf7zNEKx6H ）：约 1180 列里，粗筛 |Rank IC| ≥ 0.01、最多 1 年反向，
+  2022 年以后精确率 95%、召回 77%（0.03 那套 99%、16%），保留；对 jq240 模型分的增量 IC 分不出有用的组，不能当门槛；5 种子净收益检验每年要差约 7 个百分点
+  才看得出来，模型 Rank IC 差和预测最高 10% 的收益差灵敏得多。用户 2026-12-23 同意最后一关改成整组判定（`docs/group-test.md`，脚本 `scripts/analysis/group_test.py`；2022 年以后两项 t 都 ≥ 2、2015 至 2021 年都为正）。
+  第一次用在 `jq240_paper_alpha_hf_min`（311 列）：5 个种子平均 2022 年以后 24.4%/0.82/-38.0% 对不加的 29.1%/0.93/-35.8%（日收益差 t -0.86），
+  Rank IC 差 2015 至 2021 年 t 11.4、2022 年以后 t 0.57，**分钟线因子在 2022 年以后看不出作用，不加**；它按最初的标准（2022 年以后只要求为正）算通过，
+  标准因此改严（`blend5-jq240_paper_alpha_hf_min-seeds42-46`，细节见 `docs/factor-sets.md`）。同一文档还写死了「新旧因子相关 ≥ 0.7 留哪个」（`scripts/factor_selection/compare_pairs.py`）和
+  「整组有用以后按类拆」（`scripts/analysis/class_test.py`，`walk-forward --exclude-factors`）；第一次用在 `paper_alpha`（2026-12-24，六类 × 5 个种子，2017 年起）：
+  相关股票的溢出（`peers`，2022 年以后 Rank IC 差 t 3.16）和分钟线价格跳跃、振幅（`minute_price`，t 4.11）真起作用，另外四类 22 列看不出来，一起去掉也符合「可以去掉」，
+  但离门槛很近（2022 年以后 Rank IC 差 0.00097，门槛 0.001）；净收益 2022 年以后 12 列 26.2%/0.86/-38.7% 对 34 列 29.1%/0.93/-35.8%（t 0.72），**仍保留 34 列，实盘不变**
+  （`blend5-jq240_paper_alpha-peers_minute_price-seeds42-46`，表格在 `docs/group-test.md`）。
+  2026-12-24 按用户要求加了多重检验校正：单因子粗筛用 BH，整组判定用 Bonferroni（试过的组登记在 `docs/group-trials.csv`，已有 17 组，下一组 Rank IC 差要 t ≥ 2.99），
+  从多个方案里挑最好的用 White's Reality Check（`scripts/analysis/multiple_testing.py`）。`paper_alpha` 的 Rank IC 差 t 4.95，校正后仍通过；
+  它的前 10% 收益差 t 2.47，如果这一项也校正就不够 2.89。补算旧结果：RD-Agent 过粗筛的 66 个因子全部过 BH（257 个候选里过 200 个），BH 没有多筛掉；
+  滚动筛选的 9 个方案对 `screen-s1-jq240_base-top50-drop5` 的 Reality Check，2022 年以后 p 0.38，2015 至 2021 年 p 0.26（8 个方案，`dom_minute` 没有这段），没有一个能说比 jq240 好。
+  2026-12-24 用户问「到底应该怎么选择因子」：正在比较四种选法（不筛、3 年单因子体检、只看最近 1 年、按对模型的实际贡献）和现在的固定清单 jq240 + paper_alpha，
+  规则在看结果之前写死，见 `docs/selection-methods.md`（tag `m1`，还没有结果，实盘不变）。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -221,6 +237,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
+| #58 | 并集 `jq240_paper_alpha_hf_min`（311 列），整组判定、按类拆分、新旧因子取舍的标准和脚本，四种选因子方法的对比 | 草稿；hf_min 不加，paper_alpha 保留 34 列；选法对比还没跑完，跑完后由 Claude 审阅合并 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |

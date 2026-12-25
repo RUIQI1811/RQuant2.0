@@ -1,0 +1,18 @@
+date,group,base,seeds,rank_ic_t_2022,top_t_2022,added,run
+2026-12-10,hf_min,jq240,1,,,no,20261210T231549Z-ca1d410a
+2026-12-11,rdagent_v1,jq240,1,,,no,20261211T230905Z-ecae2828
+2026-12-14,rdagent_v2,jq240,1,,,no,20261214T092125Z-f2b3fecc
+2026-12-16,alt_flow,jq240,1,0.2,,no,20261216T110823Z-0f61f472
+2026-12-17,event_alpha,jq240,1,3.6,,no,20261217T132318Z-df9bbd1f
+2026-12-22,paper_alpha,jq240,5,4.95,2.47,yes,blend5-jq240_paper_alpha-seeds42-46
+2026-12-22,rdagent_v5,jq240,5,0.1,0.7,no,PR 57
+2026-12-22,paper_alpha2,jq240_paper_alpha,5,-1.69,-0.8,no,blend5-jq240_paper_alpha2-seeds42-46
+2026-12-23,paper_alpha2_dedup,jq240_paper_alpha,5,-1.63,,no,blend5-jq240_paper_alpha2_dedup-seeds42-46
+2026-12-23,paper_alpha2_ic,jq240_paper_alpha,5,-1.56,-1.1,no,blend5-jq240_paper_alpha2_ic-seeds42-46
+2026-12-23,rdagent_screen,jq240,5,0.74,1.12,no,PR 60
+2026-12-23,rdagent_screen,jq240_paper_alpha,5,,,no,PR 60
+2026-12-23,hf_min,jq240_paper_alpha,5,0.57,0.54,no,blend5-jq240_paper_alpha_hf_min-seeds42-46
+2026-12-24,select_all,jq240_paper_alpha,5,,,pending,screen-m1-all-s42
+2026-12-24,select_gate,jq240_paper_alpha,5,,,pending,screen-m1-gate-s42
+2026-12-24,select_recent,jq240_paper_alpha,5,,,pending,screen-m1-recent-s42
+2026-12-24,select_contribution,jq240_paper_alpha,5,,,pending,screen-m1-contribution-s42

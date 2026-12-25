@@ -1,5 +1,7 @@
 # 滚动版因子汇总：把所有因子库筛成一个因子集（沪深 `main`）
 
+> 2026-12-24 补做 White's Reality Check（9 个方案对 `jq240_base`，日净收益）：2022 年以后最好的 `dom_fundamental` p 0.38，没有方案能说比 jq240 好。
+
 用户 2026-12-15 要求按「单因子体检 → 相关性去重 + 噪声探针 → 合成」的流程，把所有因子库汇总成一个最优因子集，
 和 jq240 比较。代码：`src/rquant/factors/rolling_screen.py`（统计和筛选函数）、
 `scripts/factor_selection/rolling_screen.py`（流程）。

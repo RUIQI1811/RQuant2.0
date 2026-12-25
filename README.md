@@ -388,6 +388,7 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   上榜强度；`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。见 `docs/factor-sets.md`。
 - `rdagent_screen`：`rds_001` 至 `rds_066`，共 66 列，RD-Agent 五轮因子按 2015–2021 年单因子 IC 重筛后的固定名单；
   `jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。见 `docs/factor-sets.md`。
+- `jq240_paper_alpha_hf_min`：jq240、paper_alpha 和 hf_min 的 311 列并集，重测分钟线因子有没有增量。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -445,6 +446,7 @@ src/rquant/factors/
     ├── jq240_paper_alpha2_ic.py         # 同上，paper_alpha2 只留过了 Rank IC 粗筛的 9 列
     ├── rdagent_screen.py                # RD-Agent 五轮重筛后的 66 个因子
     ├── jq240_rdagent_screen.py          # jq240 与 rdagent_screen 的并集
+    ├── jq240_paper_alpha_hf_min.py      # jq240、paper_alpha 与 hf_min 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
 

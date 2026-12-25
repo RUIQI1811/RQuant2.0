@@ -272,7 +272,7 @@ python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); prin
 ```
 
 当前预期为唯一目录（unique catalog）`1914`，各因子集依次为 `qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
-`qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`paper_alpha=34`、`rdagent_v5=3`、`rdagent_screen=66`、`paper_alpha2=23`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`、`jq240_event_alpha=252`、`jq240_paper_alpha=267`、`jq240_rdagent_v5=236`、`jq240_rdagent_screen=299`、`jq240_paper_alpha2=290`、`jq240_paper_alpha2_dedup=282`、`jq240_paper_alpha2_ic=276`。还需运行对应后端的数值基准与执行测试，不能只验证目录名称。
+`qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`paper_alpha=34`、`rdagent_v5=3`、`rdagent_screen=66`、`paper_alpha2=23`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`、`jq240_event_alpha=252`、`jq240_paper_alpha=267`、`jq240_rdagent_v5=236`、`jq240_rdagent_screen=299`、`jq240_paper_alpha2=290`、`jq240_paper_alpha2_dedup=282`、`jq240_paper_alpha2_ic=276`、`jq240_paper_alpha_hf_min=311`。还需运行对应后端的数值基准与执行测试，不能只验证目录名称。
 
 复用既有因子库前，还要显式比较清单中的实现指纹与当前引擎指纹；`factors validate` 对分区、目录和
 标准数据的校验不代替这一步：

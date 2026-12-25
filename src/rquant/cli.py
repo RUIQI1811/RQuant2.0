@@ -222,6 +222,13 @@ def build_parser() -> argparse.ArgumentParser:
         "scripts/analysis/blend_runs.py",
     )
     walk.add_argument(
+        "--exclude-factors",
+        type=lambda value: [name.strip() for name in value.split(",") if name.strip()],
+        default=[],
+        metavar="NAME,NAME",
+        help="Train without these canonical columns of the factor set (scripts/analysis/class_test.py)",
+    )
+    walk.add_argument(
         "--resume",
         action="store_true",
         help="Continue the newest unfinished run of this same command, configuration, inputs and code from its last "
@@ -929,6 +936,7 @@ def _walk_forward(args: argparse.Namespace) -> int:
             formal_start_year=_date_value(config.get("data", {}).get("formal_start", "2010-01-01")).year,
             universe=_universe(config),
             canonical_root=paths.canonical,
+            exclude_factors=args.exclude_factors,
         )
         run.add_input("qlib_manifest", _fingerprint(paths.qlib / "manifest.json"))
         run.add_input("factor_manifest", _fingerprint(paths.factors / runner.factor_set / "manifest.json"))
