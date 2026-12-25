@@ -594,7 +594,7 @@ rquant walk-forward \
   --model lgb \
   --horizon 1d \
   --factor-set jq240 \
-  --first-year 2013 \
+  --first-year 2015 \
   --last-year 2026 \
   --through 2026-08-04
 ```
@@ -709,8 +709,8 @@ long-only 回测并做 `risk_analysis`。策略（`rquant.qlib_ext.strategy.Liqu
 `PortAnaRecord`。默认是 TopkDropout：
 
 - 初始资金 100 万元；
-- 目标持股 50 只，每 5 个交易日调仓一次：按调仓日的最新预测把持仓换成前 50 名，其余交易日不交易；
-  调仓日未能卖出的持仓（停牌、开盘跌停）保留到下一次调仓；
+- 目标持股 50 只，每个交易日按最新预测最多换 5 只（`n_drop 5`、`rebalance_days 1`）；
+  当天未能卖出的持仓（停牌、开盘跌停）保留到下一次调仓；
 - 等权、多头；
 - 信号后的下一可用开盘成交；
 - 买入按 100 股整数单位；
@@ -720,10 +720,10 @@ long-only 回测并做 `risk_analysis`。策略（`rquant.qlib_ext.strategy.Liqu
 - 佣金、最低佣金、印花税和可选的冲击成本（`backtest.impact_cost`）来自 `config/default.yaml`；
 - 最后一个可用开盘尝试在相同约束下清仓，无法卖出的证券会明确保留在清单中。
 
-组合参数可以在命令行临时覆盖配置，例如复现旧的每日最多换 5 只：
+组合参数可以在命令行临时覆盖配置，例如复现旧默认的每 5 个交易日全量调仓：
 
 ```bash
-rquant report RUN_ID --n-drop 5 --rebalance-days 1
+rquant report RUN_ID --n-drop 50 --rebalance-days 5
 ```
 
 成交时点的两个实验选项（只用于 `topk-dropout`）：

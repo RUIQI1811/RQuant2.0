@@ -3,6 +3,68 @@
 每个因子集的来源、所需数据、构建命令和回测结果。通用的构建、验证和评估命令见根目录 `README.md` 第 6 节；
 接入新因子集的步骤见 `docs/adding-factor-sets.md`。
 
+## 各因子集的契约
+
+2026-12-24 从 `agent.md` 第 5 节原文移来，仍是必须遵守的契约。改动、重建或注册某个因子集前先读它那一条；
+新增因子集时在这里加一条。
+
+- `oap_jq_cnc` 是唯一的选择型因子集，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（当前 254 列）：oap、jq240、
+  china_chars 的 484 个因子用同一个 sh_main 全期秩相关矩阵按 0.8 去重，同类里按覆盖率、再按因子库顺序留，不用收益信息；
+  由 `scripts/factor_selection/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
+  代码构建；成员保留源规范列名和原值，`direction` 只是元数据，存储值不取负。Hquality、recent、recent_sh_main、
+  remove_duplicates 等按单因子效果或收益挑选的因子集已按用户要求删除，需要时从 git 历史找回；
+- `china_chars` 列名为 `cnc_001` 至 `cnc_109`，来源名为特征简称；它是按 Quantactix/ChinaAShareEquityCharacteristics
+  公布定义独立重写的日频版本（未使用其 GPL 代码），读取参考数据中的 daily_basic、市场因子和财报。财报必须是
+  首次披露值，报告期从公告日起且所有更早报告期都已公告后才可用；任何特征都不得使用当日之后的行情、市场收益或
+  财报，`tests/test_china_chars.py` 用截断数据重算来回归验证；
+- `size_value_china` 列名为 `svc_001` 至 `svc_021`，是按 Liu-Stambaugh-Yuan（2019）“Size and Value in China”公布定义
+  独立实现的规模、EP、异常换手率与 CH-3/CH-4 载荷。因子收益在 `rquant.data.ch4_factors` 中由全 A 截面构建，
+  每月初只用上月末及以前的数据分组、日收益用前一日市值加权；个股回归窗口只到当日。
+  `tests/test_size_value_china.py` 用截断数据重算来回归验证；
+- `talib` 列名为 `ta_001` 至 `ta_125`，每列在 KunQuant 中调用仓库内 TA-Lib C 源码的一个经典函数：每只股票只在自身有完整 OHLCV 的交易日上
+  计算（停牌行先剔除再写回为空），价格单位的输出必须无量纲化（除以当日 close 或成交量），不能发布随后复权价格水平
+  变化的值。`TALIB_INDICATORS` 中的 lookback 必须与锁定的 TA-Lib 对照包一致；实现指纹包含公式及仓库内 C 源码。
+  `tests/test_talib_indicators.py` 用截断数据重算、价格缩放不变性和停牌缺口回归验证；
+- `jq240` 列名为 `jq_001` 至 `jq_233`，来源名为聚宽因子名；它是按聚宽因子库公开定义独立重写的日频版本（未使用聚宽代码或数据），
+  读取参考数据中的 daily_basic、全 A 市场收益、首次披露财报，以及引擎传入的当日研究股票池成员。价量指标只在每只股票自身的交易日上计算，
+  截面标准化、排序与正交化只用当日研究股票池成员；财报口径与 `china_chars` 相同。它需要 `FUNDAMENTAL_ENDPOINT_FIELDS`
+  中标注为 jq240 的字段，增删这些字段会使财报分区与 `fundamentals.parquet` 失效，须重新 `data sync-fundamentals` 与
+  `data build-reference`，并重建 `china_chars`。`tests/test_jq240.py` 用截断数据重算、停牌窗口和直接公式回归验证；
+- `oap` 列名为 `oap_001` 至 `oap_142`，来源名为 Open Source Asset Pricing 信号简称；它是按 Chen-Zimmermann `SignalDoc`
+  公开定义独立重写的日频版本（未使用其代码或数据）。`OAP_NAMES` 与 `OAP_SKIPPED` 必须合起来恰好覆盖 212 个 Predictor，
+  跳过的信号要写明原因。月度信号在以当日结尾的不重叠 21 日块上计算；财报口径与 `china_chars` 相同；截面运算只用当日
+  研究股票池成员（引擎传入）。`tests/test_oap.py` 用截断数据重算回归验证无前视；
+- `barra_cne6` 列名为 `cne6_001` 至 `cne6_038`，来源名为 CNE6 描述子名（小写）；按 MSCI 公开定义独立实现，读取参考数据中的
+  daily_basic（换手率、dv_ttm）、全 A 市场收益、首次披露财报与标准数据的 `in_csi300`。MIDCAP、INDMOM 的截面运算只用当日沪深 300
+  成分股；财报口径与 `china_chars` 相同。`tests/test_barra_cne6.py` 用截断数据重算、直接公式与加权回归验证；
+- `tushare_tech` 列名为 `tst_001` 至 `tst_075`，来源名为 Tushare `stk_factor_pro` 的字段名（去掉复权后缀）；按通达信公式与
+  Tushare 参数重算，规则与 `talib` 相同：只在自身交易日上计算，价格单位的输出无量纲化。`tests/test_tushare_tech.py` 用截断数据
+  重算、价格与成交量缩放不变性、停牌缺口和直接公式验证；
+- `jkp153` 列名为 `jkp_001` 至 `jkp_144`，来源名为 JKP 特征名；按 Jensen-Kelly-Pedersen 公开定义独立重写的日频版本，
+  读取 daily_basic、全 A 市场与 SMB/HML 收益、首次披露财报、`stock_basic` 上市日与标准数据的 `in_csi300`。它需要
+  `FUNDAMENTAL_ENDPOINT_FIELDS` 中标注为 jq240 与 jkp153 的字段；mispricing 与 QMJ 只在当日沪深 300 成分股内排序。
+  `tests/test_jkp153.py` 用截断数据重算、直接公式和截面排序回归验证；
+- `hf_min` 列名为 `hfm_001` 至 `hfm_044`，来源名如 `rskew_20`、`smart_q_1`；先由 `rquant data sync-minutes` 下载 Tushare
+  `stk_mins` 1 分钟线、`rquant data build-minute-daily` 算出每只股票每天 26 个日内统计量（`rquant.data.minutes`，
+  写在 `data/canonical/minute_daily/`），因子库在 KunQuant 里取 20 日/5 日均值、当日值和 20 日标准差，没有截面运算。
+  `jq240_hf_min` 是 jq240 与 hf_min 全部列的并集（不按收益挑），由两个源因子库复制。`tests/test_hf_min.py` 用直接定义、
+  截断数据重算和下载到建库的端到端假数据验证；
+- `alt_flow` 列名为 `altf_001` 至 `altf_018`，来源名如 `main_net_5`、`fin_buy_20`；先由 `rquant data sync-alt` 下载 Tushare
+  `moneyflow`、`margin_detail`、`top_list`（2015 年起），`rquant.data.alt_daily.alt_daily_panels` 读成面板：两融数据次日早上才公布，
+  放在下一个交易日；不能融资融券和没上龙虎榜的股票日填 0。没有截面运算，清单在回测之前定死，不按收益挑。
+  `jq240_alt_flow` 是 jq240 与 alt_flow 全部列的并集。`tests/test_alt_flow.py` 用 pandas 直接定义和截断数据重算验证；
+- `event_alpha` 列名为 `evta_001` 至 `evta_019`，来源名如 `fc_pchg`、`hn_chg`、`sf_next_30`；先由 `rquant data sync-events` 下载
+  Tushare 业绩预告、快报、股东户数、增减持、回购、解禁、质押、大宗交易、龙虎榜机构席位、北向持股（2015 年起），
+  `rquant.data.event_panels.event_panels` 按公布日放进面板（北向次日、质押周末后 5 个交易日）。清单在回测之前定死，不按收益挑。
+  `jq240_event_alpha` 是 jq240 与 event_alpha 全部列的并集。`tests/test_event_alpha.py` 用手算值、pandas 定义和截断数据重算验证；
+- `gtja_030` 虽保留完整公式实现，但在获得可审计的逐日 `mkt`、`smb`、`hml` 风格收益前必须排除在
+  `gtja191` 构建目录外；不得用常数、横截面均值或未来数据伪造这些输入；
+- `gtja_075`、`gtja_149`、`gtja_181`、`gtja_182` 依赖 `data/canonical/reference/index_daily.parquet`
+  中的沪深 300 序列；引擎优先选择 `000300.SH`，缺失时才选 `399300.SZ`，并把参考文件哈希写入
+  因子清单；
+- 可选风格收益文件只能使用 `--external-input style_factors=PROJECT_LOCAL_PATH` 显式提供，且路径必须位于
+  项目根目录内。仅提供该文件不会自动把 `gtja_030` 加回公开构建目录；还需同时更新注册契约和回归测试。
+
 ## 构建 GTJA191
 
 GTJA191 当前构建 190 条公式：186 条只依赖标准 OHLCV、成交额和 VWAP，另外 4 条需要指数序列：
