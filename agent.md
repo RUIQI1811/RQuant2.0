@@ -86,6 +86,7 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
 - `trading/`：粘贴进券商客户端的实盘策略和生成脚本（`trading/ptrade/` 在用，`trading/qmt/` 含 PTrade 共用的构建脚本、
   模型和打分代码），见 `trading/README.md`；不属于 `rquant` 包；
 - `scripts/analysis/`：从已保存的 run 做分析的脚本；`scripts/factor_selection/`：生成选择型因子集成员的脚本；
+  `scripts/ops/`：台式机上的任务队列（`docs/job-queue.md`）；
 - `live/`（本地，不进 git）：交给用户实盘的文件（`LIVE_DRY_RUN = False`）；`reports/`（本地，不进 git）：零散笔记；
 - `runs/factors-evaluate/<run-id>/`：因子评估运行清单、日志和评估产物；
 - `runs/walk-forward/<run-id>/`：滚动训练运行清单、日志、预测、回测与报告产物；

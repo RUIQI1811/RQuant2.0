@@ -20,7 +20,8 @@ trading days purged), and the chosen columns train the same LightGBM as ``rquant
 
 ``select`` writes ``runs/factor_screen/<tag>/methods/<Y>.json``; ``train`` writes one run per method and seed,
 ``runs/walk-forward/screen-<tag>-<method>-s<seed>``, which ``rolling_screen.py backtest``, ``blend_runs.py`` and
-``group_test.py`` read. Both skip what is already there.
+``group_test.py`` read. Both skip what is already there, so they can run in ``scripts/ops/job_queue.py``; run one at a
+time per tag.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ import os
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rolling_screen as rs  # noqa: E402
 
 from rquant.factors.rolling_screen import ScreenRules, greedy_dedup, screen, split_key, window_summary  # noqa: E402
+from rquant.io import atomic_write_json  # noqa: E402
 
 STORES = ("jq240", "qlib_alpha158", "wq_alpha101", "gtja191", "oap", "jkp153", "china_chars", "size_value_china",
           "barra_cne6", "hf_min", "alt_flow", "event_alpha", "paper_alpha", "paper_alpha2")
@@ -110,6 +112,9 @@ def window(root: Path, out: Path, year: int, keys: list[str], last_year: int) ->
     years = [y for y in range(year - rs.TRAIN_YEARS, last_year + 1)
              if (root / "data" / "canonical" / "bars" / f"year={y}" / "bars.parquet").exists()]
     frames = [rs.load_targets(root / "data" / "canonical", y) for y in years]
+    for left_over in out.glob("scratch-*.dat"):  # of a run that was cut short; Windows keeps one still in use
+        with suppress(PermissionError):
+            left_over.unlink()
     scratch = out / f"scratch-{os.getpid()}.dat"
     x = np.memmap(scratch, dtype=np.float32, mode="w+", shape=(sum(map(len, frames)), len(keys)))
     try:
@@ -236,7 +241,7 @@ def _select(args: argparse.Namespace) -> None:
                                                 ScreenRules(min_sign_years=1))
         chosen["contribution"], table = contribution(root, out, year, keys, stats["corr"])
         table.to_csv(out / "methods" / f"{year}_contribution.csv", index_label="cluster", encoding="utf-8")
-        path.write_text(json.dumps(chosen, ensure_ascii=False, indent=1), encoding="utf-8")
+        atomic_write_json(path, chosen)
         print(year, {name: len(columns) for name, columns in chosen.items()}, f"{time.time() - began:.0f}s", flush=True)
 
 
@@ -270,7 +275,9 @@ def _train_year(year: int, targets: pd.DataFrame, x: np.ndarray, keys: list[str]
                     **{k: str(v.date()) for k, v in dates.items()}}
             (windows / f"{year}.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
             prediction = targets.loc[test, ["datetime", "instrument"]].assign(score=predict(model, x, test, columns))
-            prediction.to_parquet(windows / f"{year}.parquet", index=False)
+            partial = windows / f"{year}.parquet.partial"  # the finished file is what a later run skips
+            prediction.to_parquet(partial, index=False)
+            partial.replace(windows / f"{year}.parquet")
         del full_set
         print(f"{year} {method}: {len(columns)} columns, rounds {tuned}, {time.time() - began:.0f}s", flush=True)
 

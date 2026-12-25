@@ -21,6 +21,8 @@
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root F:\项目\RQuant2.0`；worktree 只建在
   `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起）。2026-12-21 按用户要求删了 `F:\项目\RQuant2.0-*` 和 `.claude\worktrees` 里已合并或已推送的 18 个 worktree，
   `RQuant2.0-rda5` 移到 `.claude\worktrees\rda5`，未提交文件存在 `runs\_worktree-leftovers\`。
+- **任务队列（2026-12-25，`docs/job-queue.md`）**：长任务由 `scripts/ops/job_queue.py` 排队跑，不依赖 Claude 应用，按剩余内存决定何时开始，
+  断了自动重跑；`walk-forward --resume` 从做完的年份接着跑。同一个程序会重新打开 Claude 桌面应用。黑武士上还没安装（2026-12-25 离线）。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
 - 用户用中文交流。
@@ -210,6 +212,10 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   2022 年以后 52.2%/1.48/-40.4%，和 300 只的差别在噪声内），现在的实盘保持 300 只。PTrade 代码在 `trading/ptrade/build_microcap_paper.py`（`trading/ptrade/README.md` 最后一节），
   研究模块对账还没跑，**对账通过前实盘不换**。
 
+- **自动检查（2026-12-25，用户要求少参与，`docs/live-review.md`）**：实盘文件加了启动自检（用同一套代码重算一个过去的日子，
+  和 RQuant 的分数对不上就不下单）和每天的日报；`scripts/analysis/live_review.py` 读日报、有异常才通知，并每周把实盘和回测的差距拆成
+  成交价、没成交、费用、持仓不同四项。只在假行情上测过，**在 PTrade 和真实数据上未验证，正在跑的实盘文件没有这些功能**，换文件要用户确认。
+  下一步：用户在 PTrade 跑一次 `trading/ptrade/probe_mail.py`，看国金让不让策略发邮件。
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
   打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
 - 模型：2026 年窗口（训练 2023-01-03 至 2025-12-30）导出到 `trading/qmt/models/lgb_jq240_sh_main.json`，只有 8 棵树，很多股票同分，同分按代码排序。

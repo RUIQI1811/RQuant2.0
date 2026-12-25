@@ -34,6 +34,8 @@ alt_flow、event_alpha、paper_alpha、paper_alpha2。清单都是看结果之�
 
 ## 怎么跑
 
+三条长命令（`stats`、`select`、`train`）都按 `docs/job-queue.md` 排进任务队列，中断后重跑同一条命令会跳过做完的部分；同一个 tag 一次只跑一条。
+
 ```powershell
 python scripts/factor_selection/rolling_screen.py stats --root . --tag m1 --first-year 2012 --workers 3 --stores jq240 qlib_alpha158 wq_alpha101 gtja191 oap jkp153 china_chars size_value_china barra_cne6 hf_min alt_flow event_alpha paper_alpha paper_alpha2
 python scripts/factor_selection/compare_methods.py select --root . --tag m1
