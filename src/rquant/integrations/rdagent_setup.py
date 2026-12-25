@@ -405,7 +405,7 @@ def retire_stale_cache(workdir: Path, settings: dict[str, object]) -> Path | Non
         from datetime import datetime, timezone
 
         # timezone.utc, not datetime.UTC: RD-Agent's env runs Python 3.10.
-        moved = cache.with_name(f"{CACHE_FOLDER}.stale-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}")  # noqa: UP017
+        moved = cache.with_name(f"{CACHE_FOLDER}.stale-{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}")  # noqa: UP017
         cache.rename(moved)
     record.write_text(json.dumps(settings, indent=2, sort_keys=True), encoding="utf-8")
     return moved
