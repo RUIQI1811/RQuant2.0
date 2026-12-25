@@ -618,7 +618,8 @@ class WriteEnvTests(unittest.TestCase):
             target = Path(temporary) / ".env"
             write_env(source, target)
             self.assertEqual(b"CHAT_MODEL=dashscope/qwen-plus\nDASHSCOPE_API_KEY=\n", target.read_bytes())
-            self.assertEqual(0o600, target.stat().st_mode & 0o777)
+            if os.name != "nt":  # Windows has no owner-only mode bits
+                self.assertEqual(0o600, target.stat().st_mode & 0o777)
 
 
 @unittest.skipUnless(HAS_QLIB, "pandas, pyarrow and pyqlib are required")

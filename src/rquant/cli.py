@@ -159,6 +159,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build_paper_minutes.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
     build_paper_minutes.set_defaults(handler=_data_build_paper_minutes, run_category="data")
+    build_half_hour = data_commands.add_parser(
+        "build-half-hour-daily", help="Turn the synced minute bars into daily half-hour-bar fields for rdagent_screen"
+    )
+    build_half_hour.add_argument("--workers", type=int, default=4, help="Months built in parallel (default 4)")
+    build_half_hour.set_defaults(handler=_data_build_half_hour_daily, run_category="data")
 
     factors = commands.add_parser("factors", help="Inspect, build and validate factor stores")
     factor_commands = factors.add_subparsers(dest="factor_command", required=True)
@@ -457,7 +462,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1822,
+        len(get_catalog().specs) == 1891,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -711,6 +716,16 @@ def _data_build_paper_minutes(args: argparse.Namespace) -> int:
     def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
         run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
         return PaperMinuteBuilder(paths.raw, paths.canonical).build(workers=args.workers, log=run.log)
+
+    return _run(args, action)
+
+
+def _data_build_half_hour_daily(args: argparse.Namespace) -> int:
+    from rquant.data.half_hour import build_half_hour_daily
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        return build_half_hour_daily(paths.raw, paths.canonical, workers=args.workers, log=run.log)
 
     return _run(args, action)
 
