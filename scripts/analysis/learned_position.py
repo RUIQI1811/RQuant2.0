@@ -4,7 +4,7 @@ Usage (project root, rquant environment with torch; needs the files of ``dynamic
 ``runs/rules/market-timing/fetch_world.py`` first):
 
     python scripts/analysis/learned_position.py selfcheck          # do the networks learn planted patterns, a minute
-    python scripts/analysis/learned_position.py train --root .     # CPU, resumable, about two hours with 7 processes
+    python scripts/analysis/learned_position.py train --root .     # CPU, resumable, 2 processes of 8 threads, 3 GB each
     python scripts/analysis/learned_position.py test --root .
 
 The 12 cases and the pass criterion were fixed before any result in ``runs/rules/market-timing/plan8.md``. The networks
@@ -42,7 +42,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("selfcheck", "train", "test"))
     parser.add_argument("--root", default=".")
-    parser.add_argument("--jobs", type=int, default=7)
+    parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
     out = Path(args.root).resolve() / "runs" / "rules" / "market-timing"
     if args.command == "selfcheck":
@@ -97,7 +97,10 @@ def markets(out: Path) -> dict[str, tuple[pd.DataFrame, pd.DataFrame]]:
     abroad = {c: (g["close"] / g["pre_close"] - 1).replace([np.inf, -np.inf], np.nan) for c, g in abroad.items()}
     abroad |= {"bond": price["bond_index"].dropna().pct_change(), "gold": price["gold_index"].dropna().pct_change()}
     for name, r in abroad.items():
-        r = r.dropna().clip(-0.2, 0.2)
+        if (r.isna() | (r == 0)).mean() > 0.1:  # hardly traded
+            continue
+        r = r.dropna()
+        r = r.where(r.abs() < 0.15, 0.0)  # beyond the price limits: a change of contract
         found[name] = (own_features(r), pd.DataFrame({"own": r, "rest": 0.0}))
     # the long momentum inputs need a year
     return {c: (x.iloc[252:], y.iloc[252:]) for c, (x, y) in found.items() if len(x) > 1000}
@@ -113,7 +116,7 @@ def windows(x: np.ndarray, y: np.ndarray, first: int, last: int) -> list[tuple[n
         counted = np.zeros(LENGTH, dtype=bool)
         counted[WARMUP if start else 0 : stop - start] = True
         counted[: max(0, first - start)] = False
-        a, b = np.zeros((LENGTH, x.shape[1])), np.zeros((LENGTH, y.shape[1]))
+        a, b = np.zeros((LENGTH, x.shape[1]), np.float32), np.zeros((LENGTH, y.shape[1]), np.float32)
         a[: stop - start], b[: stop - start] = x[start:stop], later[start:stop]
         counted &= np.isfinite(b).all(axis=1)
         if counted.sum() > WARMUP:
@@ -162,12 +165,13 @@ def network(kind: str, inputs: int, width: int = 16, dropout: float = 0.3):  # n
                 self.enter = nn.Linear(inputs, width)
                 self.place = nn.Parameter(torch.randn(LENGTH, width) * 0.02)
                 layer = nn.TransformerEncoderLayer(width, 4, 2 * width, dropout, batch_first=True, norm_first=True)
+                layer.self_attn.dropout = 0.0  # dropping attention weights takes most of the time on a CPU
                 self.body = nn.TransformerEncoder(layer, 2, enable_nested_tensor=False)
                 return
             self.enter, self.memory, self.drop = Select(), nn.LSTM(width, width, batch_first=True), nn.Dropout(dropout)
             self.norm = nn.LayerNorm(width)
             if kind == "momentum":
-                self.look, self.after = nn.MultiheadAttention(width, 4, dropout, batch_first=True), Gate(width, width)
+                self.look, self.after = nn.MultiheadAttention(width, 4, batch_first=True), Gate(width, width)
                 self.norm2 = nn.LayerNorm(width)
 
         def forward(self, x):  # noqa: ANN001, ANN202
@@ -201,8 +205,7 @@ def fit(kind: str, data: dict[str, tuple[np.ndarray, np.ndarray]], cuts: dict[st
     packed = {k: [torch.tensor(np.array(part), dtype=torch.bool if i == 2 else torch.float32)
                   for i, part in enumerate(zip(*rows, strict=True))] for k, rows in parts.items()}
 
-    def loss(net, a, b, counted, cost):  # noqa: ANN001, ANN202
-        share = net(a)
+    def loss(share, b, counted, cost):  # noqa: ANN001, ANN202
         change = torch.diff(share, dim=1, prepend=share[:, :1]).abs()
         earned = (share * b[..., 0] + (1 - share) * b[..., 1] - cost[:, None] * change)[counted]
         return -earned.mean() / (earned.std() + 1e-6) * 252**0.5
@@ -214,13 +217,15 @@ def fit(kind: str, data: dict[str, tuple[np.ndarray, np.ndarray]], cuts: dict[st
         net.train()
         for rows in np.array_split(rng.permutation(count), max(1, count // 64)):
             step.zero_grad()
-            value = loss(net, *(t[rows] for t in packed["learn"]))
+            a, *paid = (t[rows] for t in packed["learn"])
+            value = loss(net(a), *paid)
             value.backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
             step.step()
         net.eval()
         with torch.no_grad():
-            value = float(loss(net, *packed["check"]))
+            a, *paid = packed["check"]
+            value = float(loss(torch.cat([net(part) for part in a.split(64)]), *paid))
         if value < best:
             best, waited, kept = value, 0, {k: v.clone() for k, v in net.state_dict().items()}
         elif (waited := waited + 1) >= patience:
@@ -261,10 +266,16 @@ def before_year(data: dict[str, tuple[pd.DataFrame, pd.DataFrame]], year: int, c
 _DATA: dict = {}
 
 
+def _save_markets(out: Path) -> str:
+    data = markets(out)
+    pd.to_pickle(data, out / "learned" / "markets.pkl")
+    return f"{len(data)} markets, {sum(c.startswith('cn_') for c in data)} Chinese"
+
+
 def _start(out: str) -> None:
     import torch
 
-    torch.set_num_threads(1)
+    torch.set_num_threads(8)
     _DATA.update(pd.read_pickle(Path(out) / "learned" / "markets.pkl"))
 
 
@@ -285,9 +296,8 @@ def _job(job: tuple[str, str, int, str]) -> str:
 def _train(out: Path, jobs: int) -> None:
     folder = out / "learned"
     folder.mkdir(exist_ok=True)
-    data = markets(out)
-    pd.to_pickle(data, folder / "markets.pkl")
-    print(f"{len(data)} markets, {sum(c.startswith('cn_') for c in data)} Chinese", flush=True)
+    with ProcessPoolExecutor(1) as pool:  # its memory is free again before the training starts
+        print(pool.submit(_save_markets, out).result(), flush=True)
     todo = [(g, kind, year, str(folder / f"{g}{n}-{year}.parquet"))
             for year in reversed(REFITS) for g in "WC" for n, kind in NETS.items()]
     todo = [job for job in todo if not Path(job[3]).exists()]
@@ -383,25 +393,25 @@ def fit_jump(x: np.ndarray, penalty: float, starts: int = 10) -> np.ndarray:
     return centre if found is None else found
 
 
-def jump_share(excess: pd.Series, first: int = 2002) -> pd.Series:
-    """1 in the state that paid more in the past, refitted each January; penalty by the last 8 years' Sharpe."""
+def good_state(excess: pd.Series, penalty: float, first: int = 2002) -> pd.Series:
+    """1 on days in the state that paid more in the past; states refitted each January."""
     x = jump_features(excess).dropna()
-    r = excess.reindex(x.index)
-    good = {}
-    for penalty in PENALTIES:
-        parts = []
-        for year in range(first, 2027):
-            past = x.index.year < year
-            mean, std = x[past].mean(), x[past].std()
-            z = ((x - mean) / std).to_numpy()
-            centre = fit_jump(z[past], penalty)
-            online = jump_paths(0.5 * ((z[:, None] - centre) ** 2).sum(axis=2), penalty)[1]
-            pays = [r[past & (online == k)].mean() if (past & (online == k)).any() else -np.inf for k in (0, 1)]
-            now = x.index.year == year
-            parts.append(pd.Series((online[now] == int(np.argmax(pays))).astype(float), x.index[now]))
-        good[penalty] = pd.concat(parts)
-    good = pd.DataFrame(good)
-    earned = good.shift(LAG).mul(r.reindex(good.index), axis=0) - COST * good.diff().abs().shift(LAG - 1)
+    r, parts = excess.reindex(x.index), []
+    for year in range(first, 2027):
+        past, now = x.index.year < year, x.index.year == year
+        z = ((x - x[past].mean()) / x[past].std()).to_numpy()
+        centre = fit_jump(z[past], penalty)
+        online = jump_paths(0.5 * ((z[:, None] - centre) ** 2).sum(axis=2), penalty)[1]
+        pays = [r[past & (online == k)].mean() if (past & (online == k)).any() else -np.inf for k in (0, 1)]
+        parts.append(pd.Series((online[now] == int(np.argmax(pays))).astype(float), x.index[now]))
+    return pd.concat(parts)
+
+
+def jump_share(excess: pd.Series) -> pd.Series:
+    """The good state, with each year's penalty per switch chosen by the Sharpe of the 8 years before."""
+    with ProcessPoolExecutor(4) as pool:
+        good = pd.DataFrame(dict(zip(PENALTIES, pool.map(good_state, [excess] * 8, PENALTIES), strict=True)))
+    earned = good.shift(LAG).mul(excess.reindex(good.index), axis=0) - COST * good.diff().abs().shift(LAG - 1)
     chosen = []
     for year in YEARS:
         past = earned[(earned.index.year < year) & (earned.index.year >= year - 8)].dropna()
