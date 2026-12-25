@@ -86,7 +86,7 @@ Windows 机器上跑，你只负责把命令写清楚。
 ## 5. 实现步骤清单
 
 以下 `<name>` 是因子集名（小写蛇形，如 `xyz123`），`<prefix>` 是列名前缀。已占用的前缀：`a158_ a101_ gtja_ a360_
-cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_ ppr_`，新前缀不能和它们冲突。
+cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_ ppr_ pp2_`，新前缀不能和它们冲突。
 
 1. **因子库模块** `src/rquant/factors/libraries/<name>.py`：
    - 模块 docstring：来源、版本/日期、独立重写声明、日频改造规则、与原定义的差异；

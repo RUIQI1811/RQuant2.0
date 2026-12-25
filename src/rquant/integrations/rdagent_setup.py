@@ -441,6 +441,24 @@ def write_env(source: Path, target: Path) -> None:
     target.chmod(0o600)
 
 
+def check_decision(env_path: Path, decision: str) -> str | None:
+    """Why the rule ``.env`` turns on is not the one ``--decision`` told the LLM about, or None.
+
+    An ``.env`` kept from an older setup may name the other rule, or none, in which case the LLM decides on returns.
+    """
+    lines = {line.strip() for line in env_path.read_text(encoding="utf-8").splitlines()}
+    # The patched feedback looks at RQUANT_STANDALONE_IC first.
+    active = "standalone" if "RQUANT_STANDALONE_IC=1" in lines else (
+        "rankic-gain" if "RQUANT_RANKIC_RULE=1" in lines else None
+    )
+    if active == decision:
+        return None
+    wanted = "RQUANT_STANDALONE_IC=1" if decision == "standalone" else (
+        "RQUANT_RANKIC_RULE=1 and remove RQUANT_STANDALONE_IC=1"
+    )
+    return f"--decision {decision} does not match {env_path} (it turns on: {active or 'no fixed rule'}); set {wanted}"
+
+
 def check_qlib(qlib_dir: Path, market: str = "csi300") -> list[str]:
     required = (qlib_dir / "calendars" / "day.txt", qlib_dir / "instruments" / f"{market}.txt", qlib_dir / "features")
     problems = [f"missing {path}" for path in required if not path.exists()]
@@ -618,6 +636,10 @@ def main(argv: list[str] | None = None) -> int:
     for target, count in rows.items():
         print(f"{target}: {count} rows")
     print(env_note)
+    mismatch = check_decision(env_path, args.decision)
+    if mismatch:
+        print(f"error: {mismatch}", file=sys.stderr)
+        return 1
     if problems:
         print(f"Qlib provider at {args.qlib_dir} is not ready: " + "; ".join(problems), file=sys.stderr)
         return 1
