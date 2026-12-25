@@ -123,8 +123,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1854 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、rdagent_screen）；
+- 1857 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、rdagent_v5、rdagent_screen）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -377,6 +377,8 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   jq240 加 alt_flow 的 251 列并集。见 `docs/factor-sets.md`。
 - `event_alpha`：`evta_001` 至 `evta_019`，共 19 列，业绩预告和快报、股东户数、增减持、回购、解禁、大宗交易、龙虎榜机构席位、
   北向持股、质押等事件因子；`jq240_event_alpha` 是 jq240 加 event_alpha 的 252 列并集。见 `docs/factor-sets.md`。
+- `rdagent_v5`：`rda5_001` 至 `rda5_003`，共 3 列，RD-Agent 第五轮（按单因子 IC 采纳）的隔夜减日内、分钟涨跌占比和龙虎榜
+  上榜强度；`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。见 `docs/factor-sets.md`。
 - `rdagent_screen`：`rds_001` 至 `rds_066`，共 66 列，RD-Agent 五轮因子按 2015–2021 年单因子 IC 重筛后的固定名单；
   `jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。见 `docs/factor-sets.md`。
 
