@@ -123,7 +123,7 @@ RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因�
 ### 1.6 按因子自身 Rank IC 粗筛（`--decision standalone`，默认）
 
 前四轮按「加进基线后模型 Rank IC 每年都升」或回测超额采纳，几乎什么都没留下。用户 2026-12-21 要求改看因子**自身**的 IC，2026-12-23 又把
-门槛放宽成下面这套。`.env` 模板里的 `RQUANT_STANDALONE_IC=1` 打开它（旧工作目录的 `.env` 要手动加上），筛选在相关性检查之后再加一步：
+门槛放宽成下面这套。`.env` 模板里的 `RQUANT_STANDALONE_IC=1` 打开它（旧工作目录的 `.env` 要手动加上，和 `--decision` 不一致时准备脚本会报错），筛选在相关性检查之后再加一步：
 对下一开盘到再下一开盘的收益（和 walk-forward 的 1 日标签相同，由 `daily_pv.h5` 的 `$open` 算），在 2015 至 2021 年
 （`RQUANT_IC_YEARS`，2022 年以后仍留出）逐日算截面 Rank IC，要求
 

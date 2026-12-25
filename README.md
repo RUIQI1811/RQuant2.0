@@ -46,6 +46,8 @@ rquant data sync-alt --through 2026-08-04              # alt_flow 需要
 rquant --universe main factors build --factor-set alt_flow
 rquant data sync-events --through 2026-08-04           # event_alpha 需要
 rquant --universe main factors build --factor-set event_alpha
+rquant data build-half-hour-daily                     # rdagent_screen 需要，另需 sync-alt
+rquant --universe main factors build --factor-set rdagent_screen
 rquant factors evaluate --factor-set qlib_alpha158 \
   --horizon 1d --start 2010-01-01 --end 2026-08-04
   
@@ -121,8 +123,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1845 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、paper_alpha2）；
+- 1914 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、rdagent_v5、rdagent_screen、paper_alpha2）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -382,6 +384,10 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   前景理论值、尾部、特征相对自身均值的偏离）；`jq240_paper_alpha2` 是 jq240、paper_alpha 和 paper_alpha2 的 290 列并集，
   `jq240_paper_alpha2_dedup` 再去掉其中 8 个和旧列秩相关 ≥ 0.80 的列（282 列），
   `jq240_paper_alpha2_ic` 只留 paper_alpha2 里过了 Rank IC 粗筛的 9 列（276 列）。见 `docs/factor-sets.md`。
+- `rdagent_v5`：`rda5_001` 至 `rda5_003`，共 3 列，RD-Agent 第五轮（按单因子 IC 采纳）的隔夜减日内、分钟涨跌占比和龙虎榜
+  上榜强度；`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。见 `docs/factor-sets.md`。
+- `rdagent_screen`：`rds_001` 至 `rds_066`，共 66 列，RD-Agent 五轮因子按 2015–2021 年单因子 IC 重筛后的固定名单；
+  `jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。见 `docs/factor-sets.md`。
 - `jq240_paper_alpha_hf_min`：jq240、paper_alpha 和 hf_min 的 311 列并集，重测分钟线因子有没有增量。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
@@ -438,6 +444,8 @@ src/rquant/factors/
     ├── jq240_paper_alpha2.py            # jq240、paper_alpha 与 paper_alpha2 的并集
     ├── jq240_paper_alpha2_dedup.py      # 同上，去掉 8 个和旧列重复的列
     ├── jq240_paper_alpha2_ic.py         # 同上，paper_alpha2 只留过了 Rank IC 粗筛的 9 列
+    ├── rdagent_screen.py                # RD-Agent 五轮重筛后的 66 个因子
+    ├── jq240_rdagent_screen.py          # jq240 与 rdagent_screen 的并集
     ├── jq240_paper_alpha_hf_min.py      # jq240、paper_alpha 与 hf_min 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
@@ -532,7 +540,7 @@ data/factors/qlib_alpha158/manifest.json
 
 ### 各因子集的说明
 
-GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153、hf_min、alt_flow、event_alpha
+GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153、hf_min、alt_flow、event_alpha、rdagent_screen
 各自的来源、所需数据、构建命令和结果见 `docs/factor-sets.md`。
 
 ### 验证因子

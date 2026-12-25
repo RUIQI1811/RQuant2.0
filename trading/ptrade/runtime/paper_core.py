@@ -8,7 +8,7 @@
 # statistics are kept in the plan cache, so only the first plan after a start fetches the past days.
 PAPER_MINUTE_DAYS = 20
 PAPER_KEEP_DAYS = 40  # days of statistics kept: a stock suspended inside the window then still finds 20 own days
-PAPER_MIN_SHARE = 0.9  # share of the day's quoted stocks that must have minute bars
+PAPER_MIN_SHARE = 0.9  # share of the day's quoted stocks that must have the whole session's minute bars
 PAPER_LIMIT_DAYS = 250  # trading days of price limits read: 120 own quotes also after a long suspension
 PAPER_PEER_DAYS = 21
 PAPER_DAILY = ("ret_pm", "rv", "jump_share")
@@ -76,9 +76,10 @@ def paper_stats(inputs, date, minutes, cache, log=print):
             bars = fetch_session_minutes(codes, day.strftime("%Y%m%d"), log)  # noqa: F821
             asked += 1
         bars = dict((code, bars[code]) for code in codes if code in bars)
-        if not codes or len(bars) < PAPER_MIN_SHARE * len(codes):
-            raise ValueError("minute bars of %s for %d of %d quoted stocks only" % (
-                day.strftime("%Y%m%d"), len(bars), len(codes)))
+        finished = gru_finished(bars, codes)  # noqa: F821
+        if not codes or finished < PAPER_MIN_SHARE * len(codes):
+            raise ValueError("whole-session minute bars of %s for %d of %d quoted stocks only" % (
+                day.strftime("%Y%m%d"), finished, len(codes)))
         store[day] = paper_day_stats(bars)
     for day in sorted(store)[:-PAPER_KEEP_DAYS]:
         del store[day]

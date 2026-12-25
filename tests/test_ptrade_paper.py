@@ -359,11 +359,15 @@ class LiveBundleTest(unittest.TestCase):
         self.assertEqual("20110701", live.g.rq_plan["date"])
         self.assertNotIn("20110629", runner.minute_days)
 
+    def test_a_session_cut_short_is_not_planned_until_its_minute_bars_are_complete(self) -> None:
+        gru.check_cut_session(self, PaperLive({}, pool=2).live)
+
     def test_bundle_keeps_the_dry_run_and_the_strategy_settings(self) -> None:
         source = bundle("build_live")
         for line in ("LIVE_DRY_RUN = True", 'LIVE_UNIVERSE = "main"', "LIVE_TOPK = 50", "LIVE_N_DROP = 5",
-                     "MICROCAP_POOL = 300"):
+                     "MICROCAP_POOL = 1000"):
             self.assertIn(f"\n{line}", source)
+        self.assertNotIn("MICROCAP_POOL = 300", source)
         self.assertIn('("high_limit", "up_px")', source)
         self.assertLess(source.index("PAPER_MODEL, inputs, last, columns"), source.index("_blend_plan_scores = plan"))
 
@@ -382,7 +386,9 @@ class ParityBundleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "parity.parquet"
             data.to_parquet(path)
-            source = bundle("build_parity", path)
+            pool = Path(folder) / "pool.txt"
+            pool.write_text("SH600001\nSZ000001\n", encoding="ascii")
+            source = bundle("build_parity", path, pool)
         import test_qmt_inputs as qmt
 
         source = source.replace('AS_OF = "20261208"', f'AS_OF = "{qmt.END}"')
@@ -396,6 +402,8 @@ class ParityBundleTest(unittest.TestCase):
             exec(compile(source, "paper_parity", "exec"), names)  # noqa: S102 - our own generated file
         lines = output.getvalue().splitlines()
         self.assertTrue(lines[-1].startswith("[RQ] parity=end"), lines[-5:])
+        self.assertIn("\nMICROCAP_POOL = 1000", source)
+        self.assertEqual(["SH600001", "SZ000001"], names["EXPECTED_POOL"])
         self.assertEqual(34, sum(line.startswith("[RQ] factor.") for line in lines))
         for name in ("union", "gru", "blend"):
             self.assertIn(f"[RQ] compare.{name}.stocks=4 ours, 4 RQuant, 4 both", lines)

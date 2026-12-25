@@ -28,6 +28,7 @@ from rquant.integrations.rdagent_setup import (
     SOTA_FACTORS_ORIGINAL,
     SOTA_FACTORS_SCREENED,
     YEARLY_IC_ORIGINAL,
+    check_decision,
     check_qlib,
     convert_data,
     label_expression,
@@ -403,6 +404,21 @@ class StandaloneICTests(unittest.TestCase):
         self.assertFalse(rows["noise"]["passes_screen"])
         self.assertLess(abs(rows["noise"]["t"]), 4)
 
+    # Break caught: an .env kept from an older run applying another rule than the one the prompt describes.
+    def test_env_must_turn_on_the_rule_of_the_decision(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            env = Path(temporary) / ".env"
+            for text, active in (
+                ("RQUANT_STANDALONE_IC=1\n", "standalone"),
+                ("RQUANT_RANKIC_RULE=1\n", "rankic-gain"),
+                ("RQUANT_RANKIC_RULE=1\nRQUANT_STANDALONE_IC=1\n", "standalone"),
+                ("# RQUANT_STANDALONE_IC=1\n", None),
+            ):
+                env.write_text(text, encoding="utf-8")
+                for decision in ("standalone", "rankic-gain"):
+                    with self.subTest(text=text, decision=decision):
+                        self.assertEqual(active == decision, check_decision(env, decision) is None)
+
     def test_one_year_of_seven_may_have_the_other_sign(self) -> None:
         from rquant.integrations.rdagent_novelty import standalone_failure
 
@@ -658,7 +674,8 @@ class WriteEnvTests(unittest.TestCase):
             target = Path(temporary) / ".env"
             write_env(source, target)
             self.assertEqual(b"CHAT_MODEL=dashscope/qwen-plus\nDASHSCOPE_API_KEY=\n", target.read_bytes())
-            self.assertEqual(0o600, target.stat().st_mode & 0o777)
+            if os.name != "nt":  # Windows has no owner-only mode bits
+                self.assertEqual(0o600, target.stat().st_mode & 0o777)
 
 
 @unittest.skipUnless(HAS_QLIB, "pandas, pyarrow and pyqlib are required")
