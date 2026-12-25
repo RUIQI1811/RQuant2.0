@@ -1,16 +1,16 @@
 # RQuant2.0 PTrade probe for the automatic check of the live log (docs/live-review.md), run in PTrade's TRADING module
-# as a strategy of its own next to the live one. It has no order function: it never places, changes or cancels an order. It
-# answers: can a strategy here send mail, can it read and write a file in the research folder, and which fields do the
-# day's order records have.
+# as a strategy of its own next to the live one. It has no order function: it never places, changes or cancels an
+# order. It answers: can a strategy here send mail, can it read and write a file in the research folder, and which
+# fields do the day's order records have.
 #
 # How to run: PTrade -> new strategy -> paste this whole file -> save -> trade -> new trade with this strategy, daily
 # bars. The first lines come at once, the rest within half an hour. Copy every line with [RQ] and send it back, then
 # stop and delete this trade. The live strategy keeps running untouched.
 #
 # Without the mail settings of docs/live-review.md the probe sends nothing: it only tries to log in to the QQ mail
-# server as 0@qq.com, which cannot exist. "Refused" then means the server can be reached; a name or connection error means the
-# broker's machine has no way out. With the settings it sends one test mail. It never prints the settings, an account
-# number, a stock code or an amount.
+# server as 0@qq.com, which cannot exist. "Refused" then means the server can be reached; a name or connection error
+# means the broker's machine has no way out. With the settings it sends one test mail each time it runs, three at most.
+# It never prints the settings, an account number, a stock code or an amount.
 import base64
 import json
 import time
