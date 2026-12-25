@@ -88,3 +88,10 @@ data from any report is included.
 academic literature on earnings preannouncements, shareholder counts, insider trades, repurchases, lock-up expiries,
 block trades, institutional Dragon-Tiger seats, Stock Connect holdings and share pledges. Only the general definitions
 were used; no code or data from any report or paper is included.
+
+## paper_alpha published factors
+
+`src/rquant/factors/libraries/paper_alpha.py`, `src/rquant/data/paper_minutes.py` and `src/rquant/data/paper_panels.py`
+implement definitions published in the academic papers and in the Founder Securities (方正证券) and Kaiyuan Securities
+(开源证券) reports listed in `docs/factor-sets.md`. Only the published descriptions were used; no code or data from any
+paper or report is included.

@@ -83,9 +83,9 @@ class FactorLibraryRegistryTests(unittest.TestCase):
         self.assertEqual(
             ("qlib_alpha158", "wq_alpha101", "gtja191", "qlib_alpha360", "china_chars", "size_value_china", "talib",
              "jq240", "oap", "barra_cne6", "tushare_tech", "jkp153", "hf_min", "rdagent_v1", "rdagent_v2", "alt_flow",
-             "event_alpha", "rdagent_v5", "rdagent_screen", "oap_jq_cnc", "oap_jq_cnc_ic", "jq240_hf_min",
-             "jq240_rdagent_v1", "jq240_rdagent_v2", "jq240_alt_flow", "jq240_event_alpha", "jq240_rdagent_v5",
-             "jq240_rdagent_screen"),
+             "event_alpha", "paper_alpha", "rdagent_v5", "rdagent_screen", "oap_jq_cnc", "oap_jq_cnc_ic",
+             "jq240_hf_min", "jq240_rdagent_v1", "jq240_rdagent_v2", "jq240_alt_flow", "jq240_event_alpha",
+             "jq240_paper_alpha", "jq240_rdagent_v5", "jq240_rdagent_screen"),
             registry.factor_sets(),
         )
         self.assertEqual(

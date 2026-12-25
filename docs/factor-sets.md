@@ -539,3 +539,48 @@ rquant --universe main factors build --factor-set jq240_rdagent_v5   # 需要 ma
 rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_rdagent_v5 --first-year 2015 --through 2026-12-08
 rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
+
+## 论文因子集 paper_alpha
+
+2026-12-22 用户要求「找找论文然后挖」。做法：只收在 A 股有公开实证、能用项目已有数据算、其他因子库没有的因子；
+34 列的清单和方向在看任何结果之前定死，不按收益挑。
+
+**数据**：不用新下载。`rquant data build-paper-minutes` 把已下载的 1 分钟线算成 12 个日内统计量（`data/canonical/paper_minutes/`，
+2016-07 起）；相关股票和涨跌停面板（`src/rquant/data/paper_panels.py`）在建库时现算，涨跌停价来自 `stk_limit`。
+
+**因子**（`src/rquant/factors/libraries/paper_alpha.py`，`ppr_001` 至 `ppr_034`）：
+
+| 列 | 定义 | 出处 |
+| --- | --- | --- |
+| 001–002 | 证券代码相邻的 10 只股票（上下各 5 只）的市值加权 10 日收益；及其对自身 10 日收益的截面残差 | [Chen、An、Wang、Yu，Attention Spillover（JF）](https://www.abfer.org/media/abfer-events-2021/annual-conference/papers-investment-finance/AC21P3051_Attention-Spillover-in-Asset-Pricing.pdf) |
+| 003–005 | 最相关的 50 只股票的收益 × beta 减自身收益，1、5、21 日 | [Fan、Chen 2025](https://www.sciencedirect.com/science/article/pii/S305070062500088X) |
+| 006 | 股价、市值、账面市值比最接近的 50 只股票的市值加权 21 日收益 | [He、Wang、Yu 2021](https://www.acem.sjtu.edu.cn/sffs/2021s/pdf/paper6.pdf) |
+| 007–010 | 20 日内收盘涨停、触板未封、收盘跌停的天数占比；120 日内触及涨停的天数占比 | [Zeng、Wang、Tang 2024](https://ideas.repec.org/a/eee/finlet/v60y2024ics1544612323011753.html)、[NBER w24014](https://www.nber.org/papers/w24014.pdf) |
+| 011 | 对「当天触及涨跌停的股票占比」的 beta 绝对值，120 日 | [Lin、Qiu、Zheng 2023](https://ideas.repec.org/a/eee/jbfina/v150y2023ics0378426623000432.html) |
+| 012–013 | 显著性理论收益 ST（20 日）及其 20 日变化 | [Sun、Wang、Zhu 2023](https://ideas.repec.org/a/eee/empfin/v70y2023icp38-61.html)、[Zhang 等 2024](https://ideas.repec.org/a/eee/pacfin/v85y2024ics0927538x24000702.html) |
+| 014–015 | 理想振幅；APM（隔夜对下午的残差差异） | [开源证券](https://finance.sina.com.cn/roll/2026-08-30/doc-iniqacxv2954294.shtml) |
+| 016 | 带方向的跳跃，20 日 | [Chao、Liu、Guo 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5542663/) |
+| 017–020 | 适度冒险：放量后的波动率、放量分钟的收益，离市场均值的距离，20 日均值和标准差 | [方正证券](https://bigquant.com/wiki/doc/tAscQQgcHR) |
+| 021–023 | 完整潮汐：成交量涨潮退潮的价格速度 | [方正证券](https://bigquant.com/wiki/doc/RAsVk6yDUx) |
+| 024–025 | 待著而救：大成交量分钟后的跟随成交 | [方正证券](https://www.foundersc.com/u/cms/www/ZX/20230708/a9e260d6b2fc4b4fb0c7737aa2b9a098.pdf) |
+| 026–027 | 孤雁出群：市场平静时分钟成交额和其他股票的相关性 | [方正证券](https://bigquant.com/wiki/doc/uJ2mq8I9A1) |
+| 028–030 | 朝没晨雾、午蔽古木、夜眠霜路：分钟收益对成交量增量的回归 | [方正证券](https://bigquant.com/wiki/doc/cZla0LBFld) |
+| 031–033 | 飞蛾扑火：分钟跳跃度及其修正振幅 | [方正证券](https://bigquant.com/square/paper/53c1205b-137f-4c92-b238-22cdfcba8d0d) |
+| 034 | 日内振幅切割，10 日 | [开源证券](https://www.fxbaogao.com/detail/4988549) |
+
+和原文不同的地方：003–005 原文用 60 个月的月收益找相关股票、只看一个月，这里用 250 个交易日、每月初重选，另加 1 日和 5 日；
+006 原文还用盈利和投资；011 的窗口和市场收益控制是自己定的；012–013 的公式（θ=0.1，δ=0.7）按 Cosemans–Frehen 的通行写法，
+没有读到原文；017–033 原文把几部分等权合成月度因子，这里分开给模型。分钟统计只用 9:31–14:57 的连续竞价。
+
+没做的想法和原因写在 `PAPER_ALPHA_SKIPPED`，例如隔夜和日内反转在 A 股没有预测力、新闻联动需要新闻数据、
+球队硬币等几个方正因子读不到原始公式。`jq240_paper_alpha` 是 jq240 233 列加 paper_alpha 34 列的并集。
+
+```powershell
+rquant data build-paper-minutes --workers 8
+rquant --universe main factors build --factor-set paper_alpha
+rquant --universe main factors validate --factor-set paper_alpha
+rquant --universe main factors evaluate --factor-set paper_alpha --horizon 1d
+rquant --universe main factors build --factor-set jq240_paper_alpha   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```
