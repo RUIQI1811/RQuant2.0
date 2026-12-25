@@ -9,8 +9,8 @@
 #   "intraday": rq_gru_collect runs every five minutes of the session (GRU_COLLECT_AT) and keeps the bars it gets
 #               from get_history; planning uses them when they are of the planned session, else falls back to
 #               get_price.
-# Without minute bars for GRU_MIN_SHARE of the universe the plan fails (logged) and the shell retries at its next
-# planning time, as for missing daily bars.
+# Without the whole session's minute bars for GRU_MIN_SHARE of the universe the plan fails (logged) and the shell
+# retries at its next planning time, as for missing daily bars.
 GRU_MINUTE_SOURCE = "after_close"
 GRU_MIN_SHARE = 0.9
 GRU_COLLECT_COUNT = 8  # 1-minute bars asked for at each collection (they overlap; later ones win)
@@ -59,13 +59,13 @@ def plan_scores(inputs, last, clock):
     codes = sorted(code for code, inside in zip(member.index, member.values) if inside)
     jq = daily_scores(inputs, pd.DatetimeIndex([last]))[last]
     minutes = collected_minutes(day) if GRU_MINUTE_SOURCE == "intraday" else {}
-    if len(minutes) < GRU_MIN_SHARE * len(codes):
+    if gru_finished(minutes, codes) < GRU_MIN_SHARE * len(codes):
         if GRU_MINUTE_SOURCE == "intraday":
             rq_log("gru.collected", "%d of %d stocks, asking get_price" % (len(minutes), len(codes)))
         minutes = fetch_session_minutes(codes, day, rq_log)
-    found = sum(1 for code in codes if code in minutes)
+    found = gru_finished(minutes, codes)
     if found < GRU_MIN_SHARE * len(codes):
-        raise ValueError("minute bars of %s for %d of %d universe members only" % (day, found, len(codes)))
+        raise ValueError("whole-session minute bars of %s for %d of %d universe members only" % (day, found, len(codes)))
     gru = gru_day_scores(GRU_MODEL, inputs, last, minutes, rq_log)
     blend = gru_blend(gru, jq)
     rq_log("live.model", "jq240 %s year=%s trees=%d + GRU %s year=%s seeds=%d" % (

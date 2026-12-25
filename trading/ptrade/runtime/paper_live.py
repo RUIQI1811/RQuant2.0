@@ -15,10 +15,11 @@ def plan_scores(inputs, last, clock):
     quoted = inputs["close"].loc[last]
     codes = sorted(quoted.index[quoted.notna().values])
     minutes = collected_minutes(day) if GRU_MINUTE_SOURCE == "intraday" else {}  # noqa: F821
-    if len(minutes) < PAPER_MIN_SHARE * len(codes):  # noqa: F821
+    if gru_finished(minutes, codes) < PAPER_MIN_SHARE * len(codes):  # noqa: F821
         minutes = fetch_session_minutes(codes, day, rq_log)  # noqa: F821
-    if sum(1 for code in codes if code in minutes) < PAPER_MIN_SHARE * len(codes):  # noqa: F821
-        raise ValueError("minute bars of %s for %d of %d quoted stocks only" % (day, len(minutes), len(codes)))
+    found = gru_finished(minutes, codes)  # noqa: F821
+    if found < PAPER_MIN_SHARE * len(codes):  # noqa: F821
+        raise ValueError("whole-session minute bars of %s for %d of %d quoted stocks only" % (day, found, len(codes)))
     columns = paper_factors(inputs, last, minutes, _pt["cache"], rq_log)  # noqa: F821
     union = paper_model_scores(PAPER_MODEL, inputs, last, columns)  # noqa: F821
     gru = gru_day_scores(GRU_MODEL, inputs, last, minutes, rq_log)  # noqa: F821

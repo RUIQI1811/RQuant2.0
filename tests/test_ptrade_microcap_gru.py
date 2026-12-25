@@ -234,6 +234,27 @@ class GRULive:
         live.names = names
 
 
+def check_cut_session(test, live) -> None:
+    """At 15:10 PTrade only has the planned session's bars up to 14:00; at 15:40 it has them all."""
+    whole = live.names["get_price"]
+
+    def cut(security, **kwargs):
+        data = whole(security, **kwargs)
+        if kwargs.get("frequency") == "1m" and kwargs.get("start_date") == "20110701":
+            return {code: bars[bars["datetime"] <= 20110701140000] for code, bars in data.items()}
+        return data
+
+    live.names["get_price"] = cut
+    live.run("initialize", "20110701080000")
+    live.run("rq_session_close", "20110701151000")
+    test.assertTrue(any("live.error" in line and "minute bars of 20110701" in line for line in live.lines()),
+                    live.lines()[-6:])
+    test.assertFalse(getattr(live.g, "rq_plan", None))
+    live.names["get_price"] = whole
+    live.run("rq_session_close", "20110701154000")
+    test.assertEqual("20110701", live.g.rq_plan["date"])
+
+
 class LiveBundleTest(unittest.TestCase):
     def test_gru_bundle_plans_from_minute_bars_and_buys_inside_the_pool(self):
         runner = GRULive({"600002.SS": (300, 300)}, pool=2)
@@ -260,6 +281,10 @@ class LiveBundleTest(unittest.TestCase):
         live.run("rq_session_close", "20110701151000")
         self.assertTrue(any("minute bars of 20110701" in line for line in live.lines()), live.lines()[-6:])
         self.assertFalse(getattr(live.g, "rq_plan", None))
+
+    def test_a_session_cut_short_is_not_planned_until_its_minute_bars_are_complete(self):
+        runner = GRULive({"600002.SS": (300, 300)}, pool=2)
+        check_cut_session(self, runner.live)
 
     def test_intraday_source_schedules_the_collection(self):
         runner = GRULive({"600002.SS": (300, 300)}, source="intraday")

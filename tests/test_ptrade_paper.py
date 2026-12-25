@@ -359,6 +359,9 @@ class LiveBundleTest(unittest.TestCase):
         self.assertEqual("20110701", live.g.rq_plan["date"])
         self.assertNotIn("20110629", runner.minute_days)
 
+    def test_a_session_cut_short_is_not_planned_until_its_minute_bars_are_complete(self) -> None:
+        gru.check_cut_session(self, PaperLive({}, pool=2).live)
+
     def test_bundle_keeps_the_dry_run_and_the_strategy_settings(self) -> None:
         source = bundle("build_live")
         for line in ("LIVE_DRY_RUN = True", 'LIVE_UNIVERSE = "main"', "LIVE_TOPK = 50", "LIVE_N_DROP = 5",

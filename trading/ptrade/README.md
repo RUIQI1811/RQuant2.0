@@ -154,7 +154,8 @@ GRU、百分位各半、top50 每天最多换 5、09:21 竞价、收盘快照都
 - 分钟线统计、相关股票和孤雁出群的相关系数直接从 `src/rquant/data/paper_minutes.py`、`paper_panels.py` 取函数，和回测是同一份代码；
   其余列由 `tests/test_ptrade_paper.py` 和研究用的参考实现逐列核对。
 - 20 列要用最近 20 个交易日全主板的 1 分钟线。策略启动后第一次打分要补前 19 天（每天约 31 次 `get_price`），算完的天留在内存里，
-  中途失败下一个打分时间接着补；之后每天只取当天。PTrade 重启后要重新补。不到 90% 的股票有分钟线就报 `live.error`、不出计划。
+  中途失败下一个打分时间接着补；之后每天只取当天。PTrade 重启后要重新补。不到 90% 的股票有到收盘为止的完整分钟线就报 `live.error`、不出计划，
+  下一个打分时间再试（15:10 时分钟线可能还没到齐）。
 - 收盘快照多取涨跌停价（`up_px`、`down_px`），历史涨跌停价用 `get_price` 的 `high_limit`、`low_limit`。
 - 对账（待跑）：看 `factor.*` 每列的 `corr`、`compare.union.rank_corr`、`compare.blend.top50_overlap`、`compare.microcap_pool.stocks`（1000 只）、
   `compare.microcap.top50_overlap`，以及 `gru.minutes` 每天取分钟线的耗时。
