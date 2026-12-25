@@ -32,6 +32,7 @@
 | 任务队列的任务、日志 | `runs/_queue/`（`scripts/ops/job_queue.py` 自己写） |
 | 一项研究的汇总、比较表、额外脚本的输出 | `runs/<主题>/`，如 `runs/rules/r1/`、`runs/rdagent/main_v4/`，里面放 `summary.md` |
 | 交给用户实盘的文件（`LIVE_DRY_RUN = False`） | `live/current/`，旧版移到 `live/archive/`，说明在 `live/README.md` |
+| 实盘日报、每周和回测的比较（含持仓，不能进 git） | `runs/live/reports/`、`runs/live/weekly/<日期>/`（`docs/live-review.md`） |
 | 零散笔记、审计 | `reports/` |
 | 删 worktree 前留下的未提交文件 | `runs/_worktree-leftovers/<worktree 名>/` |
 | 不再用但暂时不删的旧结果 | `runs/_archive/` |
