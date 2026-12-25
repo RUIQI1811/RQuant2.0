@@ -21,6 +21,8 @@
   跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root F:\项目\RQuant2.0`；worktree 只建在
   `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起）。2026-12-21 按用户要求删了 `F:\项目\RQuant2.0-*` 和 `.claude\worktrees` 里已合并或已推送的 18 个 worktree，
   `RQuant2.0-rda5` 移到 `.claude\worktrees\rda5`，未提交文件存在 `runs\_worktree-leftovers\`。
+- **任务队列（2026-12-25，`docs/job-queue.md`）**：长任务由 `scripts/ops/job_queue.py` 排队跑，不依赖 Claude 应用，按剩余内存决定何时开始，
+  断了自动重跑；`walk-forward --resume` 从做完的年份接着跑。同一个程序会重新打开 Claude 桌面应用。黑武士上还没安装（2026-12-25 离线）。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
 - 用户用中文交流。

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import platform
+import shutil
 import sys
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -64,6 +66,33 @@ class RunContext:
     def add_output(self, name: str, value: Any) -> None:
         self.manifest.outputs[name] = value
         self._write()
+
+    def continue_interrupted(self) -> bool:
+        """Switch to the newest unfinished run of the same command, configuration and inputs that has finished windows
+        (``year=*/window.json``), dropping the directory this context just made. False when there is none.
+
+        Call it once every input is added: a run whose data, factors or code differ must not be mixed with this one.
+        """
+        for manifest_path in sorted(self.directory.parent.glob("*/run.json"), reverse=True):
+            if manifest_path == self.manifest_path or not any(manifest_path.parent.glob("year=*/window.json")):
+                continue
+            earlier = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                earlier["status"] == "complete"
+                or earlier["command"][1:] != self.manifest.command[1:]
+                or earlier["config_fingerprint"] != self.manifest.config_fingerprint
+                or earlier["inputs"] != self.manifest.inputs
+            ):
+                continue
+            shutil.rmtree(self.directory)
+            self.directory = manifest_path.parent
+            self.manifest_path = manifest_path
+            self.log_path = self.directory / "run.log"
+            self.manifest = RunManifest(**{**earlier, "status": "running", "completed_at": None, "error": None})
+            self._write()
+            self.log("continued after an interruption")
+            return True
+        return False
 
     def complete(self) -> None:
         self.manifest.status = "complete"
