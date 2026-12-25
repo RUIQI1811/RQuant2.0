@@ -194,6 +194,10 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   2022 年以后 52.2%/1.48/-40.4%，和 300 只的差别在噪声内），现在的实盘保持 300 只。PTrade 代码在 `trading/ptrade/build_microcap_paper.py`（`trading/ptrade/README.md` 最后一节），
   研究模块对账还没跑，**对账通过前实盘不换**。
 
+- **自动检查（2026-12-25，用户要求少参与，`docs/live-review.md`）**：实盘文件加了启动自检（用同一套代码重算一个过去的日子，
+  和 RQuant 的分数对不上就不下单）和每天的日报；`scripts/analysis/live_review.py` 读日报、有异常才通知，并每周把实盘和回测的差距拆成
+  成交价、没成交、费用、持仓不同四项。只在假行情上测过，**在 PTrade 和真实数据上未验证，正在跑的实盘文件没有这些功能**，换文件要用户确认。
+  下一步：用户在 PTrade 跑一次 `trading/ptrade/probe_mail.py`，看国金让不让策略发邮件。
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
   打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
 - 模型：2026 年窗口（训练 2023-01-03 至 2025-12-30）导出到 `trading/qmt/models/lgb_jq240_sh_main.json`，只有 8 棵树，很多股票同分，同分按代码排序。

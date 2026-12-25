@@ -2286,6 +2286,11 @@ def latest_session(clock):
     return days[-1] if len(days) else None
 
 
+def plan_stands(plan, latest):
+    """Whether ``plan`` already scores the latest finished session (the self-check bundle also asks for its check)."""
+    return plan is not None and plan["date"] == latest
+
+
 def rq_prepare(context):
     """Plan unless the plan in hand already scores the latest finished session (or another job is making one). With
     LIVE_SNAPSHOT_AT, a run after the close of a trading day (those times, 21:00, or a start in the evening) plans
@@ -2296,7 +2301,7 @@ def rq_prepare(context):
     clock = beijing_clock()
     latest = latest_session(clock)
     plan = current_plan()
-    if plan is not None and plan["date"] == latest:
+    if plan_stands(plan, latest):
         return
     _pt["planning"] = True
     try:
@@ -2594,4 +2599,277 @@ def plan_scores(inputs, last, clock):
         float(caps.max()) / 1e8 if len(pool) else 0.0))
     rq_log("live.top10_microcap", ",".join(to_rquant(code) for code in ranked(scores)[:10]))  # noqa: F821
     return scores
+
+
+# RQuant's scores of 2026-10-21 inside its micro-cap pool (300 stocks).
+SELF_CHECK = {'id': '46d09fe43c3f', 'day': '20261021', 'scores': dict(
+    (item.split(':')[0], float(item.split(':')[1])) for item in '600051.SH:1.192437,600097.SH:1.518181,600099.SH:1.196145,600128.SH:1.010195,600137.SH:1.033254,600148.SH:-0.0474359,600149.SH:1.609637,600159.SH:0.9939296,600202.SH:-1.457698,600215.SH:1.03285,600232.SH:1.379276,600235.SH:1.042393,600250.SH:0.9073909,600257.SH:0.9135769,600281.SH:-0.275789,600287.SH:1.286579,600303.SH:0.5401517,600319.SH:0.4648203,600322.SH:0.9184066,600359.SH:0.3761257,600405.SH:0.9723558,600419.SH:0.7211169,600444.SH:1.046885,600448.SH:0.4514071,600455.SH:0.9841472,600463.SH:1.503061,600470.SH:0.5504159,600493.SH:1.319298,600533.SH:0.8804232,600538.SH:1.508263,600561.SH:0.8645847,600594.SH:0.8368234,600615.SH:0.9126762,600665.SH:0.8893289,600671.SH:1.202815,600689.SH:1.397646,600692.SH:0.8444741,600697.SH:1.018976,600706.SH:0.8161441,600749.SH:0.6800293,600768.SH:1.037975,600774.SH:0.9174494,600778.SH:0.9153941,600793.SH:0.9678533,600807.SH:0.971372,600831.SH:-0.224254,600833.SH:1.321162,600847.SH:0.08511696,600854.SH:0.9191208,600858.SH:0.947693,600883.SH:0.9598905,600892.SH:0.2427818,600992.SH:0.9496363,601007.SH:0.8273476,601798.SH:0.7200126,603006.SH:1.241322,603017.SH:1.201637,603022.SH:1.150404,603023.SH:1.672021,603028.SH:0.7958022,603029.SH:0.9932643,603036.SH:1.009775,603041.SH:1.536831,603059.SH:1.2196,603066.SH:1.065443,603073.SH:-1.492347,603076.SH:1.379371,603079.SH:0.9732772,603080.SH:0.6137533,603086.SH:0.9235016,603089.SH:0.6862121,603102.SH:0.9246429,603117.SH:1.47003,603136.SH:0.705172,603168.SH:0.6745115,603172.SH:0.9735805,603176.SH:1.26975,603177.SH:1.400259,603180.SH:1.128013,603182.SH:1.436092,603183.SH:0.7614231,603190.SH:1.043919,603208.SH:1.685499,603214.SH:1.463647,603238.SH:1.128922,603282.SH:1.648215,603307.SH:1.38273,603320.SH:1.084457,603321.SH:1.254347,603326.SH:1.221549,603329.SH:0.1554729,603331.SH:1.467857,603335.SH:1.281243,603356.SH:1.43366,603385.SH:1.062059,603488.SH:1.690989,603506.SH:1.593915,603518.SH:0.7510839,603536.SH:1.360278,603586.SH:0.7136604,603616.SH:1.364113,603617.SH:1.132244,603628.SH:0.9848199,603633.SH:1.28082,603700.SH:1.333871,603709.SH:0.9714557,603717.SH:1.319126,603721.SH:-2.423766,603722.SH:1.407504,603768.SH:0.9848199,603779.SH:0.8902331,603787.SH:1.351967,603797.SH:0.8610809,603801.SH:0.9383327,603810.SH:0.5512522,603813.SH:0.7407044,603829.SH:1.161992,603836.SH:1.017624,603839.SH:0.8868117,603860.SH:1.13334,603863.SH:-0.08048863,603878.SH:1.094989,603879.SH:1.560729,603880.SH:0.851864,603895.SH:1.0658,603900.SH:0.7683608,603908.SH:0.7969985,603909.SH:0.9433928,603917.SH:1.265829,603937.SH:0.6479696,603968.SH:-2.200295,603982.SH:1.101566,605001.SH:1.064685,605003.SH:1.174648,605033.SH:1.017126,605069.SH:1.332316,605122.SH:1.63054,605151.SH:1.433572,605155.SH:1.061023,605166.SH:0.7628354,605180.SH:1.721771,605266.SH:0.795351,605567.SH:1.487716,000014.SZ:1.050374,000153.SZ:0.9016689,000159.SZ:1.064998,000419.SZ:0.8526536,000545.SZ:0.5099932,000548.SZ:1.142609,000565.SZ:0.88276,000573.SZ:-0.1986337,000586.SZ:1.217483,000590.SZ:1.030382,000605.SZ:0.9098947,000619.SZ:0.9878911,000633.SZ:0.9211575,000637.SZ:0.9075065,000663.SZ:1.663938,000668.SZ:0.2907497,000679.SZ:1.657661,000692.SZ:0.5449952,000695.SZ:0.6722788,000702.SZ:0.9734619,000705.SZ:1.329368,000707.SZ:0.866457,000757.SZ:0.8348811,000790.SZ:0.7409256,000809.SZ:0.9412149,000812.SZ:0.9537671,000820.SZ:1.481961,000856.SZ:1.62642,000890.SZ:0.9121303,000929.SZ:1.333094,000952.SZ:1.030556,000953.SZ:1.531377,000955.SZ:1.698684,000985.SZ:1.275495,000995.SZ:-3.287293,001202.SZ:0.9911275,001205.SZ:0.7084447,001209.SZ:0.6880679,001219.SZ:0.95904,001220.SZ:0.8635014,001225.SZ:1.582945,001231.SZ:0.2868132,001234.SZ:1.147467,001255.SZ:1.565018,001260.SZ:1.692726,001277.SZ:0.9889505,001278.SZ:1.508864,001324.SZ:1.110252,001333.SZ:1.252574,001336.SZ:0.5651333,001366.SZ:1.262832,001373.SZ:0.953008,001387.SZ:1.645081,002069.SZ:1.033195,002072.SZ:0.8227878,002076.SZ:-6.887467,002105.SZ:1.474644,002114.SZ:0.8934502,002133.SZ:0.9117793,002136.SZ:0.4511059,002144.SZ:1.216849,002159.SZ:1.223264,002188.SZ:0.4455443,002199.SZ:0.8977726,002205.SZ:1.492195,002209.SZ:1.169181,002234.SZ:0.9800443,002247.SZ:0.8507058,002248.SZ:1.027443,002253.SZ:1.803477,002295.SZ:0.6400409,002316.SZ:0.4524983,002319.SZ:0.9201649,002330.SZ:0.9795887,002337.SZ:1.067988,002377.SZ:0.6825644,002381.SZ:1.270959,002397.SZ:1.211536,002420.SZ:0.8900887,002442.SZ:0.5743099,002486.SZ:1.182845,002492.SZ:1.410875,002494.SZ:1.062551,002495.SZ:0.8966423,002513.SZ:0.8373047,002524.SZ:0.9935299,002529.SZ:1.576125,002535.SZ:0.5728796,002551.SZ:0.9200935,002566.SZ:0.9941865,002574.SZ:1.055838,002576.SZ:1.093593,002591.SZ:-1.198597,002622.SZ:0.7549069,002629.SZ:1.127055,002633.SZ:1.690021,002652.SZ:2.847275,002656.SZ:1.644383,002660.SZ:1.128968,002661.SZ:0.9931589,002671.SZ:1.430907,002679.SZ:-0.3699834,002682.SZ:1.11203,002700.SZ:0.7284638,002715.SZ:1.46508,002723.SZ:1.311024,002725.SZ:1.178958,002729.SZ:1.222476,002732.SZ:1.578118,002742.SZ:0.6567403,002760.SZ:1.017818,002767.SZ:1.1128,002769.SZ:1.288198,002771.SZ:1.112898,002775.SZ:1.690324,002778.SZ:1.213313,002780.SZ:0.1537521,002790.SZ:0.6262245,002799.SZ:1.102878,002800.SZ:1.375064,002802.SZ:0.9417904,002809.SZ:0.9181862,002817.SZ:1.017833,002820.SZ:1.27755,002828.SZ:0.8563692,002830.SZ:1.161565,002836.SZ:-1.029948,002848.SZ:0.9323589,002852.SZ:0.7977763,002857.SZ:0.9273116,002858.SZ:0.9524202,002861.SZ:1.241118,002862.SZ:1.155294,002873.SZ:1.633584,002875.SZ:1.048319,002877.SZ:1.20685,002887.SZ:0.955408,002888.SZ:0.9977572,002890.SZ:1.428803,002909.SZ:0.4504346,002910.SZ:1.265145,002921.SZ:1.662591,002942.SZ:0.8100009,002949.SZ:-0.1252172,002963.SZ:1.020598,002968.SZ:0.6671371,002982.SZ:0.9699639,002998.SZ:0.8494765,002999.SZ:0.8978618,003003.SZ:0.9561284,003008.SZ:1.314879,003011.SZ:1.592783,003017.SZ:0.8976413,003023.SZ:0.8655551,003027.SZ:1.055634,003038.SZ:0.886081,003042.SZ:0.9417904'.split(','))}
+
+# Start-up self-check of the micro-cap live strategies (user's choice 2026-12-25). Appended after microcap_live.py, it
+# scores one past day (SELF_CHECK["day"]) with the same functions and PTrade data that plan the next trade, and
+# compares the pool and the scores with RQuant's own of that day, which the builder put into SELF_CHECK. Until the
+# check has passed the strategy plans and logs but sends no order. A pass is kept in g together with SELF_CHECK["id"],
+# a digest of the models and the reference, so a restarted trade does not check again and a new file always does. A
+# mismatch or an error is tried again at the next planning time, at most SELF_CHECK_TRIES times a Beijing day.
+#
+# The limits leave room for what PTrade is known to do differently (revised statements, missing fields): the parity
+# runs of 2026-11-20 and 2026-12-09 had 300 of 300 pool stocks and 50 of 50 top stocks in common.
+SELF_CHECK_POOL = 0.97  # share of RQuant's pool found again
+SELF_CHECK_TOP = 0.90  # share of the top LIVE_TOPK in common
+SELF_CHECK_CORR = 0.95  # rank correlation of the scores inside the pool
+SELF_CHECK_TRIES = 3
+_check = {"running": False, "day": None, "tries": 0}
+
+_plain_log = rq_log  # noqa: F821
+_checked_plan_scores = plan_scores  # noqa: F821
+_plain_plan_stands = plan_stands  # noqa: F821
+_ungated_trade = rq_trade  # noqa: F821
+
+
+def rq_log(key, value=""):
+    _plain_log("check." + key if _check["running"] else key, value)  # the past day's lines must not pass for today's
+
+
+def self_check_passed():
+    kept = getattr(g, "rq_self_check", None)  # noqa: F821
+    return bool(kept) and kept.get("id") == SELF_CHECK["id"]  # noqa: F821
+
+
+def self_check_due():
+    today = beijing_clock()[:8]  # noqa: F821
+    return not self_check_passed() and (_check["day"] != today or _check["tries"] < SELF_CHECK_TRIES)
+
+
+def self_check_compare(scores):
+    """(passed, text) of our pool ``scores`` against SELF_CHECK's."""
+    ours = pd.Series(scores.values, index=[to_rquant(code) for code in scores.index], dtype=float)  # noqa: F821
+    theirs = pd.Series(SELF_CHECK["scores"], dtype=float)  # noqa: F821
+    common = ours.index.intersection(theirs.index)
+    pool = len(common) / float(max(len(theirs), len(ours), 1))
+    size = min(LIVE_TOPK, len(theirs))  # noqa: F821
+    top = len(set(ranked(ours)[:size]) & set(ranked(theirs)[:size])) / float(max(size, 1))  # noqa: F821
+    corr = float(ours[common].rank().corr(theirs[common].rank())) if len(common) > 2 else 0.0
+    passed = pool >= SELF_CHECK_POOL and top >= SELF_CHECK_TOP and corr >= SELF_CHECK_CORR
+    return passed, "%s pool %d of %d, top%d %d in common, rank corr %.4f" % (
+        SELF_CHECK["day"], len(common), len(theirs), size, round(top * size), corr)  # noqa: F821
+
+
+def self_check(inputs, clock):
+    today = clock[:8]
+    if _check["day"] != today:
+        _check.update(day=today, tries=0)
+    _check["tries"] += 1
+    began = time.time()
+    # Finished days keep their answers in the plan's cache, so the check shares those tables; what belongs to the day
+    # being scored (the CH-4 bars' window, the minute statistics, of which only the latest days are kept) stays apart.
+    cache = _pt["cache"]  # noqa: F821
+    _pt["cache"] = dict((key, value) for key, value in cache.items() if key[0] != "paper_stats")  # noqa: F821
+    _check["running"] = True
+    try:
+        scores = _checked_plan_scores(inputs, pd.Timestamp(SELF_CHECK["day"]), clock)  # noqa: F821
+        passed, text = self_check_compare(scores)
+    except Exception as exc:
+        passed, text = False, "error %s" % _where(exc)  # noqa: F821
+    finally:
+        _check["running"] = False
+        _pt["cache"] = cache  # noqa: F821
+    if passed:
+        g.rq_self_check = {"id": SELF_CHECK["id"], "passed": today}  # noqa: F821
+    rq_log("live.self_check", "%s %s (%.0f s)" % ("passed" if passed else "FAILED", text, time.time() - began))
+
+
+def plan_scores(inputs, last, clock):
+    scores = _checked_plan_scores(inputs, last, clock)
+    if self_check_due():
+        self_check(inputs, clock)
+    return scores
+
+
+def plan_stands(plan, latest):
+    return _plain_plan_stands(plan, latest) and not self_check_due()
+
+
+def rq_trade(context, mode):
+    if mode != "dry" and not self_check_passed():
+        rq_log("live.skip", "the self-check has not passed: no orders")
+        return
+    _ungated_trade(context, mode)
+
+
+# The day's report of the live strategies, for the automatic check of the live log (docs/live-review.md). It keeps the
+# day's live.* log lines, the orders and the account at the auction and at the close in g, and at LIVE_REPORT_AT mails
+# them; at LIVE_REPORT_CHECK_AT it mails only when a trading day has sent no orders. The mail body is one block
+# between RQREPORT-BEGIN and RQREPORT-END: base64 of zlib-compressed JSON, read by src/rquant/live_review.py.
+#
+# The mail settings are not in this file. They are read from MAIL_FILE in PTrade's research folder, a JSON file the
+# user writes once: {"from": a QQ mailbox, "code": its SMTP code, "to": the reader's mailbox, "positions": false}.
+# Positions leave PTrade only with "positions": true. Without the file, or when the mail fails, the block goes to the
+# log as live.report lines, always without positions. Nothing here sends or changes orders.
+import base64
+import json
+import zlib
+
+MAIL_FILE = "rq_mail.json"
+LIVE_REPORT_CHECK_AT = "10:02"  # after the last after-open orders
+LIVE_REPORT_CLOSE_AT = "15:02"  # the account before the broker's evening settlement
+LIVE_REPORT_AT = "16:30"  # after the closing-snapshot planning times
+LIVE_REPORT_LINES = 400
+LIVE_REPORT_WIDTH = 400  # characters of the block per log line
+
+_unrecorded_log = rq_log  # noqa: F821
+_unrecorded_send = send  # noqa: F821
+_unrecorded_account = read_account  # noqa: F821
+_unreported_initialize = initialize  # noqa: F821
+
+
+def day_record():
+    """Today's record in g (a new one each Beijing day)."""
+    today = beijing_clock()[:8]  # noqa: F821
+    kept = getattr(g, "rq_day", None)  # noqa: F821
+    if not kept or kept["day"] != today:
+        kept = {"day": today, "lines": [], "orders": [], "start": None, "close": None, "fills": [], "statuses": []}
+        g.rq_day = kept  # noqa: F821
+    return kept
+
+
+def rq_log(key, value=""):
+    _unrecorded_log(key, value)
+    if key.startswith("live") and not key.startswith("live.report"):
+        lines = day_record()["lines"]
+        if len(lines) < LIVE_REPORT_LINES:
+            text = str(value).split(" ", 1)[-1] if key == "live.account" else value  # without the account label
+            lines.append("%s %s=%s" % (beijing_clock()[8:12], key, text))  # noqa: F821
+
+
+def account_state():
+    """Cash, total assets and the strategy's positions {code: shares}."""
+    cash, positions = _unrecorded_account(None)
+    return {"cash": round(cash, 2), "total": round(float(_pt["context"].portfolio.portfolio_value), 2),  # noqa: F821
+            "positions": dict((code, shares) for code, (shares, _) in positions.items())}
+
+
+def read_account(account):
+    record = day_record()
+    if record["start"] is None:
+        try:
+            record["start"] = account_state()
+        except Exception as exc:
+            rq_log("live.report_error", _where(exc))  # noqa: F821
+    return _unrecorded_account(account)
+
+
+def send(C, account, side, code, shares, price, tag):
+    day_record()["orders"].append([side, code, int(shares), round(float(price), 2)])
+    _unrecorded_send(C, account, side, code, shares, price, tag)
+
+
+def _ptrade_code(code):
+    return str(code).replace(".XSHG", ".SS").replace(".XSHE", ".SZ")
+
+
+def rq_report_close(context):
+    """The day's fills [code, shares, yuan], order states [code, shares, filled, state] and the account at the close."""
+    _pt["context"] = context  # noqa: F821
+    record = day_record()
+    try:
+        fills = {}
+        for rows in (get_trades() or {}).values():  # noqa: F821
+            for row in rows:
+                filled = fills.setdefault(_ptrade_code(row[2]), [0, 0.0])
+                filled[0] += abs(int(row[4]))
+                filled[1] += abs(float(row[6]))
+        record["fills"] = [[code, shares, round(value, 2)] for code, (shares, value) in sorted(fills.items())]
+        record["statuses"] = [[_ptrade_code(row.get("symbol")), abs(int(row.get("amount") or 0)),
+                               abs(int(row.get("filled_amount") or 0)), str(row.get("status"))] for row in sent_today()]  # noqa: F821
+        record["close"] = account_state()
+    except Exception as exc:
+        rq_log("live.report_error", _where(exc))  # noqa: F821
+
+
+def mail_settings():
+    try:
+        with open(get_research_path() + MAIL_FILE) as handle:  # noqa: F821
+            return json.load(handle)
+    except Exception:
+        return None
+
+
+def without_positions(state):
+    if state is None:
+        return None
+    return {"cash": state["cash"], "total": state["total"], "held": len(state["positions"])}
+
+
+def live_report(kind, positions=False):
+    clock = beijing_clock()  # noqa: F821
+    record, plan = day_record(), current_plan()  # noqa: F821
+    latest = latest_session(clock)  # noqa: F821
+    report = {
+        "version": 1, "kind": kind, "day": record["day"], "time": clock[8:12], "dry_run": LIVE_DRY_RUN,  # noqa: F821
+        "trading": previous_session(clock[:8])[1],  # noqa: F821
+        "done": (_pt["done"] or getattr(g, "rq_done", None)) == record["day"],  # noqa: F821
+        "self_check": self_check_passed(), "file": SELF_CHECK["id"],  # noqa: F821
+        "topk": LIVE_TOPK, "n_drop": LIVE_N_DROP, "pool": MICROCAP_POOL,  # noqa: F821
+        "latest": latest.strftime("%Y%m%d") if latest is not None else None,
+        "plan": None if plan is None else {
+            "date": plan["date"].strftime("%Y%m%d"), "stocks": len(plan["scores"]),
+            "top": list(ranked(plan["scores"])[:LIVE_TOPK])},  # noqa: F821
+        "start": record["start"], "close": record["close"],
+    }
+    for name in ("orders", "fills", "statuses", "lines"):
+        report[name] = record[name]
+    if not positions:
+        report["start"], report["close"] = without_positions(record["start"]), without_positions(record["close"])
+    return report
+
+
+def report_block(report):
+    packed = zlib.compress(json.dumps(report, separators=(",", ":")).encode("utf-8"), 9)
+    return base64.b64encode(packed).decode("ascii")
+
+
+def deliver_report(kind):
+    settings = mail_settings()
+    if settings:
+        try:
+            block = report_block(live_report(kind, settings.get("positions") is True))
+            body = "\n".join(["RQREPORT-BEGIN"] + [block[at:at + 76] for at in range(0, len(block), 76)]
+                             + ["RQREPORT-END"])
+            send_email(settings["from"], [settings["to"]], settings["code"], info=body,  # noqa: F821
+                       subject="[RQ] live %s %s" % (kind, beijing_clock()[:12]))  # noqa: F821
+            rq_log("live.report", "%s mailed" % kind)
+            return
+        except Exception as exc:
+            rq_log("live.report_error", "mail: %s" % type(exc).__name__)  # the message could quote the mail settings
+    block = report_block(live_report(kind))
+    parts = [block[at:at + LIVE_REPORT_WIDTH] for at in range(0, len(block), LIVE_REPORT_WIDTH)]
+    for number, part in enumerate(parts):
+        rq_log("live.report.%s.%d/%d" % (kind, number + 1, len(parts)), part)
+
+
+def rq_report(context):
+    _pt["context"] = context  # noqa: F821
+    try:
+        if previous_session(beijing_clock()[:8])[1]:  # noqa: F821
+            deliver_report("daily")
+    except Exception as exc:
+        rq_log("live.report_error", _where(exc))  # noqa: F821
+
+
+def rq_report_check(context):
+    _pt["context"] = context  # noqa: F821
+    try:
+        today = beijing_clock()[:8]  # noqa: F821
+        done = (_pt["done"] or getattr(g, "rq_done", None)) == today  # noqa: F821
+        if previous_session(today)[1] and not done and not LIVE_DRY_RUN:  # noqa: F821
+            deliver_report("no_orders")
+    except Exception as exc:
+        rq_log("live.report_error", _where(exc))  # noqa: F821
+
+
+def initialize(context):
+    _unreported_initialize(context)
+    for moment, job in ((LIVE_REPORT_CHECK_AT, rq_report_check), (LIVE_REPORT_CLOSE_AT, rq_report_close),
+                        (LIVE_REPORT_AT, rq_report)):
+        run_daily(context, job, time=moment)  # noqa: F821
 
