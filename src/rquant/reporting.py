@@ -18,7 +18,7 @@ UNIVERSE_LABELS = {
 LIMITATIONS = [
     "Long-only point-in-time {universe} portfolio.",
     "No order-book queue model.",
-    "No market-impact or participation-capacity model.",
+    "Market impact only when backtest.impact_cost or impact_coefficient is set; no participation-capacity model.",
     "Daily bars cannot model intraday execution priority at the opening auction.",
     "Results are research simulations, not live account returns.",
 ]

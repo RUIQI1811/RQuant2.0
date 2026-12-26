@@ -8,7 +8,7 @@ from typing import Any
 
 from rquant.errors import DataContractError, DependencyError
 from rquant.io import atomic_write_json, sha256_file
-from rquant.qlib_ext.exchange import AshareCostModel, AshareExchange
+from rquant.qlib_ext.exchange import IMPACT_FIELDS, AshareCostModel, AshareExchange, SquareRootImpact
 from rquant.qlib_ext.loader import LABEL_EXPRESSIONS
 
 STRATEGIES = ("topk-dropout", "enhanced-indexing", "score-line")
@@ -31,6 +31,9 @@ class PortfolioConfig:
     stamp_tax_before: float = 0.001
     stamp_tax_after: float = 0.0005
     impact_cost: float = 0.0
+    # Y of the square-root impact Y * volatility * sqrt(trade value / mean daily turnover), both over the 20 trading
+    # days before the trade (rquant.qlib_ext.exchange.SquareRootImpact); 0 leaves it out.
+    impact_coefficient: float = 0.0
     universe: str = "csi300"
     # Trade only every `rebalance_days` trading days, counted from the first prediction date. With n_drop == topk each
     # rebalance replaces every holding that fell out of the latest top-K, so the book becomes that top-K.
@@ -78,6 +81,8 @@ class PortfolioConfig:
             raise ValueError(f"n_drop must be between 1 and topk={self.topk}, got {self.n_drop}")
         if self.rebalance_days < 1:
             raise ValueError(f"rebalance_days must be at least 1, got {self.rebalance_days}")
+        if not (math.isfinite(self.impact_coefficient) and self.impact_coefficient >= 0):
+            raise ValueError(f"impact_coefficient must be finite and not negative, got {self.impact_coefficient}")
         if self.strategy not in STRATEGIES:
             raise ValueError(f"strategy must be one of {STRATEGIES}, got {self.strategy}")
         if self.risk_lookback_days < 2 or self.risk_factors < 1:
@@ -192,6 +197,7 @@ class PortfolioBacktestRunner:
             stamp_tax_before=self.config.stamp_tax_before,
             stamp_tax_after=self.config.stamp_tax_after,
         )
+        traded = sorted(predictions["instrument"].unique())
         exchange = AshareExchange(
             freq="day",
             start_time=start_time,
@@ -199,8 +205,9 @@ class PortfolioBacktestRunner:
             # Quotes must cover every instrument the strategy can hold, for its whole history: a "csi300" market only
             # returns quotes inside membership spans, so holdings that left the index could never be sold again.
             # The signal itself is already restricted to point-in-time universe members, so buys stay in-universe.
-            codes=sorted(predictions["instrument"].unique()),
+            codes=traded,
             cost_model=cost_model,
+            impact=_square_root_impact(D, self.config.impact_coefficient, traded, start_time, end_time),
             trade_unit=self.config.trade_unit,
             impact_cost=self.config.impact_cost,
             **exchange_trading_rules(self.config),
@@ -339,11 +346,7 @@ class PortfolioBacktestRunner:
                 ),
                 "suspension": "Qlib $close NaN",
                 "price_limit": _limit_description(self.config),
-                "market_impact": (
-                    f"impact_cost * (trade_value / daily_value)^2, impact_cost={self.config.impact_cost}"
-                    if self.config.impact_cost
-                    else False
-                ),
+                "market_impact": _impact_description(self.config),
                 "queue_model": False,
                 "capacity_model": False,
                 "terminal_liquidation": "attempted on the final available open under the same trading constraints",
@@ -671,6 +674,26 @@ def _position_artifact(pd: Any, positions: dict[Any, Any], exchange: Any) -> Any
             )
     holding_columns = ["datetime", "instrument", "adjusted_amount", "shares", "factor"]
     return pd.DataFrame(holding_rows, columns=holding_columns)
+
+
+def _square_root_impact(
+    D: Any, coefficient: float, instruments: list[str], start_time: Any, end_time: Any
+) -> SquareRootImpact | None:
+    if not coefficient:
+        return None
+    fields = D.features(instruments, list(IMPACT_FIELDS.values()), start_time=start_time, end_time=end_time, freq="day")
+    fields.columns = list(IMPACT_FIELDS)
+    panels = {name: fields[name].unstack(level="instrument") for name in IMPACT_FIELDS}
+    return SquareRootImpact(coefficient, **panels)
+
+
+def _impact_description(config: PortfolioConfig) -> str | bool:
+    parts = []
+    if config.impact_cost:
+        parts.append(f"impact_cost * (trade_value / daily_value)^2, impact_cost={config.impact_cost}")
+    if config.impact_coefficient:
+        parts.append(f"{config.impact_coefficient} * volatility_20d * sqrt(trade_value / mean_turnover_20d)")
+    return "; ".join(parts) or False
 
 
 def _trade_artifact(pd: Any, indicator: Any, exchange: Any) -> Any:
