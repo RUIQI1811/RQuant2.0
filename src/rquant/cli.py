@@ -221,6 +221,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override workflow.seed (the model's random seed); runs that differ only in seed can be averaged with "
         "scripts/analysis/blend_runs.py",
     )
+    walk.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue the newest unfinished run of this same command, configuration, inputs and code from its last "
+        "finished window; start a new run when there is none. Do not use it while that run is still going",
+    )
     walk.set_defaults(handler=_walk_forward, run_category="walk-forward")
 
     report = commands.add_parser("report", help="Run portfolio backtest and build the report for a walk-forward run")
@@ -930,6 +936,9 @@ def _walk_forward(args: argparse.Namespace) -> int:
         run.add_input("workflow", str(runner.workflow_path))
         run.add_input("workflow_sha256", sha256_file(runner.workflow_path))
         run.add_input("through", through.isoformat())
+        run.add_input("code_fingerprint", _code_fingerprint())
+        if args.resume and run.continue_interrupted():
+            runner.run_directory = run.directory
         return runner.run(first_year=first_year, last_year=last_year, through=through)
 
     return _run(args, action)
@@ -1131,6 +1140,12 @@ def _fingerprint(path: Path) -> Any:
     if payload.get("status") != "complete":
         raise DataContractError(f"Manifest is not complete: {path}")
     return payload.get("fingerprint") or payload.get("catalog_fingerprint")
+
+
+def _code_fingerprint() -> str:
+    package = Path(__file__).resolve().parent
+    files = sorted(path for path in package.rglob("*") if path.suffix in {".py", ".yaml"})
+    return stable_hash({path.relative_to(package).as_posix(): sha256_file(path) for path in files})
 
 
 def _through(args: argparse.Namespace, config: dict[str, Any]) -> date:

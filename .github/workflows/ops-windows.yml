@@ -1,0 +1,50 @@
+# The job runner only matters on the user's Windows PC, so its Windows parts are tried on a real Windows here.
+name: ops-windows
+
+on:
+  pull_request:
+    paths:
+      - scripts/ops/**
+      - tests/test_job_queue.py
+      - .github/workflows/ops-windows.yml
+
+jobs:
+  job-queue:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "pytest>=8,<9"
+      - name: Test
+        run: python -m pytest -q tests/test_job_queue.py
+      - name: Install, run a job, restart the runner in the middle of one, uninstall
+        shell: powershell  # Windows PowerShell 5.1, as on the PC
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $python = (Get-Command python).Source
+          function Wait-Until([scriptblock]$ready, [string]$what) {
+            foreach ($i in 1..60) { if (& $ready) { return }; Start-Sleep 1 }
+            Get-ScheduledTaskInfo 'RQuant job runner' | Out-String
+            Get-Content runs\_queue\runner.log -ErrorAction SilentlyContinue
+            python scripts\ops\job_queue.py status
+            throw "Timed out: $what"
+          }
+          function Status { python scripts\ops\job_queue.py status | Out-String }
+          .\scripts\ops\install_windows.ps1 -Python $python
+          .\scripts\ops\install_windows.ps1 -Python $python
+          Wait-Until { (Status) -notmatch 'NOT running' } 'the runner starts'
+          python scripts\ops\job_queue.py add --name quick --mem-gb 0.1 -- python -c "print('ok')"
+          Wait-Until { (Status) -match 'done\s+\S+-quick' } 'the first job ends'
+          python scripts\ops\job_queue.py add --name long --mem-gb 0.1 -- python -c "import time; time.sleep(25)"
+          Wait-Until { (Status) -match 'running\s+\S+-long' } 'the second job starts'
+          Stop-ScheduledTask 'RQuant job runner'
+          Wait-Until { (Status) -match 'NOT running' } 'the runner stops'
+          Start-ScheduledTask 'RQuant job runner'
+          Wait-Until { (Status) -match 'done\s+\S+-long' } 'the second job ends'
+          Status
+          if ((Status) -notmatch '-long.*attempt 1,') { throw 'Restarting the runner cut the job short' }
+          Get-Content runs\_queue\runner.log
+          Get-Content (Get-Item runs\_queue\*-long\log.txt)
+          .\scripts\ops\install_windows.ps1 -Uninstall

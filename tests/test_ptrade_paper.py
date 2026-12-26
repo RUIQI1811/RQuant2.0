@@ -302,6 +302,7 @@ class PaperLive(gru.GRULive):
         finally:
             gru.build_microcap_gru.build_live = original
         names, base = self.live.names, self.live.names["get_price"]
+        self.live.g.rq_self_check = {"id": names["SELF_CHECK"]["id"]}  # passed; test_ptrade_self_check.py covers it
         self.minute_days: list[str] = []
         self.missing: set[str] = set()
 
