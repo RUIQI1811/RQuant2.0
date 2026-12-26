@@ -427,6 +427,48 @@ class DataPipelineTests(unittest.TestCase):
         self.assertEqual({"SZ000002"}, bought(loose))
         self.assertIn("2.0% above the previous close", result["constraints"]["price_limit"])
 
+    # Break caught: impact read from the trade day itself, not charged, or not reserved from the cash of a buy.
+    def test_square_root_impact_is_charged_from_earlier_days(self) -> None:
+        pd = self.pd
+        self._add_trading_day_2020_01_07()
+        later = {
+            "daily": [
+                ["000002.SZ", "20200108", 20.9, 21.5, 20.5, 21.4, 20.8, 2.0, 4.3],
+                ["000002.SZ", "20200109", 21.0, 21.6, 20.6, 21.2, 21.4, 2.0, 9.9],
+            ],
+            "adj_factor": [["000002.SZ", "20200108", 1.0], ["000002.SZ", "20200109", 1.0]],
+            "daily_basic": [["000002.SZ", "20200108", 21.4], ["000002.SZ", "20200109", 21.2]],
+            "stk_limit": [["000002.SZ", "20200108", 22.88, 18.72], ["000002.SZ", "20200109", 23.54, 19.26]],
+            "index_daily": [
+                ["399300.SZ", "20200108", 4030.0, 4040.0, 4010.0, 4030.0, 1.0, 1.0, 0.0],
+                ["399300.SZ", "20200109", 4030.0, 4040.0, 4010.0, 4030.0, 1.0, 1.0, 0.0],
+            ],
+            "trade_cal": [["20200109", 1], ["20200110", 1]],
+        }
+        for endpoint, rows in later.items():
+            path = self.raw / endpoint / "fixture" / "data.parquet"
+            frame = pd.read_parquet(path)
+            pd.concat([frame, pd.DataFrame(rows, columns=frame.columns)], ignore_index=True).to_parquet(
+                path, index=False
+            )
+        CanonicalBuilder(self.raw, self.canonical).build()
+        QlibProviderBuilder(self.canonical, self.qlib).build()
+        rows = [("2020-01-07", "SZ000002", 1.0), ("2020-01-08", "SZ000002", 1.0)]
+        plain_result, plain = self._backtest_trades(rows)
+        result, charged = self._backtest_trades(rows, impact_coefficient=0.5)
+        self.assertIs(False, plain_result["constraints"]["market_impact"])
+        self.assertIn("0.5 * volatility_20d", result["constraints"]["market_impact"])
+
+        # Bought at the 2020-01-08 open: closes 20.0, 20.5, 20.8 and turnovers of 4,000, 4,100 and 4,200 CNY before it.
+        buy = charged.iloc[0]
+        self.assertEqual(("buy", pd.Timestamp("2020-01-08")), (buy["direction"], buy["datetime"]))
+        volatility = pd.Series([20.0, 20.5, 20.8]).pct_change().std()
+        expected = 0.5 * volatility * (buy["value"] / 4_100.0) ** 0.5
+        commission = max(5.0, buy["value"] * 0.0003)
+        self.assertAlmostEqual(expected, (buy["cost"] - commission) / buy["value"], places=5)
+        self.assertLessEqual(buy["value"] + buy["cost"], 100_000)
+        self.assertLess(buy["shares"], plain.iloc[0]["shares"])
+
     # Break caught: score rules Qlib cannot build into a strategy (keyword chain through the rebalancing mixin), or a
     # score line that still buys below it.
     def test_score_line_runs_through_the_backtest(self) -> None:

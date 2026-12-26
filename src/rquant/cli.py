@@ -1055,6 +1055,7 @@ def _report(args: argparse.Namespace) -> int:
             stamp_tax_before=float(backtest.get("stamp_tax_before_2023_08_28", 0.001)),
             stamp_tax_after=float(backtest.get("stamp_tax_from_2023_08_28", 0.0005)),
             impact_cost=float(backtest.get("impact_cost", 0.0)),
+            impact_coefficient=float(backtest.get("impact_coefficient", 0.0)),
             universe=_walk_forward_universe(run_directory, config),
             rebalance_days=args.rebalance_days or int(backtest.get("rebalance_days", 1)),
             strategy=args.strategy or str(backtest.get("strategy", "topk-dropout")),
