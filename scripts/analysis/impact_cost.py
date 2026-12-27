@@ -106,29 +106,36 @@ def _run(args: argparse.Namespace) -> None:
 
 
 def _one(args: argparse.Namespace) -> None:
+    run_backtest(Path(args.root).resolve(), Path(args.run_dir), args.capital, args.coefficient)
+
+
+def run_backtest(
+    root: Path, run_dir: Path, capital: int, coefficient: float, no_buy: pd.DataFrame | None = None
+) -> None:
+    """Backtest ``run_dir``'s predictions in the live setup; ``no_buy`` as in ``PortfolioBacktestRunner``."""
     from rquant.config import factor_root_for, load_config
     from rquant.reporting import build_report
     from rquant.workflow.backtest import PortfolioBacktestRunner, PortfolioConfig
 
-    root = Path(args.root).resolve()
     backtest = load_config(root / "config" / "default.yaml").get("backtest", {})
     config = PortfolioConfig(
-        **{**SETUP, "initial_capital": float(args.capital)},
+        **{**SETUP, "initial_capital": float(capital)},
         trade_unit=int(backtest.get("trade_unit", 100)),
         stamp_tax_before=float(backtest.get("stamp_tax_before_2023_08_28", 0.001)),
         stamp_tax_after=float(backtest.get("stamp_tax_from_2023_08_28", 0.0005)),
-        impact_coefficient=args.coefficient,
+        impact_coefficient=coefficient,
         universe=UNIVERSE,
     )
     PortfolioBacktestRunner(
         qlib_root=root / "data" / "qlib",
-        run_directory=Path(args.run_dir),
+        run_directory=run_dir,
         config=config,
         reference_root=root / "data" / "canonical" / "reference",
         horizon="1d",
         factor_root=factor_root_for(root / "data", UNIVERSE),
+        no_buy=no_buy,
     ).run()
-    build_report(Path(args.run_dir))
+    build_report(run_dir)
 
 
 def summarise(net: pd.Series, cost: pd.Series, trades: pd.DataFrame, start: str) -> dict[str, float]:

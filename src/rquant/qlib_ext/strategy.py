@@ -14,7 +14,7 @@ come from RQuant instead of files Qlib expects to be prepared beforehand:
 
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from rquant.errors import DataContractError
@@ -267,6 +267,34 @@ class LiquidatingTopkDropoutStrategy(RebalancingLiquidationMixin, _TopkDropoutSt
     """Qlib's ``TopkDropoutStrategy`` with a rebalance interval and a final liquidation."""
 
 
+class _BuyBlockedSignal:
+    """``signal`` without the day's ``blocked`` stocks, except those ``held()`` lists.
+
+    A blocked stock is never a candidate to buy; one already held keeps its score, so it is ranked and sold like any
+    other holding. (An exchange buy limit would not do: Qlib skips stocks with one when it picks what to sell.)
+    """
+
+    def __init__(self, signal: Any, blocked: Any, held: Callable[[], list[str]]) -> None:
+        self.signal, self.held = signal, held
+        self.blocked = {day: set(rows) for day, rows in blocked.groupby("datetime")["instrument"]}
+
+    def get_signal(self, start_time: Any, end_time: Any) -> Any:
+        scores = self.signal.get_signal(start_time=start_time, end_time=end_time)
+        blocked = self.blocked.get(start_time.normalize())
+        if scores is None or not blocked:
+            return scores
+        return scores[~scores.index.isin(blocked.difference(self.held()))]
+
+
+class BuyBlockTopkDropoutStrategy(LiquidatingTopkDropoutStrategy):
+    """``LiquidatingTopkDropoutStrategy`` that never buys the (``datetime`` of the signal, ``instrument``) rows of the
+    ``no_buy`` frame."""
+
+    def __init__(self, *, no_buy: Any, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.signal = _BuyBlockedSignal(self.signal, no_buy, lambda: self.trade_position.get_stock_list())
+
+
 def daily_zscore(scores: Any) -> Any:
     """One day's scores minus their mean, over their standard deviation (zero when every score is the same)."""
     std = float(scores.std())
@@ -514,24 +542,3 @@ class ScoreLineEqualWeightStrategy(RebalancingLiquidationMixin, _BaseSignalStrat
 
 class LiquidatingEnhancedIndexingStrategy(RebalancingLiquidationMixin, EnhancedIndexingStrategy):  # type: ignore[misc]
     """``EnhancedIndexingStrategy`` with a rebalance interval and a final liquidation."""
-
-
-def load_float_cap(reference_root: str | Path, start: Any, end: Any, instruments: list[str]) -> Any:
-    """Float market cap (``circ_mv``, 10,000 CNY) of ``instruments`` by date from the reference daily_basic set."""
-    import pandas as pd
-
-    root = Path(reference_root) / "daily_basic"
-    first, last = pd.Timestamp(start), pd.Timestamp(end)
-    frames = []
-    for year in range(first.year, last.year + 1):
-        path = root / f"year={year}" / "data.parquet"
-        if not path.exists():
-            raise DataContractError(
-                f"Reference daily_basic partition is missing: {path}; run `rquant data build-reference`"
-            )
-        frame = pd.read_parquet(path, columns=["datetime", "instrument", "circ_mv"])
-        frame["datetime"] = pd.to_datetime(frame["datetime"])
-        frames.append(frame[frame["instrument"].isin(instruments)])
-    caps = pd.concat(frames, ignore_index=True)
-    caps = caps[(caps["datetime"] >= first) & (caps["datetime"] <= last)]
-    return caps.pivot_table(index="datetime", columns="instrument", values="circ_mv", aggfunc="last")

@@ -47,11 +47,19 @@ class RollingWorkflowRunner:
         formal_start_year: int = 2010,
         universe: str = "csi300",
         canonical_root: str | Path | None = None,
+        size_neutral_label: bool = False,
+        predict_every_day: bool = False,
     ) -> None:
         """``workflow`` is a qrun workflow file or the name of a built-in one (``lgb``, ``double-ensemble``, ...);
         ``horizon`` and ``factor_set`` override its data loader's. ``canonical_root`` is needed by HIST, whose
-        concepts come from the Shenwan industries of the canonical bars when the workflow names no concept file."""
+        concepts come from the Shenwan industries of the canonical bars when the workflow names no concept file, and
+        by ``size_neutral_label``, which trains on the return minus the mean of the stock's market-value decile that
+        day. A 5d run predicts every fifth trading day unless ``predict_every_day``."""
         self.canonical_root = Path(canonical_root) if canonical_root is not None else None
+        if size_neutral_label and self.canonical_root is None:
+            raise DataContractError("The size-neutral label needs the canonical data root")
+        self.size_neutral_label = size_neutral_label
+        self.predict_every_day = predict_every_day
         self.qlib_root = Path(qlib_root)
         self.factor_root = Path(factor_root)
         self.run_directory = Path(run_directory)
@@ -69,6 +77,7 @@ class RollingWorkflowRunner:
             factor_set=factor_set,
             horizon=horizon,
             universe=universe,
+            size_neutral_root=self.canonical_root / "reference" if size_neutral_label else None,
         )
         model_kwargs = self.template["model"].setdefault("kwargs", {})
         if "seed" in model_kwargs:
@@ -116,7 +125,9 @@ class RollingWorkflowRunner:
 
         calendar = D.calendar(start_time="2009-01-01", end_time=through.isoformat(), freq="day")
         anchor_positions = (
-            {value.date(): position for position, value in enumerate(calendar)} if self.horizon == "5d" else None
+            {value.date(): position for position, value in enumerate(calendar)}
+            if self.horizon == "5d" and not self.predict_every_day
+            else None
         )
         tasks = task_generator(
             self.template,
@@ -185,6 +196,8 @@ class RollingWorkflowRunner:
             "model_config": self.template["model"],
             "rolling": self.workflow["rolling"],
             "horizon": self.horizon,
+            "size_neutral_label": self.size_neutral_label,
+            "predict_every_day": self.horizon != "5d" or self.predict_every_day,
             "factor_set": self.factor_set,
             "seed": self.seed,
             "train_years": self.train_years,

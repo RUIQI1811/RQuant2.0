@@ -137,16 +137,27 @@ class PortfolioBacktestRunner:
         reference_root: str | Path | None = None,
         horizon: str | None = None,
         factor_root: str | Path | None = None,
+        no_buy: Any = None,
     ) -> None:
         """``horizon`` names the label the predictions were trained on; without it the signal is not scored.
         ``reference_root`` is ``<canonical>/reference``; the structured risk model also reads the canonical bars next
-        to it and the barra_cne6 store under ``factor_root`` (the run universe's factor root)."""
+        to it and the barra_cne6 store under ``factor_root`` (the run universe's factor root).
+        ``no_buy`` is a frame of (``datetime`` of the signal, ``instrument``) rows the plain topk-dropout strategy may
+        not buy; holdings among them are still sold by their rank."""
         self.qlib_root = Path(qlib_root)
         self.run_directory = Path(run_directory)
         self.config = config or PortfolioConfig()
         self.reference_root = Path(reference_root) if reference_root is not None else None
         self.factor_root = Path(factor_root) if factor_root is not None else None
         self.horizon = horizon
+        self.no_buy = no_buy
+        if no_buy is not None and (
+            self.config.strategy != "topk-dropout"
+            or self.config.entry != "open"
+            or self.config.min_score_z is not None
+            or self.config.exit_rank_pct is not None
+        ):
+            raise DataContractError("no_buy is only supported with the plain topk-dropout strategy traded at the open")
         if self.config.strategy == "enhanced-indexing" and self.reference_root is None:
             raise DataContractError("enhanced-indexing needs the reference data root for float market caps")
         if self.config.strategy == "enhanced-indexing" and self.config.risk_model == "structured":
@@ -248,6 +259,9 @@ class PortfolioBacktestRunner:
             if self.config.min_score_z is not None or self.config.exit_rank_pct is not None:
                 strategy_class = "ScoreRuleTopkDropoutStrategy"
                 strategy_kwargs.update(min_score_z=self.config.min_score_z, exit_rank_pct=self.config.exit_rank_pct)
+            elif self.no_buy is not None:
+                strategy_class = "BuyBlockTopkDropoutStrategy"
+                strategy_kwargs["no_buy"] = self.no_buy
         port_analysis_config = {
             "strategy": {
                 "class": strategy_class,
@@ -329,6 +343,7 @@ class PortfolioBacktestRunner:
             "end": str(pd.Timestamp(end_time).date()),
             "config": asdict(self.config),
             "signal_days": signal_days,
+            "no_buy_rows": None if self.no_buy is None else len(self.no_buy),
             "constraints": {
                 "rebalance": _rebalance_description(self.config),
                 "deal_price": (
@@ -379,7 +394,8 @@ class PortfolioBacktestRunner:
     ) -> Any:
         """The risk model over every predicted instrument, from ``risk_lookback_days`` rows before the first signal
         through the last trading day."""
-        from rquant.qlib_ext.strategy import RiskModelData, load_float_cap
+        from rquant.data.reference import load_daily_basic
+        from rquant.qlib_ext.strategy import RiskModelData
 
         assert self.reference_root is not None
         # The structured model needs `lookback` daily factor returns, so one more day of prices and exposures.
@@ -393,7 +409,8 @@ class PortfolioBacktestRunner:
         quotes.columns = ["close", "volume"]
         close = quotes["close"].unstack(level="instrument").sort_index()
         volume = quotes["volume"].unstack(level="instrument").sort_index()
-        float_cap = load_float_cap(self.reference_root, history_start, end_time, instruments)
+        float_cap = load_daily_basic(self.reference_root, "circ_mv", history_start, end_time, instruments)
+        float_cap = float_cap.unstack(level="instrument")
         if self.config.risk_model == "structured":
             from rquant.qlib_ext.riskmodel import StructuredRiskModelData, load_barra_descriptors, load_sector
 

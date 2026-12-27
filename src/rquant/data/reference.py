@@ -304,6 +304,27 @@ def _size_value_returns(returns: Any, weights: Any, assignment: Any, np: Any) ->
     return smb, hml
 
 
+def load_daily_basic(reference_root: str | Path, column: str, start: Any, end: Any, instruments: list[str]) -> Any:
+    """``column`` of the reference daily_basic set for ``instruments`` between two dates, as a Series on a
+    <datetime, instrument> index (market values are in 10,000 CNY)."""
+    import pandas as pd
+
+    root = Path(reference_root) / "daily_basic"
+    first, last = pd.Timestamp(start), pd.Timestamp(end)
+    frames = []
+    for year in range(first.year, last.year + 1):
+        path = root / f"year={year}" / "data.parquet"
+        if not path.exists():
+            raise DataContractError(
+                f"Reference daily_basic partition is missing: {path}; run `rquant data build-reference`"
+            )
+        frame = pd.read_parquet(path, columns=["datetime", "instrument", column])
+        frame["datetime"] = pd.to_datetime(frame["datetime"])
+        frames.append(frame[frame["instrument"].isin(instruments) & frame["datetime"].between(first, last)])
+    values = pd.concat(frames, ignore_index=True).drop_duplicates(["datetime", "instrument"], keep="last")
+    return values.set_index(["datetime", "instrument"])[column]
+
+
 def load_reference_manifest(canonical_root: str | Path) -> dict[str, Any]:
     """Return the reference manifest after checking it was built from the canonical dataset's raw sync."""
     canonical_root = Path(canonical_root)

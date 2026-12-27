@@ -84,6 +84,7 @@ Q 是这一笔的成交额；σ 是过去 20 个交易日日收益的标准差�
 | --- | --- | --- | --- |
 | 12-25 | 写计划，设好每天的定时任务 | 黑武士离线，一周还没开始算 | 等机器时先写冲击成本的代码 |
 | 12-25 16:43 | 写好冲击成本的代码和测试（`scripts/analysis/impact_cost.py`），核对公式出处 | 黑武士仍离线，第 1、2 项没有新结果；实盘检查还没接上；代码没在真实数据上跑过 | 写三个新想法的代码 |
+| 12-26 16:43 | 写好三个新想法的代码和测试，核对退市规则原文；在假数据上从头到尾跑通 | 黑武士仍离线（到这时约 46 小时），第 1、2 项没有新结果；代码没在真实数据上跑过 | 等黑武士连上；12-27 还离线就提醒用户一次 |
 
 ## 结果
 
@@ -103,3 +104,47 @@ python scripts/analysis/impact_cost.py compare --root . --tag i1
 ```
 
 断了用同一条命令接着跑。先核对一条：20 万、Y = 0 的两个 run 要和 `poolsize-pool1-live-300`、`poolsize-pool1-gru_paper-1000` 逐日相同，不同就先查原因。
+
+### 三个新想法：细节和怎么跑（2026-12-26，跑之前写）
+
+计划里没写到的细节，在这里定下来：
+
+- 第 1 个：5 日模型用 `walk-forward --horizon 5d --predict-every-day`。不加这个参数时，5 日模型只留每 5 天一次的预测，没法每天混合。
+- 第 2 个：市值用当天收盘后的总市值，每天在股票池内按只数平均分成 10 组（`--size-neutral-label`）。当天没有市值的股票没有标签，
+  训练时和现在没有标签的股票一样处理。
+- 前两个想法先把 5 个种子的预测平均，再混合。实盘口径按种子配对，GRU 那一半用同一份预测；
+  脚本会先核对「5 个种子平均的基准 + GRU」每天选的 50 只和 `poolsize-pool1-gru_paper-1000` 相同，99% 的日子对不上就停。
+- 第 3 个：年报从公告日当天起算（公告日不是交易日就顺延），当天收盘后的信号起不买，下一个开盘生效。扣非净利润晚于年报公布时，两个都公布了才判。
+  没有扣非净利润的年报只看净利润。更正后的报表不算，只用第一次公布的数字。
+  「被 ST 或进入退市」指买入后 120 个交易日内新变成 ST（含 *ST），或到了退市日。
+
+退市规则核对（[上交所股票上市规则 2024 年 4 月修订](https://www.sse.com.cn/lawandrules/sselawsrules/repeal/rules/c/c_20240430_10777828.shtml)第 9.3.2、9.3.3 条）：
+
+- 原文是利润总额、净利润、扣非净利润三者较低的为负，且营业收入低于 3 亿元，或者期末净资产为负。从 2024 年年报开始用，以前是 1 亿元。
+- 和计划的差别：计划里没有利润总额；原文的营业收入要扣掉和主业无关的收入，我们的数据没有扣；原文还包括追溯重述后的数字。计划已经写死，不改。
+- 这个网页在上交所网站上已归到「已废止规则」，说明后来又改过，新版原文没有读到。深交所的原文没打开。
+- 触到这条线的股票一般在年报公布后很快被 ST，而 ST 股票本来就不在股票池里，所以这条规则能多避开的可能不多。
+
+先训练 10 个模型（5 个种子 × 2 种标签），每个都排进任务队列：
+
+```powershell
+# 种子 42 至 46，每个种子两条
+python scripts\ops\job_queue.py add --name five-seed42 --mem-gb 12 -- python -m rquant --root F:\项目\RQuant2.0 --universe main `
+  walk-forward --model lgb --horizon 5d --predict-every-day --factor-set jq240_paper_alpha --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts\ops\job_queue.py add --name neutral-seed42 --mem-gb 12 -- python -m rquant --root F:\项目\RQuant2.0 --universe main `
+  walk-forward --model lgb --horizon 1d --size-neutral-label --factor-set jq240_paper_alpha --first-year 2015 --through 2026-12-08 --seed 42 --resume
+```
+
+12 GB 是估的，跑完第一个按队列里的 `peak` 改。然后比较（三条命令都可以断了重跑，也排进队列；run id 按种子 42 至 46 的顺序写）：
+
+```powershell
+python scripts/analysis/label_ideas.py main --root . --tag w1 --base <基准的 5 个 run> --five <5 个 run> --neutral <5 个 run>
+python scripts/analysis/label_ideas.py live --root . --tag w1 --gru <GRU 的 run> --reference poolsize-pool1-gru_paper-1000
+python scripts/analysis/delisting_risk.py fetch --root .
+python scripts/analysis/delisting_risk.py run --root . --tag d1 --model poolsize-pool1-gru_paper-1000
+python scripts/analysis/delisting_risk.py compare --root . --tag d1
+```
+
+- 基准的 5 个 run 在 `runs\factor_sets\paper_alpha\summary.md`，GRU 的 run 看新版预测的 `walk_forward.json`。两种都已经有了，不用重训。
+- `label_ideas.py live` 只跑在主板上通过的想法，都没通过就直接结束。
+- `delisting_risk.py fetch` 从 Tushare 下载扣非净利润，约 7,000 次请求、40 分钟，用现有账号，不另外花钱。账号能不能读这个接口还没验证，读不了就停下来记录。

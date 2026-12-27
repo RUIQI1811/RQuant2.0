@@ -159,6 +159,55 @@ class WalkForwardTests(unittest.TestCase):
         )
         self.assertTrue((run_directory / "mlruns").is_dir())
 
+    # Break caught: a size-neutral label that never reaches the training data, or a 5d run that still drops the days
+    # between its anchors.
+    def test_size_neutral_label_and_every_day_predictions_reach_the_run(self) -> None:
+        import numpy as np
+        import pandas as pd
+
+        from rquant.qlib_ext.loader import KunQuantDataLoader
+        from rquant.workflow.runner import RollingWorkflowRunner
+
+        reference = self.root / "canonical" / "reference"
+        codes = [f"SH6{value:05d}" for value in range(30)]
+        for year in range(2018, 2022):
+            days = [pd.Timestamp(day) for day in self.calendar if day.year == year]
+            frame = pd.DataFrame(
+                [(day, code, 1.0 + rank) for day in days for rank, code in enumerate(codes)],
+                columns=["datetime", "instrument", "total_mv"],
+            )
+            (reference / "daily_basic" / f"year={year}").mkdir(parents=True)
+            frame.to_parquet(reference / "daily_basic" / f"year={year}" / "data.parquet", index=False)
+
+        run_directory = self.root / "run-neutral"
+        run_directory.mkdir()
+        runner = RollingWorkflowRunner(
+            qlib_root=self.qlib_root, factor_root=self.factor_root, run_directory=run_directory, workflow="lgb",
+            horizon="5d", factor_set="wq_alpha101", seed=7, train_years=1, validation_months=6,
+            formal_start_year=2019, universe="all", canonical_root=self.root / "canonical",
+            size_neutral_label=True, predict_every_day=True,
+        )
+        runner.template["model"]["kwargs"].update(num_boost_round=5, num_threads=1)
+        manifest = runner.run(first_year=2021, last_year=2021, through=date(2021, 12, 20))
+        self.assertTrue(manifest["size_neutral_label"] and manifest["predict_every_day"])
+        predictions = pd.read_parquet(run_directory / "predictions.parquet")
+        traded = [day for day in self.calendar if date(2021, 1, 1) <= day <= date(2021, 12, 20)]
+        self.assertEqual(traded, sorted(day.date() for day in predictions["datetime"].unique()))
+
+        options = {"factor_root": str(self.factor_root), "factor_set": "wq_alpha101"}
+        loader = runner.template["dataset"]["kwargs"]["handler"]["kwargs"]["data_loader"]["kwargs"]
+        self.assertEqual(str(reference), loader["size_neutral_root"])
+        window = (codes, "2021-03-01", "2021-03-05")
+        plain, neutral = (
+            KunQuantDataLoader(**options, **extra).load(*window)[("label", "LABEL0")].unstack("instrument")
+            for extra in ({}, {"size_neutral_root": str(reference)})
+        )
+        # Thirty stocks in market-value order: every three in a row are one decile.
+        for first in range(0, 30, 3):
+            group = plain[codes[first : first + 3]]
+            expected = group.sub(group.mean(axis=1), axis=0)
+            np.testing.assert_allclose(expected, neutral[codes[first : first + 3]], atol=1e-6)
+
     # Break caught: a resumed run that trains finished years again, keeps a half-written year, or predicts differently.
     def test_an_interrupted_run_continues_from_its_last_finished_year(self) -> None:
         from unittest.mock import patch

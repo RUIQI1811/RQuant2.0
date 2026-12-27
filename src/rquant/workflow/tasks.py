@@ -195,8 +195,10 @@ def rolling_template(
     factor_set: str | None,
     horizon: str | None,
     universe: str,
+    size_neutral_root: str | Path | None = None,
 ) -> dict[str, Any]:
     """The workflow's task with the run's factor store, factor set, horizon and universe, and SignalRecord only.
+    ``size_neutral_root`` trains on the size-neutral label (``KunQuantDataLoader``).
 
     Each rolling task saves its predictions; signal and portfolio analysis run once on the combined predictions
     (``rquant report``), as Qlib's own rolling module postpones them.
@@ -213,6 +215,10 @@ def rolling_template(
             loader_kwargs["factor_set"] = factor_set
         if horizon is not None:
             loader_kwargs["horizon"] = horizon
+        if size_neutral_root is not None:
+            loader_kwargs["size_neutral_root"] = str(size_neutral_root)
+    elif size_neutral_root is not None:
+        raise DataContractError("The size-neutral label needs a KunQuantDataLoader workflow")
     dataset = task.get("dataset", {})
     if _class_name(dataset) == "MTSDatasetH":
         # MTSDatasetH can only guess the label horizon from Qlib expression fields, which KunQuantDataLoader has not.

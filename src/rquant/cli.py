@@ -212,6 +212,16 @@ def build_parser() -> argparse.ArgumentParser:
     workflow.add_argument("--workflow", help="A qrun workflow file whose task is rolled")
     walk.add_argument("--horizon", choices=("1d", "5d"), help="Override the workflow's label horizon")
     walk.add_argument("--factor-set", choices=_factor_sets(), help="Override the workflow's factor set")
+    walk.add_argument(
+        "--size-neutral-label",
+        action="store_true",
+        help="Train on the return minus the mean return of the stock's market-value decile that day",
+    )
+    walk.add_argument(
+        "--predict-every-day",
+        action="store_true",
+        help="Keep every day's predictions of a 5d run, not only those of every fifth trading day",
+    )
     walk.add_argument("--first-year", type=int)
     walk.add_argument("--last-year", type=int)
     walk.add_argument("--through", type=_date, help="Inclusive date, YYYY-MM-DD (default: data.through)")
@@ -929,8 +939,12 @@ def _walk_forward(args: argparse.Namespace) -> int:
             formal_start_year=_date_value(config.get("data", {}).get("formal_start", "2010-01-01")).year,
             universe=_universe(config),
             canonical_root=paths.canonical,
+            size_neutral_label=args.size_neutral_label,
+            predict_every_day=args.predict_every_day,
         )
         run.add_input("qlib_manifest", _fingerprint(paths.qlib / "manifest.json"))
+        if args.size_neutral_label:
+            run.add_input("reference_manifest", _fingerprint(paths.canonical / "reference" / "manifest.json"))
         run.add_input("factor_manifest", _fingerprint(paths.factors / runner.factor_set / "manifest.json"))
         _require_factor_universe(paths.factors / runner.factor_set / "manifest.json", _universe(config))
         run.add_input("workflow", str(runner.workflow_path))

@@ -23,17 +23,27 @@ LABEL_EXPRESSIONS = {
 }
 
 HORIZON_STEPS = {"1d": 1, "5d": 5, "20d": 20}
+SIZE_GROUPS = 10
 
 
 class KunQuantDataLoader(_QlibDataLoaderBase):
     """Load a registered RQuant factor store and a Qlib-evaluated next-open label."""
 
-    def __init__(self, factor_root: str, factor_set: FactorSet = "jq240", horizon: str = "1d") -> None:
+    def __init__(
+        self,
+        factor_root: str,
+        factor_set: FactorSet = "jq240",
+        horizon: str = "1d",
+        size_neutral_root: str | None = None,
+    ) -> None:
+        """``size_neutral_root`` (``<canonical>/reference``) makes the label the return minus the mean return of the
+        stock's market-value decile that day (``size_neutral``); without it the label is the plain return."""
         if horizon not in LABEL_EXPRESSIONS:
             raise DataContractError(f"Unsupported horizon: {horizon}")
         self.factor_root = Path(factor_root)
         self.factor_set = factor_set
         self.horizon = horizon
+        self.size_neutral_root = size_neutral_root
         self.catalog = get_catalog()
         self.catalog.select(factor_set)
 
@@ -69,7 +79,15 @@ class KunQuantDataLoader(_QlibDataLoaderBase):
             labels.columns = ["LABEL0"]
             labels = labels.swaplevel().sort_index()
             labels.index = labels.index.set_names(["datetime", "instrument"])
-            return labels["LABEL0"].reindex(index).to_numpy(dtype=np.float32)
+            label = labels["LABEL0"].reindex(index)
+            if self.size_neutral_root is not None:
+                from rquant.data.reference import load_daily_basic
+
+                days = index.get_level_values("datetime")
+                codes = sorted(index.get_level_values("instrument").unique())
+                value = load_daily_basic(self.size_neutral_root, "total_mv", days.min(), days.max(), codes)
+                label = size_neutral(label, value.reindex(index))
+            return label.to_numpy(dtype=np.float32)
 
         # One float32 block for features and label, filled column by column straight from the partitions: no
         # concatenated copy of the store and no float64 frame of a whole year exist next to it. DataHandlerLP copies
@@ -81,6 +99,21 @@ class KunQuantDataLoader(_QlibDataLoaderBase):
             )
         columns = pd.MultiIndex.from_tuples([("feature", column) for column in expected] + [("label", "LABEL0")])
         return pd.DataFrame(panel, index=index, columns=columns, copy=False)
+
+
+def size_neutral(label: Any, market_value: Any, groups: int = SIZE_GROUPS) -> Any:
+    """``label`` minus the mean label of the same day's stocks in the same of ``groups`` equal-count groups of
+    ``market_value`` (both on one <datetime, instrument> index). A stock without a market value gets no label."""
+    value = market_value.where(market_value > 0)
+    day = label.index.get_level_values("datetime")
+    known = value.notna().groupby(day).any()
+    if not known.all():
+        raise DataContractError(f"No market values on {known.index[~known][0]:%Y-%m-%d} for a size-neutral label")
+    ranks = value.groupby(day).rank(method="first")
+    counts = value.groupby(day).transform("count")
+    group = ((ranks - 1) * groups // counts).where(ranks.notna(), -1)
+    neutral = label - label.groupby([day, group.to_numpy()]).transform("mean")
+    return neutral.where(value.notna())
 
 
 def _load_feature_block(

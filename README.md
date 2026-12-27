@@ -666,7 +666,9 @@ qrun src/rquant/workflow/workflows/lgb.yaml
 可选预测期限：
 
 - `1d`：下一交易日开盘到再下一交易日开盘的收益；
-- `5d`：下一交易日开盘到第六个交易日开盘的收益，并按每 5 个交易日取一个预测锚点。
+- `5d`：下一交易日开盘到第六个交易日开盘的收益，并按每 5 个交易日取一个预测锚点；加 `--predict-every-day` 保留每天的预测。
+
+`--size-neutral-label` 把训练标签换成收益减去当天同市值十分组的平均收益，需要 `data build-reference` 的 `daily_basic`。
 
 每个预测年使用此前 `workflow.train_years`（默认 3）个完整自然年：训练窗口最后 `workflow.validation_months`
 （默认 6）个月用于模型选择，随后在整个训练窗口内重新拟合并预测下一年。最早的预测年为 `data.formal_start`

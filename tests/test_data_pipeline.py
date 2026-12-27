@@ -392,7 +392,9 @@ class DataPipelineTests(unittest.TestCase):
                 path, index=False
             )
 
-    def _backtest_trades(self, rows: list[tuple[str, str, float]], **options: object) -> object:
+    def _backtest_trades(
+        self, rows: list[tuple[str, str, float]], no_buy: object = None, **options: object
+    ) -> object:
         run_directory = self.root / f"run-{len(list(self.root.glob('run-*')))}"
         run_directory.mkdir()
         self.pd.DataFrame(
@@ -403,6 +405,7 @@ class DataPipelineTests(unittest.TestCase):
             qlib_root=self.qlib,
             run_directory=run_directory,
             config=PortfolioConfig(initial_capital=100_000, topk=1, n_drop=1, **options),
+            no_buy=no_buy,
         ).run()
         return result, self.pd.read_parquet(run_directory / "trades.parquet")
 
@@ -426,6 +429,20 @@ class DataPipelineTests(unittest.TestCase):
         self.assertEqual({"SZ000001"}, bought(gapped))
         self.assertEqual({"SZ000002"}, bought(loose))
         self.assertIn("2.0% above the previous close", result["constraints"]["price_limit"])
+
+    # Break caught: a blocked stock still bought, or the next-ranked one not taking its place.
+    def test_no_buy_rows_are_replaced_by_the_next_ranked_stock(self) -> None:
+        self._add_trading_day_2020_01_07()
+        CanonicalBuilder(self.raw, self.canonical).build()
+        QlibProviderBuilder(self.canonical, self.qlib).build()
+        rows = [("2020-01-03", "SZ000002", 2.0), ("2020-01-03", "SZ000001", 1.0), ("2020-01-06", "SZ000002", 1.0)]
+        no_buy = self.pd.DataFrame({"datetime": [self.pd.Timestamp("2020-01-03")], "instrument": ["SZ000002"]})
+        result, trades = self._backtest_trades(rows, no_buy=no_buy)
+
+        self.assertEqual({"SZ000001"}, set(trades.loc[trades["direction"] == "buy", "instrument"]))
+        self.assertEqual(1, result["no_buy_rows"])
+        with self.assertRaises(DataContractError):
+            self._backtest_trades(rows, no_buy=no_buy, exit_rank_pct=0.9)
 
     # Break caught: impact read from the trade day itself, not charged, or not reserved from the cash of a buy.
     def test_square_root_impact_is_charged_from_earlier_days(self) -> None:
