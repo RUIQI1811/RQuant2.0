@@ -149,6 +149,8 @@ def _default_registry() -> FactorLibraryRegistry:
     from rquant.factors.libraries.jq240_rdagent_v2 import JQ240_RDAGENT_V2_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v5 import JQ240_RDAGENT_V5_SELECTION
     from rquant.factors.libraries.oap import OAPLibrary
+    from rquant.factors.libraries.oap_analyst import OAPAnalystLibrary
+    from rquant.factors.libraries.oap_extra import OAPExtraLibrary
     from rquant.factors.libraries.oap_jq_cnc import OAP_JQ_CNC_SELECTION
     from rquant.factors.libraries.oap_jq_cnc_ic import OAP_JQ_CNC_IC_SELECTION
     from rquant.factors.libraries.paper_alpha import PaperAlphaLibrary
@@ -183,6 +185,8 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_library(RDAgentV5Library())
     registry.register_library(RDAgentScreenLibrary())
     registry.register_library(PaperAlpha2Library())
+    registry.register_library(OAPExtraLibrary())
+    registry.register_library(OAPAnalystLibrary())
     registry.register_factor_selection(OAP_JQ_CNC_SELECTION)
     registry.register_factor_selection(OAP_JQ_CNC_IC_SELECTION)
     registry.register_factor_selection(JQ240_HF_MIN_SELECTION)

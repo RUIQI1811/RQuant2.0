@@ -202,7 +202,7 @@ AnnouncementReturn）。
   五分之一，MomVol 只取换手率最高三分之一）；美国特有常数换成 A 股口径（法定税率 2008 年前 33%、之后 25%；ShareVol
   用沪深 300 换手率三分位代替美股 5%/10% 阈值）。
 
-未实现的 70 个及原因记录在 `OAP_SKIPPED`：分析师预期与评级 20 个（IBES）、13F 机构持仓 8 个、个股期权 9 个，以及
+没做进这个库的 70 个及当时的原因记录在 `OAP_SKIPPED`（其中 22 个后来做进了下面的 `oap_extra` 和 `oap_analyst`）：分析师预期与评级 20 个（IBES）、13F 机构持仓 8 个、个股期权 9 个，以及
 专利、广告费、员工数、订单储备、养老金、分部数据、信用评级、融券余额、PIN、股份回购、递延收入（2018–2020 年预收款项
 改为合同负债）、需要 8 年 R&D 的 RDAbility（Tushare 研发费用 2018 年起才单列）、11 年以上的季节性（行情从 2008 年开始）等。
 R&D 类信号（RD、RDcap、SurpriseRD、RDIPO）在 2018 年以前为空。
@@ -218,6 +218,54 @@ rquant factors build --factor-set oap
 rquant factors validate --factor-set oap
 rquant walk-forward --model lgb --horizon 1d --factor-set oap
 ```
+
+## Open Source Asset Pricing 补充因子集 oap_extra 和 oap_analyst
+
+2026-12-27 用户要求把 `oap` 没做、但数据能拿到的信号补上。`oap` 跳过的 70 个里，用现在的 Tushare 账号能按原定义做的有 22 个，全部收进来，
+**只按数据能不能拿到定，不看任何收益**。另外 48 个（19 个只能找替代品近似，29 个没有数据）在 `OAP_STILL_SKIPPED`。
+做成两个新库、不改 `oap`，已建好的 142 列因子库不用重建。**还没有用真实数据构建或回测。**
+
+定义依据是 OAP 公开的信号说明和各篇论文，没有读它的代码；和原文不同的地方都写在两个模块的开头。
+
+`oap_extra`（`src/rquant/factors/libraries/oap_extra.py`，9 列）：
+
+| 列 | 信号 | 含义 | 要的数据 |
+| --- | --- | --- | --- |
+| 001–004 | MomSeason11YrPlus、MomOffSeason11YrPlus、MomSeason16YrPlus、MomOffSeason16YrPlus | 第 11–15 年、第 16–20 年里同月和其他月的平均收益 | 1993–2008 年日线和复权因子（新下载） |
+| 005 | ShortInterest | 前一天的融券余额 / 总市值；不能融资融券的股票为空 | `margin_detail`（已有） |
+| 006 | ShareRepurchase | 一年内有回购在实施或完成 | `repurchase`（已有） |
+| 007 | BetaLiquidityPS | 对市场流动性变化的 60 个月 beta（控制三因子） | 日线（已有） |
+| 008 | DelDRC | 递延收入（预收款项 + 合同负债）一年的变化 / 平均总资产 | 合同负债（新下载） |
+| 009 | AgeIPO | 上市 3–36 个月的股票，公司成立到现在的年数 | 公司成立日期（新下载） |
+
+`oap_analyst`（`src/rquant/factors/libraries/oap_analyst.py`，13 列）：盈利预测修正（AnalystRevision、REV6）、预测水平（FEPS、sfe）、预测分歧
+（ForecastDispersion）、覆盖券商变化（ChNAnalyst）、评级和评级变化（ConsRecomm、ChangeInRecommendation、UpRecomm、DownRecomm）、
+盈利超预期连续同向（EarningsStreak）、高应计股票的预测方向（ChForecastAccrual）、评级加融券（Recomm_ShortInterest）。
+
+使用时要知道：
+
+- 每家券商取最近一份预测，最多用 180 天，报告日之后的下一个交易日才用；预测年度是还没出年报的第一个年度。
+- 预测用净利润，不用每股收益，避免送转股被当成预测下调。`EarningsStreak` 用年度盈利，因为国内券商很少做季度预测。
+- `ShortInterest` 在 2024 年 7 月转融券暂停之后数值很小，之后的信息量会低很多。
+- `ShareRepurchase` 分不出股权激励离职员工的股份回购注销，这类也会算进去。
+- `BetaLiquidityPS` 原文用全样本估计流动性冲击，会用到未来数据，这里只用过去 60 个月，所以大约 2014 年起才有值。
+- 国内券商几乎不给「卖出」，`ConsRecomm` 绝大多数是 0 或空。
+
+下载和构建（在黑武士上，长任务用 `docs/job-queue.md` 的队列排）：
+
+```powershell
+rquant --universe main data sync-oap-extra --through 2026-12-08       # 早年日线、合同负债、成立日期；断了重跑会接着下
+rquant --universe main factors build --factor-set oap_extra
+rquant --universe main factors validate --factor-set oap_extra
+
+# 分析师数据：本账号 report_rc 每天只能调 10 次，每天跑一次，直到输出里 remaining_quarters 为 0。日期每次都写同一天。
+rquant --universe main data sync-oap-extra --parts forecasts --through 2026-12-08
+rquant --universe main factors build --factor-set oap_analyst
+rquant --universe main factors validate --factor-set oap_analyst
+```
+
+分析师数据从最近的季度往回下载，2010 年起一共要多少次请求要下完第一个季度才知道，估计要几周到几个月。每天的下载用 Windows 计划任务跑，
+不进训练队列（一个每天只跑几分钟的任务会占住队列）。提前构建 `oap_analyst` 也能跑，只是还没下到的年份为空；补齐以后要重建。
 
 ## Barra CNE6 因子集 barra_cne6
 
