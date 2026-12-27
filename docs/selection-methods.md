@@ -24,7 +24,7 @@ alt_flow、event_alpha、paper_alpha、paper_alpha2。清单都是看结果之�
 
 口径：`main`，1 日标签，2015 年起，5 个种子的预测平均，指标和 `docs/group-test.md` 一样。
 
-1. **比现在的好吗**：四种选法各和 `fixed` 比，用整组判定的三条标准。四种都登记进 `docs/group-trials.csv`，连同以前的 13 组共 17 次，2022 年以后 Rank IC 差要 t ≥ 2.97。
+1. **比现在的好吗**：四种选法各和 `fixed` 比，用整组判定的三条标准。四种都登记进 `docs/group-trials.csv`，连同以前的 13 组共 17 次；2026-12-27 又登记了 `oap`，所以按 18 次算，2022 年以后 Rank IC 差要 t ≥ 2.99。
    净收益（top50 每天换 5）另外用 White's Reality Check 看四种里最好的一个。
 2. **要不要筛**：`gate`、`recent`、`contribution` 各和 `all` 比。2022 年以后 Rank IC 差和前 10% 收益差 t 都 ≥ 2，才说筛比不筛好；都 ≤ -2 说明筛反而差；其他写「看不出来」。
 3. **该不该更看重近期**：`recent` 减 `gate`，标准同第 2 条。

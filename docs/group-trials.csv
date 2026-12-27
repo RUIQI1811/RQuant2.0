@@ -16,3 +16,4 @@ date,group,base,seeds,rank_ic_t_2022,top_t_2022,added,run
 2026-12-24,select_gate,jq240_paper_alpha,5,,,pending,screen-m1-gate-s42
 2026-12-24,select_recent,jq240_paper_alpha,5,,,pending,screen-m1-recent-s42
 2026-12-24,select_contribution,jq240_paper_alpha,5,,,pending,screen-m1-contribution-s42
+2026-12-27,oap,jq240,5,,,pending,blend5-jq240_oap-seeds42-46

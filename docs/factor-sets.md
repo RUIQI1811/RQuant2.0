@@ -219,6 +219,24 @@ rquant factors validate --factor-set oap
 rquant walk-forward --model lgb --horizon 1d --factor-set oap
 ```
 
+`jq240_oap`（375 列，2026-12-27）：用户要求把 oap 和 jq240 放在一起试。并集含两个库的全部列，没有按收益挑选。以前没跑过这个组合：
+`main` 上只有 oap 单独（`20261119T205324Z-dc3bc9f6`）和三个库去重后的 `oap_jq_cnc`，都只有 1 个种子。规则在跑之前写死：
+
+- `jq240_oap` 和 `jq240` 比，`main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，种子 42 至 46 配对，top50 每天最多换 5。
+  不加的一边用已有的 5 个 jq240 run（`blend5-jq240-seeds42-46`）。
+- 按 `docs/group-test.md` 判定：2022 年以后 Rank IC 差 t ≥ 2.99（登记的第 18 组；开跑前又登记了别的组就按脚本算出的门槛）、前 10% 收益差 t ≥ 2，
+  2015 至 2021 年两个差都大于 0。旧标准照旧同时报告。
+- 只有通过了，才再登记一行，跑 `jq240_paper_alpha` 加 oap 对 `jq240_paper_alpha`：现在研究用的因子集已经含 paper_alpha，这一步也通过才加进去。
+- oap 单独在 2022 年以后的结果以前看过（研究口径 Sharpe 1.07，jq240 0.93），所以通过了也不算干净的样本外。
+
+```powershell
+rquant --universe main factors build --factor-set jq240_oap
+rquant --universe main factors validate --factor-set jq240_oap
+# 种子 42 至 46 各一条，按 docs/job-queue.md 排队
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_oap --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts/analysis/group_test.py --group oap --base <jq240 的 5 个 run> --new <jq240_oap 的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/jq240_oap/group_test
+```
+
 ## Barra CNE6 因子集 barra_cne6
 
 `barra_cne6` 按 MSCI 公布的 Barra 中国股票模型（CNE6）描述子定义独立实现，不使用 MSCI 代码或数据，只用 Tushare，

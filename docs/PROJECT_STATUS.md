@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-25（美西时间）。
+最后更新：2026-12-27（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -135,12 +135,14 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   相关股票的溢出（`peers`，2022 年以后 Rank IC 差 t 3.16）和分钟线价格跳跃、振幅（`minute_price`，t 4.11）真起作用，另外四类 22 列看不出来，一起去掉也符合「可以去掉」，
   但离门槛很近（2022 年以后 Rank IC 差 0.00097，门槛 0.001）；净收益 2022 年以后 12 列 26.2%/0.86/-38.7% 对 34 列 29.1%/0.93/-35.8%（t 0.72），**仍保留 34 列，实盘不变**
   （`blend5-jq240_paper_alpha-peers_minute_price-seeds42-46`，表格在 `docs/group-test.md`）。
-  2026-12-24 按用户要求加了多重检验校正：单因子粗筛用 BH，整组判定用 Bonferroni（试过的组登记在 `docs/group-trials.csv`，已有 17 组，下一组 Rank IC 差要 t ≥ 2.99），
+  2026-12-24 按用户要求加了多重检验校正：单因子粗筛用 BH，整组判定用 Bonferroni（试过的组登记在 `docs/group-trials.csv`，已有 18 组，要 t ≥ 2.99，下一组 Rank IC 差要 t ≥ 3.01），
   从多个方案里挑最好的用 White's Reality Check（`scripts/analysis/multiple_testing.py`）。`paper_alpha` 的 Rank IC 差 t 4.95，校正后仍通过；
   它的前 10% 收益差 t 2.47，如果这一项也校正就不够 2.89。补算旧结果：RD-Agent 过粗筛的 66 个因子全部过 BH（257 个候选里过 200 个），BH 没有多筛掉；
   滚动筛选的 9 个方案对 `screen-s1-jq240_base-top50-drop5` 的 Reality Check，2022 年以后 p 0.38，2015 至 2021 年 p 0.26（8 个方案，`dom_minute` 没有这段），没有一个能说比 jq240 好。
   2026-12-24 用户问「到底应该怎么选择因子」：正在比较四种选法（不筛、3 年单因子体检、只看最近 1 年、按对模型的实际贡献）和现在的固定清单 jq240 + paper_alpha，
   规则在看结果之前写死，见 `docs/selection-methods.md`（tag `m1`，还没有结果，实盘不变）。
+- 2026-12-27 用户要求把 Open Source Asset Pricing 因子（`oap`，142 列）和 jq240 放在一起试：并集 `jq240_oap`（375 列），按整组判定和 jq240 比，
+  规则已写死（`docs/factor-sets.md`），排在选因子对比后面，等黑武士上线，还没有结果。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -237,7 +239,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #58 | 并集 `jq240_paper_alpha_hf_min`（311 列），整组判定、按类拆分、新旧因子取舍的标准和脚本，四种选因子方法的对比 | 草稿；hf_min 不加，paper_alpha 保留 34 列；选法对比还没跑完，跑完后由 Claude 审阅合并 |
+| #58 | 并集 `jq240_paper_alpha_hf_min`（311 列），整组判定、按类拆分、新旧因子取舍的标准和脚本，四种选因子方法的对比，并集 `jq240_oap` | 草稿；hf_min 不加，paper_alpha 保留 34 列；选法对比还没跑完，跑完后由 Claude 审阅合并 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |
