@@ -252,6 +252,11 @@ def latest_session(clock):
     return days[-1] if len(days) else None
 
 
+def plan_stands(plan, latest):
+    """Whether ``plan`` already scores the latest finished session (the self-check bundle also asks for its check)."""
+    return plan is not None and plan["date"] == latest
+
+
 def rq_prepare(context):
     """Plan unless the plan in hand already scores the latest finished session (or another job is making one). With
     LIVE_SNAPSHOT_AT, a run after the close of a trading day (those times, 21:00, or a start in the evening) plans
@@ -262,7 +267,7 @@ def rq_prepare(context):
     clock = beijing_clock()
     latest = latest_session(clock)
     plan = current_plan()
-    if plan is not None and plan["date"] == latest:
+    if plan_stands(plan, latest):
         return
     _pt["planning"] = True
     try:

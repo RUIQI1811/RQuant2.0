@@ -6,6 +6,8 @@
   them are left out. On each day a main-board stock is also left out while it carries an ST, *ST or delisting name,
   and during its first ``MAIN_NEW_LISTING_EXCLUDED_DAYS`` trading days.
 * ``sh_main``: the Shanghai half of ``main`` (60xxxx only), with the same ST and new-listing screens.
+* ``a_share``: ``main`` plus ChiNext (30xxxx) and the STAR Market (68xxxx), with the same ST and new-listing screens.
+  Their shares need extra trading permissions. The Beijing exchange and B shares stay out.
 * ``all``: every canonical bar.
 """
 
@@ -15,11 +17,15 @@ from typing import Any
 
 from rquant.errors import DataContractError
 
-SUPPORTED_UNIVERSES = ("csi300", "main", "sh_main", "all")
+SUPPORTED_UNIVERSES = ("csi300", "main", "sh_main", "a_share", "all")
 
 # Board-screened universes and their Qlib code prefixes: Shanghai 60xxxx and Shenzhen 00xxxx, including the former SME
-# board (002/003, merged into the main board in 2021).
-BOARD_PREFIXES = {"main": ("SH60", "SZ00"), "sh_main": ("SH60",)}
+# board (002/003, merged into the main board in 2021); ``a_share`` adds Shenzhen 30xxxx and Shanghai 68xxxx.
+BOARD_PREFIXES = {
+    "main": ("SH60", "SZ00"),
+    "sh_main": ("SH60",),
+    "a_share": ("SH60", "SH68", "SZ00", "SZ30"),
+}
 MAIN_NEW_LISTING_EXCLUDED_DAYS = 60
 
 # Canonical bar columns each universe's membership is derived from, besides ``instrument``.

@@ -418,6 +418,7 @@ class MicrocapLive(SnapshotBlendLive):
     def __init__(self, positions: dict, pool: int = 2, cash: float = 50_000.0) -> None:
         super().__init__(positions, cash=cash)
         self.names.update(MICROCAP_POOL=pool, MICROCAP_MIN_AMOUNT=0.0)
+        self.g.rq_self_check = {"id": self.names["SELF_CHECK"]["id"]}  # passed (tests/test_ptrade_self_check.py)
 
 
 def _pool_inputs() -> dict:

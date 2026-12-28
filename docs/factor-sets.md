@@ -409,3 +409,230 @@ rquant --universe main factors build --factor-set jq240_event_alpha   # 需要 m
 rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_event_alpha --first-year 2015 --through 2026-12-08
 rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
+
+## RD-Agent 重筛因子集 rdagent_screen
+
+RD-Agent 五轮（`main_v1` 至 `main_v5`，2026-12-11 至 12-21，DeepSeek 写的代码）一共 268 份不同的因子，2026-12-23 按用户要求全部重新过一遍
+`src/rquant/integrations/rdagent_novelty.py` 的粗筛规则（主板逐日成分，2015–2021 年：|Rank IC| 够大、方向稳定、覆盖率够、和已有因子及先通过的
+候选不重复、不套模型、不读未来数据），66 个通过。名单在算 2022 年以后的数之前定死，不增不减。
+**名单是按 2015–2021 年的单因子 IC 挑的，挖掘本身也看过 2016–2021 年**，只有 2022 年以后算样本外，而且那段的单因子 IC 已经看过一次。
+
+公式照 RD-Agent 的 pandas 代码在 KunQuant 里重写，窗口和单位不改（例如 `rds_060` 分子是万元、分母是元）。窗口按原代码所读文件的行前进：
+日线按日历行（停牌行是空的），分钟统计、半小时 K 线、资金流只在有数据（分钟成交量不为零）的日子前进。和原代码的差别：
+
+- 截面排名、中位数、均值、标准差只用当日有报价的 `main` 成分股，原代码用文件里的全部行；池外的股票按「假如它也在池里」排名，所以进出股票池不会让后面的窗口断掉；
+- 没有报价的日子没有值；
+- `rds_041`：早盘前两根半小时涨跌正好抵消时不算「早盘弱」，原代码在 float32 下由舍入误差决定；
+- 原代码的价格是 float32，末几位不同。
+
+对账（2015–2021 年主板成分股，逐日截面排名相关的均值）：66 个里 64 个 ≥ 0.999。另外两个查清了，不是实现错误：
+
+- `rds_015` 是 0.949：它先用每天日内收益的截面标准差把最近 60 天分成高、低两组，再做截面排名。原代码的截面是文件里全部股票，这里只用当日有报价的
+  成分股，分组的日子随之改变。把原公式的两处截面也限制在这些成分股，399.9 万个值最大只差 0.0010。
+- `rds_041` 是 0.985：早盘先涨后跌正好回到原价时收益之和应为 0，原代码的 float32 会留下约 1e-7 的正负残差，算不算「弱」由舍入决定，这里一律不算。
+  把原公式里残差范围内的早盘也算作不弱，相差超过千分之一的值从 3.74% 降到 0.009%。
+
+半小时 K 线的日度字段（每根的收益、成交占比和午休跳空）由新的数据步骤 `rquant data build-half-hour-daily` 生成
+（`src/rquant/data/half_hour.py`，写到 `data/canonical/half_hour_daily/`），没有改 `data/minutes.py`，所以 hf_min 等因子库不用重建。
+
+| 列 | 来源名 | 来自 | 定义 |
+| --- | --- | --- | --- |
+| `rds_001` | `efficiency_10d_change` | v1 第 0 轮 | 日内价格效率（净涨跌除以路程）比 10 天前的变化 |
+| `rds_002` | `on_minus_intraday_spread_5d_change` | v1 第 1 轮 | （隔夜收益减日内收益）比 5 天前的变化 |
+| `rds_003` | `Overnight_Intraday_MA10_Diff` | v1 第 0 轮 | 10 日平均隔夜收益减 10 日平均日内收益 |
+| `rds_004` | `VolOpen30_IntradayRet_Corr5` | v1 第 0 轮 | 开盘 30 分钟成交占比与日内收益的 5 日相关 |
+| `rds_005` | `Efficiency_Skew10` | v1 第 0 轮 | 日内价格效率的 10 日偏度 |
+| `rds_006` | `CorrRetVol_Change5` | v1 第 0 轮 | 分钟收益与成交量的相关比 5 天前的变化 |
+| `rds_007` | `overnight_intraday_spread_5d` | v1 第 0 轮 | 5 日平均的（隔夜收益减日内收益） |
+| `rds_008` | `volume_weighted_return_asymmetry_10d` | v1 第 0 轮 | 10 日平均的（放量分钟收益减缩量分钟收益）除以当日波动 |
+| `rds_009` | `oi_spread_auction_interaction_20d` | v1 第 1 轮 | （隔夜减日内收益）的 20 日 z 分数乘开盘竞价成交占比的 20 日 z 分数 |
+| `rds_010` | `intraday_volume_bar_return_asymmetry_rank_zscore_20d` | v1 第 2 轮 | 放量三根减缩量三根半小时 K 线收益，先截面排名再取 20 日 z 分数 |
+| `rds_011` | `directional_volume_return_corr_diff_zscore_20d` | v1 第 2 轮 | （量与涨跌的相关减量与涨跌幅度的相关）的 20 日 z 分数 |
+| `rds_012` | `confirm_weighted_intraday_volbar_asym_ewma20` | v1 第 3 轮 | 放量减缩量半小时 K 线收益乘隔夜涨跌方向，20 日指数平均 |
+| `rds_013` | `mag_volume_confirmed_overnight_dispersion_rank_zscore_20d` | v1 第 5 轮 | 成交集中度乘隔夜涨跌幅度，取 10 日标准差的截面排名，再取 20 日 z 分数 |
+| `rds_014` | `jump_share_zscore_20d` | v1 第 8 轮 | 跳跃波动占比的 20 日 z 分数 |
+| `rds_015` | `intraday_dispersion_conditioned_reversal_rank_60d` | v1 第 10 轮 | 60 日内全市场分化大的日子与分化小的日子的平均日内收益之差 |
+| `rds_016` | `auction_close_open_share_diff_zscore_20d` | v1 第 14 轮 | （收盘竞价成交占比减开盘竞价成交占比）的 20 日 z 分数 |
+| `rds_017` | `pm_open30_ret_diff_zscore_20d` | v1 第 14 轮 | （下午收益减开盘 30 分钟收益）的 20 日 z 分数 |
+| `rds_018` | `intraday_price_range_ratio_zscore_20d` | v1 第 14 轮 | （最大减最小分钟收益）除以当日波动，再取 20 日 z 分数 |
+| `rds_019` | `20d_spearman_corr_absr_v_vol_hhi` | v2 第 6 轮 | 量与涨跌幅度的相关和成交集中度的 20 日秩相关 |
+| `rds_020` | `20d_beta_overnight_lag1_jump_share_csorth` | v2 第 7 轮 | 隔夜收益对前一天跳跃占比的 20 日 beta，减当天截面中位数 |
+| `rds_021` | `60d_rank_beta_overnight_lag1_jump_share_mktadj` | v2 第 8 轮 | 隔夜收益对前一天跳跃占比的 60 日秩 beta，减当天截面平均 |
+| `rds_022` | `20d_spearman_rskew_vol_hhi` | v2 第 11 轮 | 分钟收益偏度与成交集中度的 20 日秩相关 |
+| `rds_023` | `20d_corr_overnight_traded_share` | v2 第 12 轮 | 隔夜收益与有成交分钟占比的 20 日相关 |
+| `rds_024` | `20d_corr_sq_overnight_auction_open_share` | v2 第 13 轮 | 隔夜收益平方与开盘竞价成交占比的 20 日相关 |
+| `rds_025` | `5d_kurt_overnight_x_rank_illiq` | v2 第 14 轮 | 隔夜收益的 5 日峰度乘当天非流动性的截面排名 |
+| `rds_026` | `MaxBarRet_VolumeShare` | v3 第 0 轮 | 当天涨幅最大的半小时 K 线占全天成交量的比例 |
+| `rds_027` | `MinBarRet_VolumeShare` | v3 第 0 轮 | 当天跌幅最大的半小时 K 线占全天成交量的比例 |
+| `rds_028` | `Overnight_Magnitude_ExtremeBarSpread_10d` | v3 第 2 轮 | 隔夜涨跌幅度乘（涨最多与跌最多半小时的成交占比之差），10 日平均 |
+| `rds_029` | `OrderFlow_CorrDiff_10d` | v3 第 7 轮 | （量与收益的相关减量与价格的相关）的 10 日平均 |
+| `rds_030` | `TailRisk_SkewKurt_10d` | v3 第 7 轮 | 分钟收益偏度乘峰度的 10 日平均 |
+| `rds_031` | `OvernightVolShift_10d` | v3 第 8 轮 | 下午强于开盘时取正、否则取负，乘（开盘减收盘 30 分钟成交占比），10 日平均 |
+| `rds_032` | `IntradayVolumePatternAutocorr_10d` | v3 第 9 轮 | 今天与昨天半小时成交分布的相关，10 日平均 |
+| `rds_033` | `Overnight_Asym_IntradayDeviation_10d` | v3 第 10 轮 | 隔夜涨跌方向乘当天半小时走势偏离近 20 日典型走势的距离，10 日平均 |
+| `rds_034` | `CrossSec_LiqVol_FlowToxicity_10d` | v3 第 15 轮 | 单位波动非流动性的截面排名乘（量与涨跌幅度的相关减量价相关），10 日平均除以 60 日标准差 |
+| `rds_035` | `Overnight_Magnitude_HighLowVolReturn_LeadLag_10d` | v3 第 17 轮 | 前一天隔夜涨跌幅度乘当天放量减缩量分钟收益，10 日平均除以 60 日标准差 |
+| `rds_036` | `OvernightSign_DispersionRank_IntradayRet_20d` | v3 第 19 轮 | 隔夜方向乘隔夜幅度排名乘日内收益偏离截面中位数，20 日平均 |
+| `rds_037` | `elg_netbuy_ratio_5d` | v4 第 0 轮 | 5 日特大单净买入额除以 5 日成交额 |
+| `rds_038` | `ovn_sign_open_close_ratio_spread_10d` | v4 第 0 轮 | 开盘与收盘 30 分钟成交占比之比，10 日内高开日平均减低开日平均 |
+| `rds_039` | `elg_net_buy_amount_ratio` | v4 第 0 轮 | 当天特大单净买入额除以成交额 |
+| `rds_040` | `first_last_30min_ret_gap` | v4 第 0 轮 | 头两个半小时收益之和减最后两个半小时收益之和 |
+| `rds_041` | `elg_netbuy_morning_weak_5d_vol20` | v4 第 1 轮 | 早盘下跌日的特大单净买入占比，5 日累计除以 20 日波动率 |
+| `rds_042` | `vol_hhi_ma10_5d_chg_std20` | v4 第 2 轮 | 成交集中度 10 日均值的 5 日变化，除以 20 日标准差 |
+| `rds_043` | `smart_minus_retail_order_imbalance_5d_ma_zscore_20d` | v4 第 6 轮 | （大单加特大单净买入减中小单净买入）占成交额，5 日平均再取 20 日 z 分数 |
+| `rds_044` | `vol_conditioned_return_gap_10d_ma_zscore_20d` | v4 第 6 轮 | 放量减缩量分钟收益的 10 日平均，再取 20 日 z 分数 |
+| `rds_045` | `bar_vol_asym_5d_chg_zscore_20d` | v4 第 8 轮 | 放量减缩量半小时 K 线收益的 5 日变化，再取 20 日 z 分数 |
+| `rds_046` | `corr_pv_ma10_ma20_diff_zscore_20d` | v4 第 8 轮 | 分钟量价相关的 10 日均值减 20 日均值，再取 20 日 z 分数 |
+| `rds_047` | `intraday_residual_5d_ma_zscore_20d` | v4 第 16 轮 | 日内收益扣除市场部分后的 5 日平均，再取 20 日 z 分数 |
+| `rds_048` | `rank_avg_early_late_rv_gap_jump_5d_zscore_20d` | v4 第 19 轮 | （开盘减收盘 30 分钟收益）和跳跃占比两个截面排名的平均，5 日平均再取 20 日 z 分数 |
+| `rds_049` | `elg_net_ratio_10d` | v5 第 0 轮 | 10 日特大单净买入额除以 10 日成交额 |
+| `rds_050` | `volume_open_close_shift_5d` | v5 第 0 轮 | 5 日平均收盘 30 分钟成交占比减开盘 30 分钟成交占比 |
+| `rds_051` | `efficiency_rv_corr_10d` | v5 第 1 轮 | 日内价格效率与当日波动的 10 日相关 |
+| `rds_052` | `lhb_count_intensity_20d` | v5 第 3 轮 | 20 日龙虎榜上榜条数除以 20 日成交额 |
+| `rds_053` | `vol_hhi_trend_10d` | v5 第 4 轮 | 成交集中度近 5 日平均减再前 5 日平均 |
+| `rds_054` | `volume_lead_return_corr_10d` | v5 第 5 轮 | 半小时成交占比与下一个半小时收益的日内相关，10 日平均 |
+| `rds_055` | `large_minus_small_net_ratio_10d` | v5 第 6 轮 | 10 日（大单加特大单净买入减小单净买入）除以 10 日成交额 |
+| `rds_056` | `price_volume_corr_trend_5_10` | v5 第 7 轮 | 分钟量价相关的 5 日平均减 10 日平均 |
+| `rds_057` | `order_size_absnet_hhi_10d` | v5 第 9 轮 | 四类订单净买入绝对值的集中度，10 日平均 |
+| `rds_058` | `bar_vol_asym_trend_5_20` | v5 第 10 轮 | 放量减缩量半小时 K 线收益的 5 日平均减 20 日平均 |
+| `rds_059` | `lunch_overnight_gap_5d` | v5 第 11 轮 | 5 日平均午休跳空收益减 5 日平均隔夜收益 |
+| `rds_060` | `medium_net_ratio_10d` | v5 第 12 轮 | 10 日中单净买入额除以 10 日成交额 |
+| `rds_061` | `large_order_flow_skew_10d` | v5 第 14 轮 | 特大单净买入占成交额的 10 日偏度 |
+| `rds_062` | `large_order_flow_imbalance_10d` | v5 第 15 轮 | 特大单买卖不平衡（净买入除以买卖合计）的 10 日平均 |
+| `rds_063` | `intraday_bar_ret_dispersion_trend_5_20` | v5 第 15 轮 | 半小时收益日内离散度的 5 日平均减 20 日平均 |
+| `rds_064` | `jump_share_skew_10d` | v5 第 16 轮 | 跳跃波动占比的 10 日偏度 |
+| `rds_065` | `large_flow_highvol_ret_interact_10d` | v5 第 17 轮 | 特大单买卖不平衡乘放量减缩量分钟收益，10 日平均 |
+| `rds_066` | `margin_flow_intraday_vol_interact_10d` | v5 第 17 轮 | 融资买入额除以融资余额，乘放量减缩量半小时 K 线收益，10 日平均（非两融股票为 0） |
+
+`jq240_rdagent_screen` 是 jq240 233 列加这 66 列的 299 列并集。
+
+```powershell
+rquant data build-half-hour-daily          # 需要 data sync-minutes 已完成
+rquant --universe main factors build --factor-set rdagent_screen   # 还需要 build-minute-daily 和 sync-alt
+rquant --universe main factors validate --factor-set rdagent_screen
+rquant --universe main factors build --factor-set jq240_rdagent_screen   # 需要 main 的 jq240 已是最新
+```
+
+## RD-Agent 第五轮因子集 rdagent_v5
+
+RD-Agent 第五轮 `main_v5`（2026-12-21，按因子自身的 2019–2021 年 IC 和 Rank IC 采纳，`docs/rdagent.md` 1.6 节）里的 3 个因子，
+按 RD-Agent 写的 pandas 代码在 KunQuant 里重写，窗口和定义不改（原代码在本地 `runs/rdagent/main_v5/factors/`）。
+`overnight_intraday_gap_5d` 和 `up_down_share_diff_10d` 是那一轮采纳的；`lhb_count_intensity_20d` 在挖掘时被拒（挖掘按全部导出行算 IC，
+含 ST 和池外的日子），只看主板成分股时过了同一门槛。三个因子都是看过 2019–2021 和 2022 年以后的单因子 IC 之后才选的，
+所以**没有干净的样本外**，回测结果要按这一点打折。
+
+| 列 | 来源名 | 定义 |
+| --- | --- | --- |
+| `rda5_001` | `overnight_intraday_gap_5d` | 5 日平均隔夜对数收益（开盘比前一行收盘）减 5 日平均日内对数收益（收盘比开盘） |
+| `rda5_002` | `up_down_share_diff_10d` | 10 日平均的分钟上涨占比 `up_share` 减下跌方差占比 `down_share`（照原代码，两者口径不同） |
+| `rda5_003` | `lhb_count_intensity_20d` | 20 行内龙虎榜上榜次数（没上榜填 0）÷ 20 行成交额之和 |
+
+窗口：`rda5_001`、`rda5_003` 按日历行（停牌行是空的，窗口内必须全有值，和 RD-Agent 的 `daily_pv` 行相同）；
+`rda5_002` 只在有分钟统计的日子上前进（RD-Agent 的 `minute_daily` 只有这些行）。龙虎榜当天晚上公布，t 日的值在 t+1 开盘前已知。
+`jq240_rdagent_v5` 是 jq240 233 列加这 3 列的 236 列并集。
+5 个种子和 jq240 配对的回测（2026-12-22）没有证明有提升，见 `docs/PROJECT_STATUS.md` 第 7 节。
+
+```powershell
+rquant --universe main factors build --factor-set rdagent_v5
+rquant --universe main factors validate --factor-set rdagent_v5
+rquant --universe main factors build --factor-set jq240_rdagent_v5   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_rdagent_v5 --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```
+
+## 论文因子集 paper_alpha
+
+2026-12-22 用户要求「找找论文然后挖」。做法：只收在 A 股有公开实证、能用项目已有数据算、其他因子库没有的因子；
+34 列的清单和方向在看任何结果之前定死，不按收益挑。
+
+**数据**：不用新下载。`rquant data build-paper-minutes` 把已下载的 1 分钟线算成 12 个日内统计量（`data/canonical/paper_minutes/`，
+2016-07 起）；相关股票和涨跌停面板（`src/rquant/data/paper_panels.py`）在建库时现算，涨跌停价来自 `stk_limit`。
+
+**因子**（`src/rquant/factors/libraries/paper_alpha.py`，`ppr_001` 至 `ppr_034`）：
+
+| 列 | 定义 | 出处 |
+| --- | --- | --- |
+| 001–002 | 证券代码相邻的 10 只股票（上下各 5 只）的市值加权 10 日收益；及其对自身 10 日收益的截面残差 | [Chen、An、Wang、Yu，Attention Spillover（JF）](https://www.abfer.org/media/abfer-events-2021/annual-conference/papers-investment-finance/AC21P3051_Attention-Spillover-in-Asset-Pricing.pdf) |
+| 003–005 | 最相关的 50 只股票的收益 × beta 减自身收益，1、5、21 日 | [Fan、Chen 2025](https://www.sciencedirect.com/science/article/pii/S305070062500088X) |
+| 006 | 股价、市值、账面市值比最接近的 50 只股票的市值加权 21 日收益 | [He、Wang、Yu 2021](https://www.acem.sjtu.edu.cn/sffs/2021s/pdf/paper6.pdf) |
+| 007–010 | 20 日内收盘涨停、触板未封、收盘跌停的天数占比；120 日内触及涨停的天数占比 | [Zeng、Wang、Tang 2024](https://ideas.repec.org/a/eee/finlet/v60y2024ics1544612323011753.html)、[NBER w24014](https://www.nber.org/papers/w24014.pdf) |
+| 011 | 对「当天触及涨跌停的股票占比」的 beta 绝对值，120 日 | [Lin、Qiu、Zheng 2023](https://ideas.repec.org/a/eee/jbfina/v150y2023ics0378426623000432.html) |
+| 012–013 | 显著性理论收益 ST（20 日）及其 20 日变化 | [Sun、Wang、Zhu 2023](https://ideas.repec.org/a/eee/empfin/v70y2023icp38-61.html)、[Zhang 等 2024](https://ideas.repec.org/a/eee/pacfin/v85y2024ics0927538x24000702.html) |
+| 014–015 | 理想振幅；APM（隔夜对下午的残差差异） | [开源证券](https://finance.sina.com.cn/roll/2026-08-30/doc-iniqacxv2954294.shtml) |
+| 016 | 带方向的跳跃，20 日 | [Chao、Liu、Guo 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5542663/) |
+| 017–020 | 适度冒险：放量后的波动率、放量分钟的收益，离市场均值的距离，20 日均值和标准差 | [方正证券](https://bigquant.com/wiki/doc/tAscQQgcHR) |
+| 021–023 | 完整潮汐：成交量涨潮退潮的价格速度 | [方正证券](https://bigquant.com/wiki/doc/RAsVk6yDUx) |
+| 024–025 | 待著而救：大成交量分钟后的跟随成交 | [方正证券](https://www.foundersc.com/u/cms/www/ZX/20230708/a9e260d6b2fc4b4fb0c7737aa2b9a098.pdf) |
+| 026–027 | 孤雁出群：市场平静时分钟成交额和其他股票的相关性 | [方正证券](https://bigquant.com/wiki/doc/uJ2mq8I9A1) |
+| 028–030 | 朝没晨雾、午蔽古木、夜眠霜路：分钟收益对成交量增量的回归 | [方正证券](https://bigquant.com/wiki/doc/cZla0LBFld) |
+| 031–033 | 飞蛾扑火：分钟跳跃度及其修正振幅 | [方正证券](https://bigquant.com/square/paper/53c1205b-137f-4c92-b238-22cdfcba8d0d) |
+| 034 | 日内振幅切割，10 日 | [开源证券](https://www.fxbaogao.com/detail/4988549) |
+
+和原文不同的地方：003–005 原文用 60 个月的月收益找相关股票、只看一个月，这里用 250 个交易日、每月初重选，另加 1 日和 5 日；
+006 原文还用盈利和投资；011 的窗口和市场收益控制是自己定的；012–013 的公式（θ=0.1，δ=0.7）按 Cosemans–Frehen 的通行写法，
+没有读到原文；017–033 原文把几部分等权合成月度因子，这里分开给模型。分钟统计只用 9:31–14:57 的连续竞价。
+
+没做的想法和原因写在 `PAPER_ALPHA_SKIPPED`，例如隔夜和日内反转在 A 股没有预测力、新闻联动需要新闻数据、
+球队硬币等几个方正因子读不到原始公式。`jq240_paper_alpha` 是 jq240 233 列加 paper_alpha 34 列的并集。
+
+```powershell
+rquant data build-paper-minutes --workers 8
+rquant --universe main factors build --factor-set paper_alpha
+rquant --universe main factors validate --factor-set paper_alpha
+rquant --universe main factors evaluate --factor-set paper_alpha --horizon 1d
+rquant --universe main factors build --factor-set jq240_paper_alpha   # 需要 main 的 jq240 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha --first-year 2015 --through 2026-12-08
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```
+
+## 论文因子集 paper_alpha2
+
+2026-12-22 用户要求先尽量找全 2020 年以后关于中国股票的因子论文，再从里面挖。检索约 6400 条记录，初筛 723 篇、重点看 273 篇，
+从中取「A 股有实证、只用项目已有的日频数据、jq240 和 paper_alpha 里没有」的 23 列。清单在算出任何一列之前定死，不按收益挑。
+
+**因子**（`src/rquant/factors/libraries/paper_alpha2.py`，`pp2_001` 至 `pp2_023`，不需要新数据）：
+
+| 列 | 定义 | 出处 |
+| --- | --- | --- |
+| 001–002 | 20 日平均日内收益（收盘比开盘）、平均隔夜收益（开盘比前收） | [日内反转 2023](https://doi.org/10.1016/j.bir.2023.01.002)、[隔夜情绪 2021](https://doi.org/10.1016/j.iref.2021.06.003) |
+| 003–004 | 过去 240 日去掉最近 20 日的日内收益、隔夜收益 | [白颢睿、吴辉航、柯岩 2020](https://doi.org/10.16538/j.cnki.jfe.2020.04.010)、[隔夜趋势 2024](https://doi.org/10.1016/j.jedc.2024.104997) |
+| 005 | 20 日内低开高走（隔夜跌、日内涨）的天数占比 | 王婉菁、张兵、朱红兵，经济学报 2022 |
+| 006 | 12-1 动量，剔除触及涨停的日子 | [涨停修正动量 2022](https://doi.org/10.1016/j.econmod.2022.105910) |
+| 007 | 近 60 个交易日里，和下一交易日同一星期几的平均收益 | [同星期动量 2026](https://doi.org/10.1016/j.iref.2026.105819) |
+| 008 | 换手率和时间先后的相关系数，60 日 | [换手顺序 2024](https://doi.org/10.1016/j.irfa.2024.103518) |
+| 009 | 换手率加权的 20 日平均收益 | 源达证券 2026-09-30 |
+| 010 | 20 日收益相对行业均值的显著性偏离（带方向） | [Salience and return reversals 2025](https://doi.org/10.1016/j.pacfin.2025.103037) |
+| 011–012 | 后悔值：行业内、同市值组（20 组）内最高的 20 日收益减自身 | [Regret to reward 2025](https://doi.org/10.1016/j.gfj.2025.101205) |
+| 013 | 前景理论值（250 个日收益，减市场均值） | [Prospect theory 2026](https://doi.org/10.1016/j.bir.2026.100845) |
+| 014 | 20 日内最大的 CH-3 残差收益（60 日回归） | [IMAX 2025](https://doi.org/10.1080/00036846.2025.2584716) |
+| 015 | 250 日里最差 5% 的日收益均值 | [左尾风险 2026](https://doi.org/10.1080/1540496x.2026.2777597) |
+| 016 | 高于均值 1 个标准差的天数占比减低于的占比，250 日 | [收益不对称 2022](https://doi.org/10.1016/j.pacfin.2022.101757) |
+| 017 | 12 种 beta 估计的标准差 | [beta 离散度 2022](https://doi.org/10.1016/j.iref.2022.02.025) |
+| 018–022 | 账面市值比、销售市值比、换手、波动率、非流动性对自身 250 日均值的对数偏离 | 杨琳、戈舒怡、李少然，北京大学工作论文 C-2025-12-1 |
+| 023 | 账面市值比的 20 日变化 | 风险感知因子，计量经济学报 2025 |
+
+和原文不同的地方：论文多为月频排序，这里全部是日频滚动窗口；多数英文论文只读到摘要，窗口和细节是自己定的（007、008、010、011–012、
+013、014 尤其如此）；017 原文用 27 种估计，这里 12 种（60/120/250 日 × 日和 5 日收益 × 等权和市值加权市场）；010 原文可能不带方向。
+
+**结果**（2026-12-22）：5 个种子平均，2022 年以后和 `jq240_paper_alpha` 一样（29.1%/0.93，日收益差 NW t -0.02），没有通过事先定的标准，不加。
+口径和 run id 见 `docs/PROJECT_STATUS.md` 第 3 节。
+
+`jq240_paper_alpha2_dedup`（282 列，2026-12-23 用户要求）：并集里去掉和 jq240 或 paper_alpha 某列平均秩相关绝对值 ≥ 0.80 的 8 列
+（001、002、009、010、014、018、020、023），剩 15 列。只看相关性，不看收益。
+结果：2022 年以后 30.3%/0.96，同种子年化差 1/5 为正，日收益差 NW t 0.34，也没有通过，不加。
+
+`jq240_paper_alpha2_ic`（276 列，2026-12-23 用户要求）：并集里 paper_alpha2 只留过了 RD-Agent 粗筛（`docs/rdagent.md` 1.6 节）的 9 列：
+005、006、007、011、012、013、017、019、022。没过的 14 列里 11 列和旧列相关 ≥ 0.7，003、004、016 的 Rank IC 不到 0.01。
+这套挑选用了 2015 至 2021 年的收益，只有 2022 年以后算样本外；而 2022 年以后的数据已经在前两个并集上看过，通过了也要打折扣。
+结果：2022 年以后 29.9%/0.95，同种子年化差 2/5 为正，日收益差 NW t 0.22，也没有通过，不加。
+
+没做的想法和原因写在 `PAPER_ALPHA2_SKIPPED`，例如合同负债要重新同步财报字段、分析师和新闻联动没有数据、模糊厌恶两篇论文方向相反。
+`jq240_paper_alpha2` 是 jq240 233 列、paper_alpha 34 列和 paper_alpha2 23 列的并集，和 `jq240_paper_alpha` 比，看第二批有没有增量。
+
+```powershell
+rquant --universe main factors build --factor-set paper_alpha2
+rquant --universe main factors validate --factor-set paper_alpha2
+rquant --universe main factors build --factor-set jq240_paper_alpha2   # 需要 main 的 jq240 和 paper_alpha 已是最新
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha2 --first-year 2015 --through 2026-12-08 --seed 42
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
+```

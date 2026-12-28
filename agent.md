@@ -86,6 +86,7 @@ Tushare token 只能来自环境变量 `TUSHARE_TOKEN`。不得把 token 写入�
 - `trading/`：粘贴进券商客户端的实盘策略和生成脚本（`trading/ptrade/` 在用，`trading/qmt/` 含 PTrade 共用的构建脚本、
   模型和打分代码），见 `trading/README.md`；不属于 `rquant` 包；
 - `scripts/analysis/`：从已保存的 run 做分析的脚本；`scripts/factor_selection/`：生成选择型因子集成员的脚本；
+  `scripts/ops/`：台式机上的任务队列（`docs/job-queue.md`）；
 - `live/`（本地，不进 git）：交给用户实盘的文件（`LIVE_DRY_RUN = False`）；`reports/`（本地，不进 git）：零散笔记；
 - `runs/factors-evaluate/<run-id>/`：因子评估运行清单、日志和评估产物；
 - `runs/walk-forward/<run-id>/`：滚动训练运行清单、日志、预测、回测与报告产物；
@@ -153,8 +154,8 @@ git worktree 只建在 `.claude/worktrees/<名字>/`，不得在项目根目录�
   `a101_101`，GTJA191 当前为 `gtja_001` 至 `gtja_191` 中除 `gtja_030` 外的 190 列，Alpha360 为
   `a360_001` 至 `a360_360` 的 360 列；不得暴露上游原始名称。Alpha360 是六组归一化 OHLC、VWAP 与成交量字段
   各取 60 个滞后期，不是 360 条手工设计信号；
-- 当前注册表共有 1788 个可构建因子：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
-  `qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`。原先拼接 Alpha158 与 Alpha101 的 `combined` 因子集已按用户要求移除；若要组合多个库，
+- 当前注册表共有 1914 个可构建因子：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
+  `qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`paper_alpha=34`、`rdagent_v5=3`、`rdagent_screen=66`、`paper_alpha2=23`。原先拼接 Alpha158 与 Alpha101 的 `combined` 因子集已按用户要求移除；若要组合多个库，
   应注册一个新的、名称稳定的因子集；
 - `oap_jq_cnc` 是唯一的选择型因子集，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（当前 254 列）：oap、jq240、
   china_chars 的 484 个因子用同一个 sh_main 全期秩相关矩阵按 0.8 去重，同类里按覆盖率、再按因子库顺序留，不用收益信息；
@@ -205,6 +206,22 @@ git worktree 只建在 `.claude/worktrees/<名字>/`，不得在项目根目录�
   Tushare 业绩预告、快报、股东户数、增减持、回购、解禁、质押、大宗交易、龙虎榜机构席位、北向持股（2015 年起），
   `rquant.data.event_panels.event_panels` 按公布日放进面板（北向次日、质押周末后 5 个交易日）。清单在回测之前定死，不按收益挑。
   `jq240_event_alpha` 是 jq240 与 event_alpha 全部列的并集。`tests/test_event_alpha.py` 用手算值、pandas 定义和截断数据重算验证；
+- `paper_alpha` 列名为 `ppr_001` 至 `ppr_034`，来源名如 `code_nb_10`、`peer_gap_5`、`tide_strong_20`；先由
+  `rquant data build-paper-minutes` 把已下载的 1 分钟线算成 12 个日内统计量（`rquant.data.paper_minutes`，写在
+  `data/canonical/paper_minutes/`，和 `minute_daily` 分开），相关股票和涨跌停面板在 `rquant.data.paper_panels`。清单在看任何结果之前
+  定死，没做的想法和原因在 `PAPER_ALPHA_SKIPPED`。`jq240_paper_alpha` 是 jq240 与 paper_alpha 全部列的并集。
+  `tests/test_paper_alpha.py`、`tests/test_paper_minutes.py` 用直接定义和截断数据重算验证；
+- `paper_alpha2` 列名为 `pp2_001` 至 `pp2_023`，来源名如 `overnight_mom_240`、`turn_order_60`、`dev_bp`；只用日线、`daily_basic`、
+  `stk_limit` 和 CH-3 因子收益，不需要新数据。清单在看任何结果之前定死，没做的想法和原因在 `PAPER_ALPHA2_SKIPPED`。
+  `jq240_paper_alpha2` 是 jq240、paper_alpha 与 paper_alpha2 全部列的并集。`tests/test_paper_alpha2.py` 用直接定义和截断数据重算验证；
+- `rdagent_v5` 列名为 `rda5_001` 至 `rda5_003`：RD-Agent 第五轮 `main_v5` 的 3 个因子（隔夜减日内收益 5 日均值、分钟上涨占比减下跌方差占比
+  10 日均值、20 日龙虎榜上榜次数除以成交额），按 RD-Agent 的 pandas 代码重写，窗口不改；读标准日线、`minute_daily` 和 `top_list`。
+  三个因子是看过 2019–2021 和 2022 年以后单因子 IC 后选的，没有干净的样本外。`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。
+  `tests/test_rdagent_v5.py` 用 pandas 原定义和截断数据重算验证；
+- `rdagent_screen` 列名为 `rds_001` 至 `rds_066`：RD-Agent 五轮的 268 份因子代码按粗筛规则重筛后通过的 66 个，名单 2026-12-23 定死，按
+  2015–2021 年单因子 IC 挑，只有 2022 年以后算样本外。读标准日线、`minute_daily`、资金流、融资、龙虎榜和半小时 K 线日度字段
+  （先运行 `rquant data build-half-hour-daily`）。`jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。
+  `tests/test_rdagent_screen.py` 用 pandas 原定义和截断数据重算验证；
 - `gtja_030` 虽保留完整公式实现，但在获得可审计的逐日 `mkt`、`smb`、`hml` 风格收益前必须排除在
   `gtja191` 构建目录外；不得用常数、横截面均值或未来数据伪造这些输入；
 - `gtja_075`、`gtja_149`、`gtja_181`、`gtja_182` 依赖 `data/canonical/reference/index_daily.parquet`
@@ -254,8 +271,8 @@ python -m ruff check src tests
 python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); print(len(c.specs)); print({s: len(c.select(s)) for s in c.factor_sets()})"
 ```
 
-当前预期为唯一目录（unique catalog）`1788`，各因子集依次为 `qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
-`qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`、`jq240_event_alpha=252`。还需运行对应后端的数值基准与执行测试，不能只验证目录名称。
+当前预期为唯一目录（unique catalog）`1914`，各因子集依次为 `qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
+`qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`paper_alpha=34`、`rdagent_v5=3`、`rdagent_screen=66`、`paper_alpha2=23`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`、`jq240_event_alpha=252`、`jq240_paper_alpha=267`、`jq240_rdagent_v5=236`、`jq240_rdagent_screen=299`、`jq240_paper_alpha2=290`、`jq240_paper_alpha2_dedup=282`、`jq240_paper_alpha2_ic=276`。还需运行对应后端的数值基准与执行测试，不能只验证目录名称。
 
 复用既有因子库前，还要显式比较清单中的实现指纹与当前引擎指纹；`factors validate` 对分区、目录和
 标准数据的校验不代替这一步：
@@ -327,6 +344,9 @@ rquant --universe main factors validate --factor-set alt_flow
 rquant data sync-events --through 2026-12-08
 rquant --universe main factors build --factor-set event_alpha
 rquant --universe main factors validate --factor-set event_alpha
+rquant data build-half-hour-daily
+rquant --universe main factors build --factor-set rdagent_screen
+rquant --universe main factors validate --factor-set rdagent_screen
 rquant --universe sh_main factors build --factor-set oap_jq_cnc
 rquant --universe sh_main factors validate --factor-set oap_jq_cnc
 rquant walk-forward --model lgb --horizon 1d --factor-set jq240

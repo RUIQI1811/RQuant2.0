@@ -11,6 +11,7 @@ UNIVERSE_LABELS = {
     "csi300": "CSI300",
     "main": "Shanghai/Shenzhen main-board (no ST, no first 60 trading days)",
     "sh_main": "Shanghai main-board (no ST, no first 60 trading days)",
+    "a_share": "main board, ChiNext and STAR (no ST, no first 60 trading days)",
     "all": "all A-share",
 }
 

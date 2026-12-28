@@ -201,6 +201,7 @@ class DataPipelineTests(unittest.TestCase):
         self.assertEqual("SZ000001\t2020-01-02\t2020-01-02\n", main)
         # Both fixture stocks are in Shenzhen.
         self.assertEqual("", (self.qlib / "instruments" / "sh_main.txt").read_text(encoding="utf-8"))
+        self.assertEqual(main, (self.qlib / "instruments" / "a_share.txt").read_text(encoding="utf-8"))
 
     def test_canonical_without_name_history_leaves_st_unknown(self) -> None:
         from rquant.universe import universe_mask

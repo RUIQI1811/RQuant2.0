@@ -39,6 +39,31 @@ class RunManifestTests(unittest.TestCase):
             self.assertEqual("2010-01-01", manifest["config"]["data"]["formal_start"])
             self.assertEqual(64, len(manifest["config_fingerprint"]))
 
+    # Break caught: resuming into a run of other data, or into one that is complete, or losing its identity.
+    def test_an_interrupted_run_is_continued_only_by_the_same_command_config_and_inputs(self) -> None:
+        def start(command: str = "walk", config: int = 1, data: str = "a") -> RunContext:
+            run = RunContext(temporary, ["rquant", command], {"seed": config})
+            run.add_input("data", data)
+            return run
+
+        with tempfile.TemporaryDirectory() as temporary:
+            cut = start()
+            self.assertFalse(start().continue_interrupted())  # nothing finished in it yet
+            (cut.directory / "year=2015").mkdir()
+            (cut.directory / "year=2015" / "window.json").write_text("{}", encoding="utf-8")
+            for other in (start(command="report"), start(config=2), start(data="b")):
+                self.assertFalse(other.continue_interrupted())
+                self.assertTrue(other.directory.is_dir())
+
+            again = start()
+            dropped = again.directory
+            self.assertTrue(again.continue_interrupted())
+            self.assertFalse(dropped.exists())
+            self.assertEqual((cut.run_id, cut.directory), (again.run_id, again.directory))
+            again.complete()
+            self.assertEqual("complete", json.loads(cut.manifest_path.read_text(encoding="utf-8"))["status"])
+            self.assertFalse(start().continue_interrupted())
+
 
 if __name__ == "__main__":
     unittest.main()

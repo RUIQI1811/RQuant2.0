@@ -159,6 +159,46 @@ class WalkForwardTests(unittest.TestCase):
         )
         self.assertTrue((run_directory / "mlruns").is_dir())
 
+    # Break caught: a resumed run that trains finished years again, keeps a half-written year, or predicts differently.
+    def test_an_interrupted_run_continues_from_its_last_finished_year(self) -> None:
+        from unittest.mock import patch
+
+        import pandas as pd
+
+        from rquant.workflow import trainer
+        from rquant.workflow.runner import RollingWorkflowRunner
+
+        def run(name: str) -> dict:  # type: ignore[type-arg]
+            (self.root / name).mkdir(exist_ok=True)
+            runner = RollingWorkflowRunner(
+                qlib_root=self.qlib_root, factor_root=self.factor_root, run_directory=self.root / name, workflow="lgb",
+                horizon="1d", factor_set="wq_alpha101", seed=7, train_years=1, validation_months=6,
+                formal_start_year=2019, universe="all",
+            )
+            runner.template["model"]["kwargs"].update(num_boost_round=20, num_threads=1)
+            return runner.run(first_year=2020, last_year=2021, through=date(2021, 12, 20))
+
+        whole = run("run-whole")
+        write_window = trainer._write_window
+
+        def die_while_writing_2021(directory: Path, *args: object, **kwargs: object) -> None:
+            if directory.name == "year=2021":
+                directory.mkdir()
+                raise OSError("the machine went away")
+            write_window(directory, *args, **kwargs)
+
+        with patch.object(trainer, "_write_window", die_while_writing_2021), self.assertRaises(OSError):
+            run("run-cut")
+        finished = (self.root / "run-cut" / "year=2020" / "window.json").read_bytes()
+        with patch.object(trainer, "fit_task", wraps=trainer.fit_task) as fit:
+            resumed = run("run-cut")
+        self.assertEqual(2, fit.call_count)  # the inner split and the refit of 2021 only
+        self.assertEqual(finished, (self.root / "run-cut" / "year=2020" / "window.json").read_bytes())
+        self.assertEqual([2020, 2021], [window["prediction_year"] for window in resumed["windows"]])
+        self.assertEqual(whole["prediction_rows"], resumed["prediction_rows"])
+        pd.testing.assert_frame_equal(
+            *(pd.read_parquet(self.root / name / "predictions.parquet") for name in ("run-whole", "run-cut"))
+        )
 
     # Break caught: quarterly windows whose tasks lose their label, share a recorder or run directory, or whose merged
     # predictions skip or repeat a quarter.
