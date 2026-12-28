@@ -129,10 +129,14 @@ def _sigmoid(value):
     return 1.0 / (1.0 + np.exp(-value))
 
 
-def _no_limit():
-    import contextlib
+class _no_limit(object):
+    """A context manager that does nothing (contextlib's own is one more import for PTrade's check to refuse)."""
 
-    return contextlib.nullcontext()
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
 
 
 def gru_products():
