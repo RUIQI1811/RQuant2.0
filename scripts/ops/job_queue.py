@@ -34,7 +34,7 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -407,7 +407,7 @@ def add(root: Path, *, name: str, mem_gb: float, gpu: bool, argv: list[str], cwd
     program = shutil.which(argv[0], path=env.get("PATH"))
     if program is None:
         raise SystemExit(f"Command not found: {argv[0]}")
-    added = datetime.now(timezone.utc)
+    added = datetime.now(UTC)
     # Older ids stop at the second ("-" sorts before "."), so they still come before new ones of the same second.
     job_id = f"{added:%Y%m%dT%H%M%S.%f}-{uuid.uuid4().hex[:4]}-{name}"
     directory = root / job_id
@@ -416,7 +416,7 @@ def add(root: Path, *, name: str, mem_gb: float, gpu: bool, argv: list[str], cwd
         "name": name, "mem_gb": mem_gb, "gpu": gpu, "argv": [os.path.abspath(program), *argv[1:]],
         "cwd": str(cwd.resolve()), "env": env,
     })
-    while datetime.now(timezone.utc) == added:  # the Windows clock may stand still for 16 ms: the next id has to be later
+    while datetime.now(UTC) == added:  # the Windows clock may stand still for 16 ms: the next id has to be later
         time.sleep(0.001)
     return job_id
 
