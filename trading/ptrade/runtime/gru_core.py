@@ -7,7 +7,7 @@ GRU_BARS = 48
 GRU_MINUTES_PER_BAR = 5
 GRU_ACTIVITY_DAYS = 20
 GRU_FIELDS = ["open", "high", "low", "close", "volume", "money"]
-GRU_LAST_MINUTE = 14 * 60 + 59  # a finished session's bars reach it, whether labelled by their start or their end
+GRU_LAST_MINUTE = 15 * 60  # the end of a finished session's last bar (gru_end_labels)
 GRU_CHUNK = 100  # stocks per get_price call for the minute bars
 GRU_ROWS = 1024  # stocks per numpy forward block
 
@@ -129,10 +129,55 @@ def _sigmoid(value):
     return 1.0 / (1.0 + np.exp(-value))
 
 
-def gru_forward(x, params):
+def _no_limit():
+    import contextlib
+
+    return contextlib.nullcontext()
+
+
+def gru_products():
+    """{name: (product of two matrices, context manager to run it in)}: the ways to multiply this Python offers."""
+    ways = {"matmul": (np.matmul, _no_limit),
+            "einsum": (lambda a, b: np.einsum("ij,jk->ik", a, b), _no_limit)}
+    try:
+        from scipy.linalg.blas import sgemm
+
+        ways["sgemm"] = (lambda a, b: sgemm(1.0, b.T, a.T).T, _no_limit)
+    except Exception:
+        pass
+    try:
+        from sklearn.utils.fixes import threadpool_limits
+
+        ways["matmul_1_thread"] = (np.matmul, lambda: threadpool_limits(limits=1))
+    except Exception:
+        pass
+    return ways
+
+
+def gru_fastest(rows, inner, columns, log=print):
+    """The fastest of gru_products on matrices of the GRU's size, timed here once. PTrade's plain product took about
+    6 seconds instead of 0.05 (2026-12-22: 2,621 seconds for three seeds)."""
+    a, b = np.full((rows, inner), 0.5, dtype=np.float32), np.full((inner, columns), 0.5, dtype=np.float32)
+    ways, times = gru_products(), {}
+    for name, (product, limit) in ways.items():
+        try:
+            with limit():
+                product(a[:8], b)  # the libraries' own start-up
+                began = time.time()
+                product(a, b)
+                times[name] = time.time() - began
+        except Exception as exc:
+            log("gru.product_error", "%s: %s: %s" % (name, type(exc).__name__, exc))
+    best = min(times, key=times.get)
+    log("gru.products", "%s; using %s" % (
+        ", ".join("%s %.0f ms" % (name, 1000 * times[name]) for name in sorted(times)), best))
+    return ways[best]
+
+
+def gru_forward(x, params, product=np.matmul):
     """One seed's scores of standardized inputs ``x`` (rows, GRU_BARS, features): torch.nn.GRU (gates r, z, n), the
     last hidden state, then the linear layers with ReLU between them (dropout is off when scoring)."""
-    w_in, w_h = params["gru.weight_ih_l0"].T, params["gru.weight_hh_l0"].T
+    w_in, w_h = (np.ascontiguousarray(params["gru.weight_%s_l0" % name].T) for name in ("ih", "hh"))
     b_in, b_h = params["gru.bias_ih_l0"], params["gru.bias_hh_l0"]
     hidden = w_h.shape[0]
     layers = sorted(int(name.split(".")[1]) for name in params if name.startswith("head.") and name.endswith(".weight"))
@@ -141,26 +186,29 @@ def gru_forward(x, params):
         block = x[first:first + GRU_ROWS]
         state = np.zeros((len(block), hidden), dtype=np.float32)
         for step in range(block.shape[1]):
-            gi = block[:, step] @ w_in + b_in
-            gh = state @ w_h + b_h
+            gi = product(block[:, step], w_in) + b_in
+            gh = product(state, w_h) + b_h
             reset = _sigmoid(gi[:, :hidden] + gh[:, :hidden])
             update = _sigmoid(gi[:, hidden:2 * hidden] + gh[:, hidden:2 * hidden])
             new = np.tanh(gi[:, 2 * hidden:] + reset * gh[:, 2 * hidden:])
             state = (1.0 - update) * new + update * state
         value = state
         for position, index in enumerate(layers):
-            value = value @ params["head.%d.weight" % index].T + params["head.%d.bias" % index]
+            value = product(value, params["head.%d.weight" % index].T) + params["head.%d.bias" % index]
             if position < len(layers) - 1:
                 value = np.maximum(value, 0.0)
         out[first:first + len(block)] = value[:, 0]
     return out
 
 
-def gru_scores(model, features, clip=5.0):
+def gru_scores(model, features, clip=5.0, log=print):
     """The seeds' mean score of raw features: standardized with the training mean and std, clipped to +-clip."""
     decoded = gru_models(model)
     x = np.clip((features - decoded["mean"]) / decoded["std"], -clip, clip).astype(np.float32)
-    return np.mean([gru_forward(x, params) for params in decoded["seeds"]], axis=0)
+    hidden = decoded["seeds"][0]["gru.weight_hh_l0"].shape[1]
+    product, limit = gru_fastest(min(len(x), GRU_ROWS), hidden, 3 * hidden, log)
+    with limit():
+        return np.mean([gru_forward(x, params, product) for params in decoded["seeds"]], axis=0)
 
 
 def gru_minute_frames(data, day):
@@ -185,8 +233,28 @@ def gru_minute_frames(data, day):
     return out
 
 
+def gru_end_labels(minutes):
+    """``minutes`` ({code: (minutes, ...)}) with every bar labelled by the minute it ends, as Tushare's are.
+
+    A session's bars labelled by their start run 09:30-11:29 and 13:00-14:59, by their end 09:31-11:30 and
+    13:01-15:00: only the first have one at 13:00, only the second one at 11:30."""
+    at = lambda minute: sum(1 for bars in minutes.values() if (np.asarray(bars[0]) == minute).any())  # noqa: E731
+    if at(13 * 60) <= at(11 * 60 + 30):
+        return minutes
+    return dict((code, (np.minimum(bars[0] + 1, GRU_LAST_MINUTE),) + tuple(bars[1:]))
+                for code, bars in minutes.items())
+
+
+def gru_label_counts(minutes):
+    """How many stocks have a bar at each of the minutes that tell the two labellings apart."""
+    marks = (570, 571, 689, 690, 780, 781, 899, 900)
+    seen = [set(np.asarray(bars[0]).tolist()) for bars in minutes.values()]
+    return " ".join("%02d%02d:%d" % (at // 60, at % 60, sum(1 for stock in seen if at in stock)) for at in marks)
+
+
 def fetch_session_minutes(codes, day, log=print):
-    """The 1-minute bars of ``day`` (YYYYMMDD) for ``codes`` from get_price, in chunks of GRU_CHUNK."""
+    """The 1-minute bars of ``day`` (YYYYMMDD) for ``codes`` from get_price, in chunks of GRU_CHUNK, labelled by the
+    minute they end."""
     began, out = time.time(), {}
     for first in range(0, len(codes), GRU_CHUNK):
         chunk = codes[first:first + GRU_CHUNK]
@@ -195,7 +263,8 @@ def fetch_session_minutes(codes, day, log=print):
         out.update(gru_minute_frames(data, day))
     log("gru.minutes", "%d of %d stocks with minute bars of %s in %.1fs" % (len(out), len(codes), day,
                                                                         time.time() - began))
-    return out
+    log("gru.minute_labels", gru_label_counts(out))
+    return gru_end_labels(out)
 
 
 def gru_finished(minutes, codes):
@@ -221,7 +290,7 @@ def gru_day_scores(model, inputs, date, minutes, log=print):
     bars = np.stack(bars)
     features = gru_features(bars, gru_prior_amount(inputs["amount"], date, kept))
     began = time.time()
-    scores = pd.Series(gru_scores(model, features), index=kept, dtype=float)
+    scores = pd.Series(gru_scores(model, features, log=log), index=kept, dtype=float)
     log("gru.scored", "%d of %d universe members, %d seeds, %.1fs" % (len(kept), len(codes), len(model["seeds"]),
                                                                     time.time() - began))
     return scores

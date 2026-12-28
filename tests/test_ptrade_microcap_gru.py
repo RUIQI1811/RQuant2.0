@@ -102,6 +102,76 @@ class BarsTest(unittest.TestCase):
         np.testing.assert_array_equal(frames["600000.SS"][4], [2.0, 3.0])
 
 
+def start_labelled(minutes: dict) -> dict:
+    """240 bars a day labelled by the minute they start, the opening auction inside the first one."""
+    out = {}
+    for code, (clock, opens, highs, lows, closes, volumes, amounts) in minutes.items():
+        first = [column[1:].copy() for column in (opens, highs, lows, closes, volumes, amounts)]
+        first[0][0], first[1][0], first[2][0] = opens[0], max(highs[:2]), min(lows[:2])
+        first[4][0], first[5][0] = volumes[:2].sum(), amounts[:2].sum()
+        out[code] = (clock[1:] - 1, *first)
+    return out
+
+
+class LabelTest(unittest.TestCase):
+    def test_bars_labelled_by_their_start_give_the_same_five_minute_bars(self):
+        frame, _ = market()
+        functions = core()
+        minutes = ptrade_minutes(frame)
+        moved = functions["gru_end_labels"](start_labelled(minutes))
+        for code in minutes:
+            np.testing.assert_allclose(functions["gru_stock_bars"](*moved[code], pre_close=10.0),
+                                       functions["gru_stock_bars"](*minutes[code], pre_close=10.0), rtol=1e-6)
+
+    def test_bars_labelled_by_their_end_stay(self):
+        functions = core()
+        minutes = ptrade_minutes(market()[0])
+        self.assertIs(functions["gru_end_labels"](minutes), minutes)
+
+    def test_a_session_without_its_last_bar_is_not_finished(self):
+        functions = core()
+        minutes = ptrade_minutes(market(stocks=2)[0])
+        cut = {code: tuple(column[:-1] for column in bars) for code, bars in minutes.items()}
+        self.assertEqual(2, functions["gru_finished"](minutes, list(minutes)))
+        self.assertEqual(0, functions["gru_finished"](cut, list(cut)))
+        self.assertEqual(2, functions["gru_finished"](functions["gru_end_labels"](start_labelled(minutes)),
+                                                      list(minutes)))
+
+
+class ProductTest(unittest.TestCase):
+    def test_every_product_gives_the_same_scores(self):
+        functions = core()
+        model = tiny_gru()
+        x = np.random.default_rng(5).normal(size=(40, 48, 9)).astype(np.float32)
+        params = functions["gru_models"](model)["seeds"][0]
+        expected = functions["gru_forward"](x, params)
+        ways = functions["gru_products"]()
+        self.assertLessEqual({"matmul", "einsum"}, set(ways))
+        for name, (product, limit) in ways.items():
+            with self.subTest(name), limit():
+                np.testing.assert_allclose(functions["gru_forward"](x, params, product), expected, atol=1e-5)
+
+    def test_the_fastest_product_is_used_and_a_broken_one_skipped(self):
+        import time
+
+        functions = core()
+        plain = functions["_no_limit"]
+
+        def slow(a, b):
+            time.sleep(0.05)
+            return a @ b
+
+        def broken(a, b):
+            raise RuntimeError("no")
+
+        functions["gru_products"] = lambda: {"slow": (slow, plain), "broken": (broken, plain),
+                                             "quick": (np.matmul, plain)}
+        lines = []
+        product, _ = functions["gru_fastest"](16, 4, 12, lambda key, value="": lines.append(f"{key}={value}"))
+        self.assertIs(product, np.matmul)
+        self.assertTrue(lines[-1].endswith("using quick"), lines)
+
+
 class FeaturesTest(unittest.TestCase):
     def test_features_match_day_features(self):
         frame, pre = market()

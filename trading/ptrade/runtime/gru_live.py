@@ -49,7 +49,7 @@ def collected_minutes(day):
         minutes = sorted(rows)
         fields = np.asarray([rows[minute] for minute in minutes], dtype=float)
         out[code] = (np.asarray(minutes, dtype=np.int64),) + tuple(fields[:, index] for index in range(len(GRU_FIELDS)))
-    return out
+    return gru_end_labels(out)
 
 
 def plan_scores(inputs, last, clock):
