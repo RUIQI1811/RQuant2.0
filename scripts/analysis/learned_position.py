@@ -3,7 +3,7 @@
 Usage (project root, rquant environment with torch; needs the files of ``dynamic_position.py`` and
 ``runs/rules/market-timing/fetch_world.py`` first):
 
-    python scripts/analysis/learned_position.py selfcheck          # do the networks learn planted patterns, a minute
+    python scripts/analysis/learned_position.py selfcheck          # do the networks learn planted patterns, 2 minutes
     python scripts/analysis/learned_position.py train --root .     # CPU, resumable, 2 processes of 8 threads, 3 GB each
     python scripts/analysis/learned_position.py test --root .
 
