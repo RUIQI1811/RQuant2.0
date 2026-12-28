@@ -123,3 +123,15 @@ def test_train_writes_every_method_and_seed(market, monkeypatch):
     assert json.loads((runs / "screen-t-gate-s43" / "walk_forward.json").read_text())["seed"] == 43
     assert not list(out.glob("scratch-*"))
     assert len(json.loads((runs / "screen-t-gate-s42" / "windows" / "2022.json").read_text())["features"]) == 5
+
+
+# Break caught: a statistics year that failed is skipped, and the methods choose from fewer years without saying so.
+def test_select_stops_when_a_statistics_year_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(cm, "STORES", tuple(sorted({key.split(":")[0] for key in KEYS})))
+    stats = tmp_path / "runs" / "factor_screen" / "t" / "stats"
+    for year in (2019, 2021):
+        (stats / f"year={year}").mkdir(parents=True)
+        (stats / f"year={year}" / "done.json").write_text("{}")
+    (stats / "columns.json").write_text(json.dumps(KEYS))
+    with pytest.raises(SystemExit, match="2020"):
+        cm._select(Namespace(root=str(tmp_path), tag="t", first_year=2022, last_year=2022))

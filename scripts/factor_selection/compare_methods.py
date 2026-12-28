@@ -226,6 +226,10 @@ def _select(args: argparse.Namespace) -> None:
     keys = json.loads((out / "stats" / "columns.json").read_text(encoding="utf-8"))
     if {split_key(key)[0] for key in keys} != set(STORES):
         raise SystemExit("run stats with --stores " + " ".join(STORES))
+    needed = range(args.first_year - rs.TRAIN_YEARS, args.last_year)
+    missing = [y for y in needed if not (out / "stats" / f"year={y}" / "done.json").exists()]
+    if missing:  # read_stats skips a missing year, which would quietly change what is chosen
+        raise SystemExit(f"stats are not finished for {missing}")
     (out / "methods").mkdir(exist_ok=True)
     for year in range(args.first_year, args.last_year + 1):
         path = out / "methods" / f"{year}.json"
