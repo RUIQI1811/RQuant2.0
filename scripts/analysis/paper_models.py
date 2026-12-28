@@ -393,13 +393,12 @@ def main() -> None:
     import qlib
     from qlib.constant import REG_CN
 
-    from rquant.qlib_ext.runtime import qlib_init_kwargs
-
     root, kind = Path(sys.argv[1]), sys.argv[4]
     base, output = (root / "runs/walk-forward" / name for name in sys.argv[2:4])
     manifest = json.loads((base / "walk_forward.json").read_text(encoding="utf-8"))
     output.mkdir(exist_ok=True)
-    qlib.init(provider_uri=str(root / "data" / "qlib"), region=REG_CN, **qlib_init_kwargs())
+    # One process: when memory is short a pool worker dies while starting, and Qlib then waits for it forever.
+    qlib.init(provider_uri=str(root / "data" / "qlib"), region=REG_CN, kernels=1)
     frames, notes = [], []
     for window in manifest["windows"]:
         if int(window["window"]) < FIRST_YEAR:
