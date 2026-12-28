@@ -14,7 +14,7 @@ import zlib
 MAIL_FILE = "rq_mail.json"
 LIVE_REPORT_CHECK_AT = "10:02"  # after the last after-open orders
 LIVE_REPORT_CLOSE_AT = "15:02"  # the account before the broker's evening settlement
-LIVE_REPORT_AT = "16:30"  # after the closing-snapshot planning times
+LIVE_REPORT_AT = "18:00"  # after a plan begun at the last closing-snapshot time, also a slow one
 LIVE_REPORT_LINES = 400
 LIVE_REPORT_WIDTH = 400  # characters of the block per log line
 

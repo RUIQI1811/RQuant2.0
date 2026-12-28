@@ -99,6 +99,19 @@ def test_a_pass_trades_the_same_plan_and_is_kept(live: ReportingLive) -> None:
     assert live.names["self_check_due"]()
 
 
+# Break caught: a slow check holding back the plan, or a retry making the plan all over again.
+def test_the_plan_is_kept_before_the_check_and_not_made_again(live: ReportingLive) -> None:
+    live.expect(lambda scores: scores.set_axis([f"30000{at}.SZ" for at in range(len(scores))]))
+    seen, compare = [], live.names["self_check_compare"]
+    live.names["self_check_compare"] = lambda scores: seen.append(dict(live.g.rq_plan)) or compare(scores)
+    live.run("initialize", "20110701080000")
+    live.run("rq_prepare", "20110701080000")
+    assert [plan["date"] for plan in seen] == ["20110630"]
+    live.run("rq_prepare", "20110701083000")
+    assert len(seen) == 2 and sum(line.startswith("[RQ] live.plan_seconds=") for line in live.lines()) == 1
+    assert live.names["_pt"]["planning"] is False
+
+
 # Break caught: an error inside the check (here a day without bars) losing the plan or letting orders through.
 def test_an_error_in_the_check_keeps_the_plan_but_sends_nothing(live: ReportingLive) -> None:
     live.names["SELF_CHECK"].update(day="20110702", scores={"600001.SH": 1.0})
@@ -110,7 +123,7 @@ def test_an_error_in_the_check_keeps_the_plan_but_sends_nothing(live: ReportingL
 def _report(live: ReportingLive) -> dict:
     live.run("rq_report_close", "20110701150200")
     live.run("rq_session_close", "20110701151000")
-    live.run("rq_report", "20110701163000")
+    live.run("rq_report", "20110701180000")
     (sent,) = [mail for mail in live.mails if "daily" in mail[1]["subject"]]
     (report,) = parse_reports(sent[1]["info"])
     return report
@@ -146,7 +159,7 @@ def test_without_mail_the_report_is_logged_without_positions(live: ReportingLive
     live.expect()
     _day(live)
     live.run("rq_report_close", "20110701150200")
-    live.run("rq_report", "20110701163000")
+    live.run("rq_report", "20110701180000")
     (report,) = parse_reports("\n".join(live.lines()))
     assert report["start"] == {"cash": 50_000.0, "total": 51_000.0, "held": 1}
     assert "live.report_error=mail: OSError" in "\n".join(live.lines())
