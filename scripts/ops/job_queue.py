@@ -15,8 +15,8 @@ One directory per job in ``runs/_queue/``, and one writer per file:
 - ``lock``            held by the job's supervisor process for as long as the job lives, whoever started it;
 - ``attempt-NN.json`` written by the supervisor: start time and peak memory, then the exit code. An attempt that has no
   exit code while the lock is free was cut short (reboot, crash, or stopped by the runner);
-- ``stopped-NN``      written by the runner before it stops attempt NN for a pause or to free memory. That is not the
-  job's fault, so it does not count as an interruption;
+- ``stopped-NN``      written by the runner before it stops attempt NN for a pause or to free memory: the time from
+  which the job may start again. That is not the job's fault, so it does not count as an interruption;
 - ``log.txt``         the command's output, all attempts.
 
 While ``runs/_queue/paused`` exists nothing runs.
@@ -47,10 +47,12 @@ WINDOWS = sys.platform == "win32"
 GB = 1024**3
 
 RESERVE_GB = 8.0  # left free for the desktop, Claude and PTrade when a job starts
-CRITICAL_GB = 4.0  # below this the newest running job is stopped and queued again
+CRITICAL_GB = 4.0  # below this the newest running job that holds memory is stopped and queued again
+WORTH_STOPPING_GB = 1.0  # stopping a job that holds less than this does not help
 MAX_FAILURES = 3  # attempts that ended with a non-zero exit code
 MAX_INTERRUPTIONS = 10  # attempts that were cut short by something other than the runner
 RETRY_SECONDS = 300  # wait after a failed attempt
+MEMORY_WAIT_SECONDS = 900  # wait after a job was stopped to free memory
 TICK_SECONDS = 5
 APP_CHECK_SECONDS = 300
 
@@ -164,6 +166,8 @@ def read_job(directory: Path) -> Job:
         state = QUEUED
         if codes and codes[-1] is not None:
             ready_at = attempts[-1]["ended"] + RETRY_SECONDS
+        elif codes and (stopped := directory / f"stopped-{len(codes):02d}").exists():
+            ready_at = float(stopped.read_text(encoding="utf-8") or 0)  # empty until 2026-12-28
     return Job(directory, read_json(directory / "job.json"), attempts, state, ready_at)
 
 
@@ -177,25 +181,30 @@ def next_starts(jobs: list[Job], available_gb: float, now: float) -> list[Job]:
     """The queued jobs to start now: the oldest ready one of each free lane, if it fits in memory.
 
     There is one lane for GPU jobs and one for the rest, so two big jobs of a kind never run together. A running job may
-    still grow to what it needs; that part of ``available_gb`` is already spoken for.
+    still grow to what it needs; that part of ``available_gb`` is already spoken for. A job that waits after it was
+    stopped to free memory keeps its lane, or the next one would take its place and run into the same shortage.
     """
     running = [job for job in jobs if job.state == RUNNING]
     free = available_gb - sum(max(0.0, job.need_gb - job.attempts[-1]["peak_gb"]) for job in running if job.attempts)
     busy = {job.lane for job in running}
     starts = []
     for job in jobs:
-        if job.state != QUEUED or job.ready_at > now or job.lane in busy:
+        if job.state != QUEUED or job.lane in busy:
+            continue
+        waiting = job.ready_at > now
+        if waiting and job.attempts[-1]["exit_code"] is not None:
             continue
         busy.add(job.lane)
-        if job.need_gb + RESERVE_GB <= free:
+        if not waiting and job.need_gb + RESERVE_GB <= free:
             starts.append(job)
             free -= job.need_gb
     return starts
 
 
 def job_to_stop(jobs: list[Job], available_gb: float) -> Job | None:
-    """The newest running job when memory is nearly gone, so that Windows does not kill something else."""
-    running = [job for job in jobs if job.state == RUNNING and job.attempts]
+    """The newest running job that holds memory when it is nearly gone, so that Windows does not kill something else."""
+    running = [job for job in jobs
+               if job.state == RUNNING and job.attempts and job.attempts[-1]["peak_gb"] >= WORTH_STOPPING_GB]
     if available_gb >= CRITICAL_GB or not running:
         return None
     return max(running, key=lambda job: job.attempts[-1]["started"])
@@ -288,9 +297,10 @@ def start_supervisor(directory: Path) -> None:
         subprocess.Popen(command, creationflags=flags, **quiet)
 
 
-def requeue(job: Job) -> None:
+def requeue(job: Job, wait_seconds: float = 0) -> None:
     """Stop a job that did nothing wrong: it goes back to its place in the queue."""
-    (job.directory / f"stopped-{len(job.attempts):02d}").touch()
+    ready_at = str(time.time() + wait_seconds)
+    (job.directory / f"stopped-{len(job.attempts):02d}").write_text(ready_at, encoding="utf-8")
     stop(job)
 
 
@@ -383,8 +393,8 @@ def tick(root: Path, log: Any, available_gb: float) -> None:
                 requeue(job)
         return
     if (job := job_to_stop(jobs, available_gb)) is not None:
-        log(f"stop {job.id}: only {available_gb:.1f} GB left; it is queued again")
-        requeue(job)
+        log(f"stop {job.id}: only {available_gb:.1f} GB left; it waits {MEMORY_WAIT_SECONDS // 60} minutes")
+        requeue(job, MEMORY_WAIT_SECONDS)
         return
     for job in next_starts(jobs, available_gb, time.time()):
         log(f"start {job.id}: needs {job.need_gb:g} GB, {available_gb:.1f} GB available")
