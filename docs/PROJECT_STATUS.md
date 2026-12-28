@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-25（美西时间）。
+最后更新：2026-12-27（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 研究口径、目录职责和安全边界以 `agent.md` 为准；本文件只记录「现在做到哪了」。
@@ -22,7 +22,7 @@
   `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起）。2026-12-21 按用户要求删了 `F:\项目\RQuant2.0-*` 和 `.claude\worktrees` 里已合并或已推送的 18 个 worktree，
   `RQuant2.0-rda5` 移到 `.claude\worktrees\rda5`，未提交文件存在 `runs\_worktree-leftovers\`。
 - **任务队列（2026-12-25，`docs/job-queue.md`）**：长任务由 `scripts/ops/job_queue.py` 排队跑，不依赖 Claude 应用，按剩余内存决定何时开始，
-  断了自动重跑；`walk-forward --resume` 从做完的年份接着跑。同一个程序会重新打开 Claude 桌面应用。黑武士上还没安装（2026-12-25 离线）。
+  断了自动重跑；`walk-forward --resume` 从做完的年份接着跑。同一个程序会重新打开 Claude 桌面应用。黑武士 2026-12-27 已安装，三个小测试通过（环境、断线重跑、显卡）。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
 - 用户用中文交流。
