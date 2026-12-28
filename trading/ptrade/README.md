@@ -137,7 +137,9 @@
 - 日志多几行：`gru.minutes`（多少只有分钟线、耗时）、`gru.scored`、`live.top10_jq240`、`live.top10_gru`、`live.blend_stocks`。
 - 导出核对（2026-12-21）：重训的 3 个种子（13、14、9 个 epoch）和回测的 2026 年分数每天排序相关 1.000；numpy 版（float16 权重）对 PyTorch 在 2026-12-08 的 3,049 只上排序相关 0.9999998、top50 50/50、最大差 1.4e-4（分数标准差约 0.06）。
 - 1 个还是 3 个种子（2026 年，`runs/minute_gru/seeds_2026.txt`）：单个种子和 3 个平均每天排序相关 0.93（两个种子之间 0.83），合并分 0.97；2026 年 Rank IC 单个种子略高（主板 +0.003，t 1.1；池内 +0.002，t 0.8），只一年，在噪声内。默认用回测过的 3 个种子（实盘文件 8.5 MB）；PTrade 粘贴不了这么大的文件时用 `_1seed` 版（3.0 MB）。
-- 对账（待跑）：研究模块里粘贴 `generated/microcap_gru_research_parity.py`，看 `compare.gru.rank_corr`、`compare.blend.top50_overlap`、
+- 对账结果（2026-12-22 跑，AS_OF 2026-12-08）：候选池 300/300，池内 top50 48/50；jq240 排序相关 0.9994、top50 50/50，GRU 0.9830、46/50，
+  合并 0.9918、47/50；共 4206 秒，其中 GRU 打分 2621 秒。GRU 的偏差怀疑是分钟线时间标记差一分钟，未验证，见下一节的处理。
+- 对账方法：研究模块里粘贴 `generated/microcap_gru_research_parity.py`，看 `compare.gru.rank_corr`、`compare.blend.top50_overlap`、
   `compare.microcap_pool.stocks` 和 `compare.microcap.top50_overlap`。
 
 ## 微盘池 + GRU/(jq240 + paper_alpha) 各半（2026-12-22 用户要求，对账前不上线）
@@ -165,6 +167,9 @@ GRU、百分位各半、top50 每天最多换 5、09:21 竞价、收盘快照都
   下一个打分时间再试（15:10 时分钟线可能还没到齐）。
 - 收盘快照多取涨跌停价（`up_px`、`down_px`），历史涨跌停价用 `get_price` 的 `high_limit`、`low_limit`。
 - 实盘文件带启动自检和日报（见上面「微盘池 + 模型」），参考日 2026-12-08、候选池 1000 只。自检要多取约 20 个交易日的全主板分钟线
-  （2026-12-22 实测每天约 14 秒）。那次对账 GRU 打分用了 2621 秒，修好之前自检和每天的计划都要多花约 44 分钟。
+  （2026-12-22 实测每天约 14 秒）。那次对账 GRU 打分用了 2621 秒；
+  2026-12-28 起打分前先给几种矩阵乘法各计时一次，用最快的（日志 `gru.products`），在 PTrade 上能快多少还没验证。
+- 分钟线的时间标记统一成「这一分钟的结束」（和 Tushare 一样）：如果 PTrade 标的是开始（有 13:00、没有 11:30），自动加 1 分钟。
+  日志 `gru.minute_labels` 是 PTrade 的原始标记，`1300` 有数、`1130` 是 0 就说明标的是开始。
 - 对账（待跑）：看 `factor.*` 每列的 `corr`、`compare.union.rank_corr`、`compare.blend.top50_overlap`、`compare.microcap_pool.stocks`（1000 只）、
   `compare.microcap.top50_overlap`，以及 `gru.minutes` 每天取分钟线的耗时。
