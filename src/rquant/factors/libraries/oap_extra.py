@@ -12,7 +12,8 @@ day, cross-sections over the day's universe members, missing without a quote). I
 
 * ``MomSeason11YrPlus``, ``MomOffSeason11YrPlus``, ``MomSeason16YrPlus``, ``MomOffSeason16YrPlus`` (Heston and Sadka
   2008): average return in the same calendar month, and in the other months, of years 11-15 and 16-20. Months that
-  start before the canonical bars come from separately synced prices back to 1993.
+  start before a stock's first canonical quote come from separately synced prices back to 1993
+  (``rquant.data.oap_extra.early_season_panels``), also when the stock was suspended when the bars start.
 * ``ShortInterest`` (Dechow et al. 2001): the short-selling balance over market value, both at the previous close, which
   equals shares borrowed over shares outstanding. Missing for stocks with no margin or short balance, which are the
   ones not eligible.
@@ -41,6 +42,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from rquant.data.oap_extra import OLD_MONTHS
 from rquant.factors.extensions import kunquant_oap as op
 from rquant.factors.extensions import kunquant_oap_extra as extra_op
 from rquant.factors.extensions.kunquant_oap import g, ratio
@@ -106,27 +108,28 @@ class OAPShortInterest(OAPSignals):
 
 
 class OAPExtraSignals(OAPShortInterest):
-    def _old_month_mean(self, years_back, lags, minimum):
-        """Mean of the monthly returns ``lags`` months back, all more than ``years_back`` years ago."""
-        rows = years_back * YEAR
-        inside = shift_rows(self.monthly_returns, rows)
-        returns = self._memo(
-            f"old_months:{years_back}",
-            lambda: g.where(g.isfinite(inside), inside, self._array(f"early_month_{years_back}y")),
-        )
-        return op.mean_lags(returns, [MONTH * (j - 1) - rows for j in lags], minimum)
+    def _old_month_mean(self, signal):
+        """Mean return of the signal's ``OLD_MONTHS``; the months the bars cannot give come summed up in a panel."""
+        lags, minimum = OLD_MONTHS[signal]
+        # The shift up to the start of the five years is shared, because each shift keeps its own history.
+        base = MONTH * ((lags[0] - 1) // 60 * 60)
+        old = self._memo(f"old_months:{base}", lambda: shift_rows(self.monthly_returns, base))
+        values = [shift_rows(old, MONTH * (j - 1) - base) for j in lags]
+        total = sum((g.where(g.isfinite(v), v, 0.0) for v in values), self._array(f"early_sum_{signal}"))
+        count = sum((g.isfinite(v) for v in values), self._array(f"early_count_{signal}"))
+        return g.where(count >= minimum, total / count, g.nan)
 
     def _s_MomSeason11YrPlus(self):
-        return self._old_month_mean(10, range(132, 181, 12), 2)
+        return self._old_month_mean("MomSeason11YrPlus")
 
     def _s_MomOffSeason11YrPlus(self):
-        return self._old_month_mean(10, [j for j in range(121, 181) if j % 12], 27)
+        return self._old_month_mean("MomOffSeason11YrPlus")
 
     def _s_MomSeason16YrPlus(self):
-        return self._old_month_mean(15, range(192, 241, 12), 2)
+        return self._old_month_mean("MomSeason16YrPlus")
 
     def _s_MomOffSeason16YrPlus(self):
-        return self._old_month_mean(15, [j for j in range(181, 241) if j % 12], 27)
+        return self._old_month_mean("MomOffSeason16YrPlus")
 
     def _s_ShortInterest(self):
         return self.short_interest()
@@ -248,7 +251,7 @@ class OAPAdditionLibrary(OAPLibrary):
         return {name: op.lower(expression, inputs, memo) for name, expression in self.definitions()[0].items()}
 
     def load_panels(
-        self, raw_root: Path, fundamentals: pd.DataFrame, dates: Any, instruments: Any
+        self, canonical_root: Path, raw_root: Path, fundamentals: pd.DataFrame, dates: Any, instruments: Any
     ) -> tuple[dict[str, Any], dict[str, str]]:
         """The inputs ``oap`` does not load, and the hashes of the files read."""
         raise NotImplementedError
@@ -260,7 +263,7 @@ class OAPAdditionLibrary(OAPLibrary):
         # The new data sits under the raw root, the canonical root's sibling (``RQuantPaths``).
         raw_root = Path(canonical_root).parent / "raw"
         margin, margin_hashes = alt_daily_panels(raw_root, dates, instruments, ("alt_rqye", "alt_rzye"))
-        panels, panel_hashes = self.load_panels(raw_root, inputs["fundamentals"], dates, instruments)
+        panels, panel_hashes = self.load_panels(canonical_root, raw_root, inputs["fundamentals"], dates, instruments)
         loaded = {**inputs, **margin, **panels}
         kept = {name: loaded[name] for name in (*self.reference_inputs, "fundamentals") if name in loaded}
         hashes = {name.replace("oap_", f"{self.family}_", 1): value for name, value in hashes.items()}
@@ -277,7 +280,7 @@ class OAPExtraLibrary(OAPAdditionLibrary):
     signals = OAPExtraSignals
 
     def load_panels(
-        self, raw_root: Path, fundamentals: pd.DataFrame, dates: Any, instruments: Any
+        self, canonical_root: Path, raw_root: Path, fundamentals: pd.DataFrame, dates: Any, instruments: Any
     ) -> tuple[dict[str, Any], dict[str, str]]:
         from rquant.data import oap_extra as data
 
@@ -289,8 +292,7 @@ class OAPExtraLibrary(OAPAdditionLibrary):
         days = (founded - np.datetime64("1970-01-01")) / np.timedelta64(1, "D")
         return (
             {
-                "early_month_10y": data.early_month_returns(prices, dates, instruments, 10 * YEAR),
-                "early_month_15y": data.early_month_returns(prices, dates, instruments, 15 * YEAR),
+                **data.early_season_panels(canonical_root, raw_root, prices, dates, instruments),
                 "repurchase_year": repurchases,
                 "founded_day": np.broadcast_to(days, (len(dates), len(instruments))).copy(),
                 "fundamentals": data.with_contract_liabilities(fundamentals, contracts),

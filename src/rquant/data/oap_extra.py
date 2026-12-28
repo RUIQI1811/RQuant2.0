@@ -54,6 +54,13 @@ FORECAST_PAGE = 3000
 FORECAST_SPARE_SECONDS = 10.0
 
 MONTH = 21
+# Months back that each long-horizon seasonality signal averages, and how many of them it needs.
+OLD_MONTHS = {
+    "MomSeason11YrPlus": (tuple(range(132, 181, 12)), 2),
+    "MomOffSeason11YrPlus": (tuple(j for j in range(121, 181) if j % 12), 27),
+    "MomSeason16YrPlus": (tuple(range(192, 241, 12)), 2),
+    "MomOffSeason16YrPlus": (tuple(j for j in range(181, 241) if j % 12), 27),
+}
 # A broker's forecast or rating counts until its next one, for at most this many calendar days.
 FORECAST_LIFE_DAYS = 180
 # Reports are published through the evening and collected again the next morning: usable one trading day later.
@@ -299,27 +306,84 @@ def load_part(raw_root: str | Path, part: str) -> tuple[pd.DataFrame, dict[str, 
     return pd.read_parquet(path), manifest[part]
 
 
-def early_month_returns(prices: pd.DataFrame, dates: Any, instruments: Any, rows_back: int) -> np.ndarray:
-    """The 21-day return ``rows_back`` trading days before each grid day, where it starts before the grid does.
-
-    ``prices`` are adjusted closes on every trading day up to a few weeks into the grid, so one trading calendar runs
-    through both. Later grid days, whose return lies inside the grid, are missing: the factor graph computes those.
-    """
+def early_season_panels(
+    canonical_root: str | Path, raw_root: str | Path, prices: pd.DataFrame, dates: Any, instruments: Any
+) -> dict[str, np.ndarray]:
+    """``early_month_sums`` of the canonical closes, brought to the level of ``prices``, the synced early prices."""
     dates = pd.DatetimeIndex(dates)
-    offset = int(prices.index.searchsorted(dates[0]))
-    shared = prices.index[offset:]
+    known = pd.Index(instruments).intersection(prices.columns[prices.notna().any()], sort=False)
+    files = [Path(canonical_root) / "bars" / f"year={year}" / "bars.parquet" for year in sorted(set(dates.year))]
+    fields = ["datetime", "instrument", "close", "raw_close"]
+    wanted = [("instrument", "in", list(known))]
+    frame = pd.concat([pd.read_parquet(path, columns=fields, filters=wanted) for path in files], ignore_index=True)
+    close, raw_close = (
+        frame.pivot(index="datetime", columns="instrument", values=name).reindex(index=dates, columns=known)
+        for name in ("close", "raw_close")
+    )
+    level = _shared_level(prices, close)
+    # Stocks suspended over all the shared days: the adjustment factor of their first quote gives the level.
+    for name in level.index[level.isna() & close.notna().any()]:
+        day = close[name].first_valid_index()
+        path = Path(raw_root) / "adj_factor" / f"trade_date={day:%Y%m%d}" / "data.parquet"
+        if not path.exists():
+            raise DataContractError(f"No raw adjustment factors for {name}'s first quote: {path}")
+        factors = pd.read_parquet(path, columns=["ts_code", "adj_factor"])
+        factor = factors.loc[factors["ts_code"].map(ts_code_to_qlib).eq(name), "adj_factor"].astype(float)
+        if factor.empty or not np.isfinite(factor.iloc[-1]):
+            raise DataContractError(f"No adjustment factor for {name} in {path}")
+        level[name] = raw_close.at[day, name] * factor.iloc[-1] / close.at[day, name]
+    return early_month_sums(prices, close, level, instruments)
+
+
+def _shared_level(prices: pd.DataFrame, close: pd.DataFrame) -> pd.Series:
+    """Early price over canonical close on each stock's last day with both; missing without such a day."""
+    dates = close.index
+    shared = prices.index[prices.index.searchsorted(dates[0]):]
     if len(shared) < MONTH or not shared[: len(dates)].equals(dates[: len(shared)]):
         raise DataContractError(
             f"Early prices ({prices.index[0]:%Y-%m-%d} to {prices.index[-1]:%Y-%m-%d}) must share at least {MONTH} "
             f"trading days with the factor calendar, which starts {dates[0]:%Y-%m-%d}"
         )
-    filled = prices.reindex(columns=pd.Index(instruments)).ffill()
-    returns = (filled / filled.shift(MONTH) - 1.0).to_numpy(dtype=float)
-    result = np.full((len(dates), len(instruments)), np.nan)
-    rows = np.arange(min(rows_back + MONTH, len(dates)))
-    source = offset + rows - rows_back
-    result[rows[source >= 0]] = returns[source[source >= 0]]
-    return result
+    return (prices.reindex(index=shared, columns=close.columns) / close.reindex(shared)).ffill().iloc[-1]
+
+
+def early_month_sums(
+    prices: pd.DataFrame, close: pd.DataFrame, level: pd.Series, instruments: Any
+) -> dict[str, np.ndarray]:
+    """For each ``OLD_MONTHS`` signal, the sum and number of its monthly returns that the bars alone cannot give.
+
+    Those are the 21-day returns that start before a stock's first canonical quote. ``close`` holds canonical closes
+    and ``level`` brings them to the level of ``prices``. The factor graph adds the later months, so none counts twice.
+    """
+    dates, instruments = close.index, pd.Index(instruments)
+    offset = int(prices.index.searchsorted(dates[0]))
+    early = prices.iloc[:offset].reindex(columns=close.columns)
+    joined = pd.concat([early, close * level]).ffill()
+    returns = (joined / joined.shift(MONTH) - 1.0).to_numpy(dtype=float)
+    quoted = close.notna().to_numpy()
+    first = np.where(quoted.any(axis=0), quoted.argmax(axis=0), len(dates))
+    returns[np.arange(len(joined))[:, None] - offset - MONTH >= first] = np.nan
+    finite = np.isfinite(returns)
+    returns[~finite] = 0.0
+    used = finite.any(axis=1)
+    end = len(used) - int(used[::-1].argmax()) if used.any() else 0
+    columns = instruments.get_indexer(close.columns)
+    panels = {}
+    for name, (lags, _) in OLD_MONTHS.items():
+        total = np.zeros((len(dates), len(columns)))
+        count = np.zeros_like(total)
+        for lag in lags:
+            shift = MONTH * (lag - 1) - offset  # grid row minus source row
+            rows = slice(max(shift, 0), max(min(end + shift, len(dates)), 0))
+            source = slice(rows.start - shift, rows.stop - shift)
+            if rows.start < rows.stop:
+                total[rows] += returns[source]
+                count[rows] += finite[source]
+        for kind, values in (("sum", total), ("count", count)):
+            panel = np.zeros((len(dates), len(instruments)))
+            panel[:, columns] = values
+            panels[f"early_{kind}_{name}"] = panel
+    return panels
 
 
 def with_contract_liabilities(fundamentals: pd.DataFrame, contracts: pd.DataFrame) -> pd.DataFrame:

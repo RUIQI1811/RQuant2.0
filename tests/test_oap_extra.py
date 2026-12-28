@@ -310,57 +310,77 @@ def monthly_mean(price: pd.DataFrame, lags: list[int], minimum: int) -> np.ndarr
     return np.where(count >= minimum, total / np.maximum(count, 1), np.nan)
 
 
-SEASONS = {
-    "MomSeason11YrPlus": (list(range(132, 181, 12)), 2),
-    "MomOffSeason11YrPlus": ([j for j in range(121, 181) if j % 12], 27),
-    "MomSeason16YrPlus": (list(range(192, 241, 12)), 2),
-    "MomOffSeason16YrPlus": ([j for j in range(181, 241) if j % 12], 27),
-}
+def season_panels(price: pd.DataFrame, start: int) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Canonical closes from row ``start`` on and the panels loaded from files split at that day."""
+    dates = price.index[start:]
+    names = list(price.columns)
+    # Adjustment factors differ from 1, and canonical closes start at 1 for every stock, as CanonicalBuilder makes them.
+    factor = pd.Series(np.arange(1, len(names) + 1) * 1.5, index=names)
+    bars = price.iloc[start:]
+    close = bars / bars.bfill().iloc[0]
+    with tempfile.TemporaryDirectory() as temporary:
+        canonical, raw = Path(temporary) / "canonical", Path(temporary) / "raw"
+        long = bars.stack().rename("price").rename_axis(["datetime", "instrument"]).reset_index()
+        long["close"] = close.stack().to_numpy()
+        long["raw_close"] = long["price"] / long["instrument"].map(factor)
+        for year, frame in long.groupby(long["datetime"].dt.year):
+            path = canonical / "bars" / f"year={year}" / "bars.parquet"
+            path.parent.mkdir(parents=True)
+            frame.drop(columns="price").to_parquet(path)
+        for day in bars.apply(pd.Series.first_valid_index).dropna().unique():
+            path = raw / "adj_factor" / f"trade_date={pd.Timestamp(day):%Y%m%d}" / "data.parquet"
+            path.parent.mkdir(parents=True)
+            codes = [f"{name[2:]}.{name[:2]}" for name in names]
+            pd.DataFrame({"ts_code": codes, "adj_factor": factor.to_numpy()}).to_parquet(path)
+        early = price.iloc[: start + 40]
+        return close, data.early_season_panels(canonical, raw, early, dates, names)
 
 
 @needs_compiler
-def test_old_seasonality_joins_early_prices_and_bars():
-    # One 5,100-day history: the first 1,500 days exist only as early prices, the bars start after them.
+def test_old_seasonality_equals_the_whole_price_history():
+    """Early prices and bars give the values of one unbroken history, on every day and for every stock."""
     rng = np.random.default_rng(4)
-    days = pd.bdate_range("1995-01-02", periods=5100)
-    walk = 20 * np.exp(np.cumsum(rng.normal(0, 0.01, (5100, 3)), axis=0))
-    price = pd.DataFrame(walk, index=days, columns=list("abc"))
-    price.iloc[:900, 1] = np.nan
-    price.iloc[1480:1530, 2] = np.nan
-    start = 1500
-    early = price.iloc[: start + 40]
-    # The bars are normalized per stock, so their level differs from the early prices.
-    close = price.iloc[start:] / 7.0
-    # The test library only takes bar fields, so two of them carry the early panels.
-    carrier = {"early_month_10y": "volume", "early_month_15y": "amount"}
-    arrays = {"close": close.to_numpy()}
-    for name, years in (("early_month_10y", 10), ("early_month_15y", 15)):
-        arrays[carrier[name]] = data.early_month_returns(early, close.index, price.columns, years * 252)
-
-    def builder(name):
-        def build(inputs):
-            graph = OAPExtraSignals()
-            panels = {"close": inputs["close"], **{name: inputs[field] for name, field in carrier.items()}}
-            return op.lower(op.where(graph.trading, getattr(graph, "_s_" + name)(), np.nan), panels)
-
-        return build
-
-    output = run_library({name: builder(name) for name in SEASONS}, arrays)
-    # The gap across the joint is filled from the bars' own first quote only, so compare the other two stocks there.
+    days = pd.bdate_range("1993-01-04", periods=6200)
+    names = [f"SH60000{i}" for i in range(6)]
+    walk = 20 * np.exp(np.cumsum(rng.normal(0, 0.01, (6200, 6)), axis=0))
+    price = pd.DataFrame(walk, index=days, columns=names)
+    start = 3900
+    price.iloc[:1500, 1] = np.nan  # listed later
+    price.iloc[start - 30 : start + 10, 2] = np.nan  # suspended when the bars start, back within the shared days
+    price.iloc[start - 300 : start + 200, 3] = np.nan  # back after the early prices end
+    price.iloc[start - 100 :, 4] = np.nan  # delisted before the bars start
+    price.iloc[: start + 500, 5] = np.nan  # listed after the early prices
+    close, panels = season_panels(price, start)
+    # The test library only takes bar fields: three of them carry one signal's two panels at a time.
     filled = price.ffill()
-    for name, (lags, minimum) in SEASONS.items():
-        expected = np.where(price.notna(), monthly_mean(filled, lags, minimum), np.nan)[start:]
-        np.testing.assert_allclose(output[name][:, :2], expected[:, :2], rtol=1e-9, atol=1e-12, err_msg=name)
-        assert np.isfinite(output[name][-1][[0, 2]]).all()
+    for name, (lags, minimum) in data.OLD_MONTHS.items():
+        carrier = {"close": "close", f"early_sum_{name}": "volume", f"early_count_{name}": "amount"}
+        arrays = {"close": close.to_numpy(), "volume": panels[f"early_sum_{name}"],
+                  "amount": panels[f"early_count_{name}"]}
+
+        def build(inputs, name=name, carrier=carrier):
+            graph = OAPExtraSignals()
+            value = op.where(graph.trading, getattr(graph, "_s_" + name)(), np.nan)
+            return op.lower(value, {key: inputs[field] for key, field in carrier.items()})
+
+        output = run_library({name: build}, arrays)[name]
+        expected = np.where(price.notna(), monthly_mean(filled, list(lags), minimum), np.nan)[start:]
+        assert np.isfinite(expected[:, :4]).any(axis=0).all()
+        np.testing.assert_allclose(output, expected, rtol=1e-8, atol=1e-11, err_msg=name)
+    # The 11-15 year averages exist from the first day of the bars.
+    first = monthly_mean(filled, list(data.OLD_MONTHS["MomSeason11YrPlus"][0]), 2)[start]
+    assert np.isfinite(first[0])
 
 
 def test_early_prices_must_overlap_the_factor_calendar():
     days = pd.bdate_range("2008-01-01", "2008-12-31")
     prices = pd.DataFrame({"a": 1.0}, index=days)
-    with pytest.raises(DataContractError, match="must share"):
-        data.early_month_returns(prices, pd.bdate_range("2008-12-15", periods=300), ["a"], 2520)
-    with pytest.raises(DataContractError, match="must share"):
-        data.early_month_returns(prices, days[100:].delete(5), ["a"], 2520)
+    for early, dates in (
+        (prices, pd.bdate_range("2008-12-15", periods=300)),
+        (prices, days[100:].delete(5)),
+    ):
+        with pytest.raises(DataContractError, match="must share"):
+            data._shared_level(early, pd.DataFrame({"a": 1.0}, index=dates))
 
 
 @needs_compiler
@@ -460,8 +480,8 @@ def example() -> dict:
         "alt_rzye": frame(financed),
         "repurchase_year": frame((rng.random(close.shape) < 0.1).astype(float)),
         "founded_day": frame(np.tile(rng.integers(5000, 14000, len(instruments)).astype(float), (len(dates), 1))),
-        "early_month_10y": frame(rng.normal(0, 0.1, close.shape)),
-        "early_month_15y": frame(rng.normal(0, 0.1, close.shape)),
+        **{f"early_sum_{name}": frame(rng.normal(0, 0.1, close.shape)) for name in data.OLD_MONTHS},
+        **{f"early_count_{name}": frame(rng.integers(0, 40, close.shape).astype(float)) for name in data.OLD_MONTHS},
         **{k: frame(v) for k, v in data.forecast_panels(forecasts, first, fundamentals, dates, instruments).items()},
         "forecasts": forecasts,
     }
@@ -714,18 +734,29 @@ def test_loading_reads_the_synced_files():
         data._publish(extra, "contract_liab", contracts, {})
         founding = pd.DataFrame({"instrument": instruments[:1], "founded": pd.Timestamp("1970-01-11")})
         data._publish(extra, "founding", founding, {})
+        canonical = Path(temporary) / "canonical"
+        bars = close.rename_axis(index="datetime", columns="instrument").stack().rename("close").reset_index()
+        for year, frame in bars.assign(raw_close=bars["close"]).groupby(bars["datetime"].dt.year):
+            path = canonical / "bars" / f"year={year}" / "bars.parquet"
+            path.parent.mkdir(parents=True)
+            frame.to_parquet(path)
+        # The third stock trades again only after the early prices end.
+        path = root / "adj_factor" / f"trade_date={close.iloc[:, 2].first_valid_index():%Y%m%d}" / "data.parquet"
+        path.parent.mkdir(parents=True)
+        pd.DataFrame({"ts_code": [f"{instruments[2][2:]}.SH"], "adj_factor": [1.0]}).to_parquet(path)
         with mock.patch.object(data, "repurchase_year", return_value=(np.zeros(close.shape), "r")):
             base = x["fundamentals"].drop(columns="contract_liab")
-            panels, hashes = OAPExtraLibrary().load_panels(root, base, dates, instruments)
+            panels, hashes = OAPExtraLibrary().load_panels(canonical, root, base, dates, instruments)
         data._publish(extra, "forecasts", x["forecasts"], {"first": "2012-01-01"})
-        analyst, analyst_hashes = OAPAnalystLibrary().load_panels(root, base, dates, instruments)
+        analyst, analyst_hashes = OAPAnalystLibrary().load_panels(canonical, root, base, dates, instruments)
         (extra / "founding.parquet").write_bytes(b"changed")
         with pytest.raises(DataContractError, match="differs from its manifest"):
             data.load_part(root, "founding")
     assert set(hashes) == {"early_prices", "contract_liab", "founding", "repurchase"}
     assert set(analyst_hashes) == {"forecasts"} and set(analyst) == set(data.FORECAST_PANELS)
     assert (panels["founded_day"][:, 0] == 10).all() and np.isnan(panels["founded_day"][:, 1]).all()
-    # 10 years before 2015 is 2005, inside the early prices; 15 years before is not.
-    assert np.isfinite(panels["early_month_10y"][800, 0]) and np.isnan(panels["early_month_10y"][800, 3])
-    assert np.isnan(panels["early_month_15y"][800, 0])
+    # Eleven years before the last day the early prices have started; sixteen years before they have not.
+    count = panels["early_count_MomOffSeason11YrPlus"][-1]
+    assert count[0] > 0 and count[3] == 0
+    assert (panels["early_count_MomOffSeason16YrPlus"] == 0).all()
     assert "contract_liab" in panels["fundamentals"]

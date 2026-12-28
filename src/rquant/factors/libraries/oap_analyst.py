@@ -124,7 +124,7 @@ class OAPAnalystLibrary(OAPAdditionLibrary):
     signals = OAPAnalystSignals
 
     def load_panels(
-        self, raw_root: Path, fundamentals: pd.DataFrame, dates: Any, instruments: Any
+        self, canonical_root: Path, raw_root: Path, fundamentals: pd.DataFrame, dates: Any, instruments: Any
     ) -> tuple[dict[str, Any], dict[str, str]]:
         from rquant.data import oap_extra as data
 
