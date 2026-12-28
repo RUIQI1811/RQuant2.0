@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from rquant.errors import DataContractError, DependencyError
-from rquant.io import atomic_write_json, sha256_file
+from rquant.io import atomic_write_json, mlflow_copies_in_runs, sha256_file
 from rquant.qlib_ext.exchange import AshareCostModel, AshareExchange
 from rquant.qlib_ext.loader import LABEL_EXPRESSIONS
 
@@ -150,6 +150,7 @@ class PortfolioBacktestRunner:
         if horizon is not None and horizon not in LABEL_EXPRESSIONS:
             raise DataContractError(f"Unsupported horizon: {horizon}")
 
+    @mlflow_copies_in_runs
     def run(self) -> dict[str, Any]:
         qlib, pd, np = _dependencies()
         predictions = load_predictions(pd, self.run_directory)
@@ -432,6 +433,7 @@ class SignalAnalysisRunner:
         self.run_directory = Path(run_directory)
         self.horizon = horizon
 
+    @mlflow_copies_in_runs
     def run(self) -> dict[str, Any]:
         qlib, pd, _ = _dependencies()
         predictions = load_predictions(pd, self.run_directory)
