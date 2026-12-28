@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -29,12 +30,8 @@ class JobQueueTests(unittest.TestCase):
         self.messages: list[str] = []
 
     def add(self, name: str, code: str = "pass", *, mem_gb: float = 1.0, gpu: bool = False) -> str:
-        identifier = job_queue.add(self.root, name=name, mem_gb=mem_gb, gpu=gpu,
-                                   argv=[sys.executable, "-c", code], cwd=self.root, env={})
-        # Two ids of the same second sort by their random part: keep the order they were added in.
-        ordered = f"{len(list(self.root.glob('*/job.json'))):03d}-{identifier}"
-        (self.root / identifier).rename(self.root / ordered)
-        return ordered
+        return job_queue.add(self.root, name=name, mem_gb=mem_gb, gpu=gpu, argv=[sys.executable, "-c", code],
+                             cwd=self.root, env={})
 
     def past(self, job_id: str, *attempts: dict) -> None:
         for number, value in enumerate(attempts, 1):
@@ -108,6 +105,40 @@ class JobQueueTests(unittest.TestCase):
         self.tick()
         self.wait(new, job_queue.CANCELLED)
 
+    def test_a_pause_stops_everything_and_resume_goes_on(self) -> None:
+        cpu = self.add("cpu", "import time; time.sleep(300)")
+        gpu = self.add("gpu", "import time; time.sleep(300)", gpu=True)
+        self.tick()
+        self.wait(cpu, job_queue.RUNNING)
+        self.wait(gpu, job_queue.RUNNING)
+
+        self.assertEqual(0, job_queue.main(["--queue", str(self.root), "pause"]))
+        self.tick()
+        self.wait(cpu, job_queue.QUEUED)
+        self.wait(gpu, job_queue.QUEUED)
+        self.tick()
+        self.assertEqual([1, 1], [len(self.job(job_id).attempts) for job_id in (cpu, gpu)])
+        self.assertIn("PAUSED", job_queue.status(self.root))
+
+        self.assertEqual(0, job_queue.main(["--queue", str(self.root), "resume"]))
+        self.tick()
+        self.assertEqual(2, len(self.wait(cpu, job_queue.RUNNING).attempts))
+        self.assertNotIn("PAUSED", job_queue.status(self.root))
+        for job_id in (cpu, gpu):
+            job_queue.cancel(self.root, job_id)
+        self.tick()
+        self.wait(cpu, job_queue.CANCELLED)
+        self.wait(gpu, job_queue.CANCELLED)
+
+    def test_stops_by_the_runner_never_use_up_a_jobs_interruptions(self) -> None:
+        job_id = self.add("long", "import time; time.sleep(300)")
+        self.past(job_id, *[attempt()] * (job_queue.MAX_INTERRUPTIONS - 1))
+        for _ in range(2):
+            self.tick()
+            self.wait(job_id, job_queue.RUNNING)
+            self.tick(available_gb=job_queue.CRITICAL_GB - 1)
+            self.wait(job_id, job_queue.QUEUED)
+
     def test_one_job_per_lane_oldest_first_and_only_when_it_fits(self) -> None:
         self.add("lgb-1", mem_gb=20)
         self.add("lgb-2", mem_gb=1)
@@ -115,6 +146,16 @@ class JobQueueTests(unittest.TestCase):
         self.assertEqual(["lgb-1", "gru"], self.starts(48))
         self.assertEqual(["lgb-1"], self.starts(47))
         self.assertEqual([], self.starts(27))  # lgb-2 would fit, but does not jump the queue
+
+    def test_jobs_added_in_quick_succession_keep_their_order(self) -> None:
+        added = [self.add(f"job-{number}") for number in range(30)]
+        self.assertEqual(added, [job.id for job in job_queue.read_jobs(self.root)])
+
+    def test_jobs_with_the_older_id_format_come_first_within_the_same_second(self) -> None:
+        new = self.add("new")
+        old = f"{new[:15]}-ffff-old"  # until 2026-12-27 ids had no fraction of a second
+        shutil.copytree(self.root / new, self.root / old)
+        self.assertEqual([old, new], [job.id for job in job_queue.read_jobs(self.root)])
 
     def test_a_running_job_keeps_the_memory_it_has_not_used_yet(self) -> None:
         running = self.add("lgb", mem_gb=20)

@@ -2286,11 +2286,6 @@ def latest_session(clock):
     return days[-1] if len(days) else None
 
 
-def plan_stands(plan, latest):
-    """Whether ``plan`` already scores the latest finished session (the self-check bundle also asks for its check)."""
-    return plan is not None and plan["date"] == latest
-
-
 def rq_prepare(context):
     """Plan unless the plan in hand already scores the latest finished session (or another job is making one). With
     LIVE_SNAPSHOT_AT, a run after the close of a trading day (those times, 21:00, or a start in the evening) plans
@@ -2301,7 +2296,7 @@ def rq_prepare(context):
     clock = beijing_clock()
     latest = latest_session(clock)
     plan = current_plan()
-    if plan_stands(plan, latest):
+    if plan is not None and plan["date"] == latest:
         return
     _pt["planning"] = True
     try:
@@ -2609,8 +2604,10 @@ SELF_CHECK = {'id': '46d09fe43c3f', 'day': '20261021', 'scores': dict(
 # scores one past day (SELF_CHECK["day"]) with the same functions and PTrade data that plan the next trade, and
 # compares the pool and the scores with RQuant's own of that day, which the builder put into SELF_CHECK. Until the
 # check has passed the strategy plans and logs but sends no order. A pass is kept in g together with SELF_CHECK["id"],
-# a digest of the models and the reference, so a restarted trade does not check again and a new file always does. A
-# mismatch or an error is tried again at the next planning time, at most SELF_CHECK_TRIES times a Beijing day.
+# a digest of the models and the reference, so a restarted trade does not check again and a new file always does. The
+# check runs after the plan is made and kept, because it takes as long as a plan (the GRU's scores alone took 44
+# minutes in the parity run of 2026-12-22). A mismatch or an error is tried again at the next planning time, at most
+# SELF_CHECK_TRIES times a Beijing day.
 #
 # The limits leave room for what PTrade is known to do differently (revised statements, missing fields): the parity
 # runs of 2026-11-20 and 2026-12-09 had 300 of 300 pool stocks and 50 of 50 top stocks in common.
@@ -2618,11 +2615,11 @@ SELF_CHECK_POOL = 0.97  # share of RQuant's pool found again
 SELF_CHECK_TOP = 0.90  # share of the top LIVE_TOPK in common
 SELF_CHECK_CORR = 0.95  # rank correlation of the scores inside the pool
 SELF_CHECK_TRIES = 3
-_check = {"running": False, "day": None, "tries": 0}
+_check = {"running": False, "day": None, "tries": 0, "inputs": None}
 
 _plain_log = rq_log  # noqa: F821
 _checked_plan_scores = plan_scores  # noqa: F821
-_plain_plan_stands = plan_stands  # noqa: F821
+_unchecked_prepare = rq_prepare  # noqa: F821
 _ungated_trade = rq_trade  # noqa: F821
 
 
@@ -2679,14 +2676,30 @@ def self_check(inputs, clock):
 
 
 def plan_scores(inputs, last, clock):
-    scores = _checked_plan_scores(inputs, last, clock)
     if self_check_due():
+        _check["inputs"] = inputs  # rq_prepare checks on them once the plan is kept
+    return _checked_plan_scores(inputs, last, clock)
+
+
+def rq_prepare(context):
+    """Plan as before, then check if that is still due. A retry reads its inputs again but makes no new plan."""
+    _unchecked_prepare(context)
+    if _pt["planning"]:  # noqa: F821
+        return  # another job is planning or checking
+    inputs, _check["inputs"] = _check["inputs"], None
+    if current_plan() is None or not self_check_due():  # noqa: F821
+        return
+    _pt["planning"] = True  # noqa: F821
+    try:
+        clock = beijing_clock()  # noqa: F821
+        if inputs is None:
+            inputs = build_inputs(clock[:8], LIVE_DAYS, rq_log, codes=live_codes(clock[:8]),  # noqa: F821
+                                  cache=_pt["cache"])  # noqa: F821
         self_check(inputs, clock)
-    return scores
-
-
-def plan_stands(plan, latest):
-    return _plain_plan_stands(plan, latest) and not self_check_due()
+    except Exception as exc:
+        rq_log("live.error", _where(exc))  # noqa: F821
+    finally:
+        _pt["planning"] = False  # noqa: F821
 
 
 def rq_trade(context, mode):
@@ -2712,7 +2725,7 @@ import zlib
 MAIL_FILE = "rq_mail.json"
 LIVE_REPORT_CHECK_AT = "10:02"  # after the last after-open orders
 LIVE_REPORT_CLOSE_AT = "15:02"  # the account before the broker's evening settlement
-LIVE_REPORT_AT = "16:30"  # after the closing-snapshot planning times
+LIVE_REPORT_AT = "18:00"  # after a plan begun at the last closing-snapshot time, also a slow one
 LIVE_REPORT_LINES = 400
 LIVE_REPORT_WIDTH = 400  # characters of the block per log line
 

@@ -39,16 +39,6 @@ def compare_factors(columns, codes):
             len(ours), len(theirs), len(common), a.rank().corr(b.rank()), close))
 
 
-def minute_labels(minutes, tag):
-    """How PTrade labels the bars: Tushare has 241 a day labelled by their end (09:30 auction, 09:31-11:30,
-    13:01-15:00). Labels by start would show 13:00 and lack 11:30 and 15:00."""
-    if not minutes:
-        return
-    seen = [set(int(minute) for minute in bars[0]) for bars in minutes.values()]
-    marks = (("0930", 570), ("0931", 571), ("1130", 690), ("1300", 780), ("1301", 781), ("1459", 899), ("1500", 900))
-    log("%s.labels" % tag, " ".join("%s:%d" % (name, sum(1 for stock in seen if at in stock)) for name, at in marks))
-
-
 def probe_latest_minutes():
     """Whether the newest session's 1-minute bars are there at the time of this run (a sample of 100 stocks)."""
     now = time.strftime("%Y%m%d%H%M", time.gmtime(time.time() + 8 * 3600))
@@ -76,17 +66,20 @@ def run_paper_parity():
     minutes = fetch_session_minutes(sorted(quoted.index[quoted.notna().values]), day, log)
     counts = pd.Series([len(minutes[code][0]) for code in minutes], dtype=int).value_counts().head(5)
     log("parity.minutes_per_stock", ",".join("%d:%d" % (bars, stocks) for bars, stocks in counts.items()))
-    minute_labels(minutes, "parity.minutes")
     try:
         probe_latest_minutes()
     except Exception as exc:
         log("probe.error", "%s: %s" % (type(exc).__name__, exc))
     gru = gru_day_scores(GRU_MODEL, inputs, last, minutes, log)
     compare("gru", gru, EXPECTED["gru"])
+    step = time.time()
     columns = paper_factors(inputs, last, minutes, PARITY_CACHE, log)
+    log("parity.paper_seconds", round(time.time() - step, 2))
     RESULT.update(gru=gru, minutes=minutes, columns=columns, cache=PARITY_CACHE)
     compare_factors(columns, codes)
+    step = time.time()
     union = paper_model_scores(PAPER_MODEL, inputs, last, columns)
+    log("parity.union_seconds", round(time.time() - step, 2))
     blend = gru_blend(gru, union)
     RESULT.update(union=union, blend=blend)
     compare("union", union, EXPECTED["union"])
