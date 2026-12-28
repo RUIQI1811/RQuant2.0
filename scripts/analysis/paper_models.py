@@ -275,6 +275,8 @@ def fit_dee(x: torch.Tensor, part: Part, seed: int, steps: int, valid: Part | No
         sample = torch.randperm(len(valid.rows), generator=draw, device=shared.DEVICE)[:watched]
     best, best_loss, state = steps, float("inf"), None
     for step in range(1, steps + 1):
+        if step % 500 == 0:
+            print(f"  {time.strftime('%H:%M:%S')} step {step} of at most {steps}", flush=True)
         net.train()
         optimizer.zero_grad()
         for group, call in net.groups():
