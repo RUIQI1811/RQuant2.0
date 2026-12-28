@@ -3,6 +3,7 @@
     python scripts/ops/job_queue.py add --name jq240-seed43 --mem-gb 20 [--gpu] -- python -m rquant ... --resume
     python scripts/ops/job_queue.py status
     python scripts/ops/job_queue.py cancel <id>
+    python scripts/ops/job_queue.py pause | resume
 
 ``run`` is the runner. Windows Task Scheduler keeps exactly one alive (``install_windows.ps1``), so jobs do not belong
 to the Claude session that added them. See docs/job-queue.md.
@@ -13,8 +14,12 @@ One directory per job in ``runs/_queue/``, and one writer per file:
 - ``cancel``          written by ``cancel``;
 - ``lock``            held by the job's supervisor process for as long as the job lives, whoever started it;
 - ``attempt-NN.json`` written by the supervisor: start time and peak memory, then the exit code. An attempt that has no
-  exit code while the lock is free was cut short (reboot, crash, or stopped by the runner to free memory);
+  exit code while the lock is free was cut short (reboot, crash, or stopped by the runner);
+- ``stopped-NN``      written by the runner before it stops attempt NN for a pause or to free memory. That is not the
+  job's fault, so it does not count as an interruption;
 - ``log.txt``         the command's output, all attempts.
+
+While ``runs/_queue/paused`` exists nothing runs.
 
 A job's state is always read from these files, so a runner that restarts picks up where the last one stopped.
 A job must be safe to run again from the start: it should skip what it has already finished. Standard library only.
@@ -34,6 +39,7 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +49,7 @@ GB = 1024**3
 RESERVE_GB = 8.0  # left free for the desktop, Claude and PTrade when a job starts
 CRITICAL_GB = 4.0  # below this the newest running job is stopped and queued again
 MAX_FAILURES = 3  # attempts that ended with a non-zero exit code
-MAX_INTERRUPTIONS = 10  # attempts that were cut short
+MAX_INTERRUPTIONS = 10  # attempts that were cut short by something other than the runner
 RETRY_SECONDS = 300  # wait after a failed attempt
 TICK_SECONDS = 5
 APP_CHECK_SECONDS = 300
@@ -143,6 +149,8 @@ def read_job(directory: Path) -> Job:
     locked = is_locked(directory / "lock")
     attempts = [read_json(path) for path in sorted(directory.glob("attempt-*.json"))]
     codes = [attempt["exit_code"] for attempt in attempts]
+    interruptions = sum(code is None and not (directory / f"stopped-{number:02d}").exists()
+                        for number, code in enumerate(codes, 1))
     ready_at = 0.0
     if locked:
         state = RUNNING
@@ -150,7 +158,7 @@ def read_job(directory: Path) -> Job:
         state = DONE
     elif (directory / "cancel").exists():
         state = CANCELLED
-    elif codes.count(None) >= MAX_INTERRUPTIONS or len(codes) - codes.count(None) >= MAX_FAILURES:
+    elif interruptions >= MAX_INTERRUPTIONS or len(codes) - codes.count(None) >= MAX_FAILURES:
         state = FAILED
     else:
         state = QUEUED
@@ -280,6 +288,12 @@ def start_supervisor(directory: Path) -> None:
         subprocess.Popen(command, creationflags=flags, **quiet)
 
 
+def requeue(job: Job) -> None:
+    """Stop a job that did nothing wrong: it goes back to its place in the queue."""
+    (job.directory / f"stopped-{len(job.attempts):02d}").touch()
+    stop(job)
+
+
 def stop(job: Job) -> None:
     pid = job.attempts[-1]["pid"]
     if WINDOWS:
@@ -362,9 +376,15 @@ def tick(root: Path, log: Any, available_gb: float) -> None:
         if job.state == RUNNING and job.attempts and (job.directory / "cancel").exists():
             log(f"stop {job.id}: cancelled")
             stop(job)
+    if (root / "paused").exists():
+        for job in jobs:
+            if job.state == RUNNING and job.attempts:
+                log(f"stop {job.id}: the queue is paused")
+                requeue(job)
+        return
     if (job := job_to_stop(jobs, available_gb)) is not None:
         log(f"stop {job.id}: only {available_gb:.1f} GB left; it is queued again")
-        stop(job)
+        requeue(job)
         return
     for job in next_starts(jobs, available_gb, time.time()):
         log(f"start {job.id}: needs {job.need_gb:g} GB, {available_gb:.1f} GB available")
@@ -406,13 +426,17 @@ def add(root: Path, *, name: str, mem_gb: float, gpu: bool, argv: list[str], cwd
     program = shutil.which(argv[0], path=env.get("PATH"))
     if program is None:
         raise SystemExit(f"Command not found: {argv[0]}")
-    job_id = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{uuid.uuid4().hex[:4]}-{name}"
+    added = datetime.now(UTC)
+    # Older ids stop at the second ("-" sorts before "."), so they still come before new ones of the same second.
+    job_id = f"{added:%Y%m%dT%H%M%S.%f}-{uuid.uuid4().hex[:4]}-{name}"
     directory = root / job_id
     directory.mkdir(parents=True)
     write_json(directory / "job.json", {
         "name": name, "mem_gb": mem_gb, "gpu": gpu, "argv": [os.path.abspath(program), *argv[1:]],
         "cwd": str(cwd.resolve()), "env": env,
     })
+    while datetime.now(UTC) == added:  # the Windows clock may stand still for 16 ms: the next id has to be later
+        time.sleep(0.001)
     return job_id
 
 
@@ -424,6 +448,8 @@ def cancel(root: Path, job_id: str) -> None:
 
 def status(root: Path) -> str:
     lines = [] if is_locked(root / "runner.lock") else ["The runner is NOT running (scripts/ops/install_windows.ps1)"]
+    if (root / "paused").exists():
+        lines.append("PAUSED: nothing runs until 'resume'")
     lines.append(f"{available_memory_gb():.1f} GB available")
     for job in read_jobs(root):
         line = f"{job.state:<9} {job.id}  {job.lane}, needs {job.need_gb:g} GB, peak {job.peak_gb:g} GB"
@@ -451,6 +477,8 @@ def main(arguments: list[str] | None = None) -> int:
     adding.add_argument("command", nargs=argparse.REMAINDER, help="-- program and its arguments")
     commands.add_parser("status", help="List the jobs")
     commands.add_parser("cancel", help="Stop a job, or drop it from the queue").add_argument("id")
+    commands.add_parser("pause", help="Stop the running jobs and start none; the queue keeps its order")
+    commands.add_parser("resume", help="Go on after a pause")
     commands.add_parser("run", help="The runner; Task Scheduler starts it")
     commands.add_parser("_supervise").add_argument("directory", type=Path)
     args = parser.parse_args(arguments)
@@ -464,6 +492,11 @@ def main(arguments: list[str] | None = None) -> int:
         print(status(args.queue))
     elif args.action == "cancel":
         cancel(args.queue, args.id)
+    elif args.action == "pause":
+        args.queue.mkdir(parents=True, exist_ok=True)
+        (args.queue / "paused").touch()
+    elif args.action == "resume":
+        (args.queue / "paused").unlink(missing_ok=True)
     elif args.action == "run":
         return run(args.queue)
     else:

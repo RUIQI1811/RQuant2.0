@@ -22,7 +22,7 @@
   `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起）。2026-12-21 按用户要求删了 `F:\项目\RQuant2.0-*` 和 `.claude\worktrees` 里已合并或已推送的 18 个 worktree，
   `RQuant2.0-rda5` 移到 `.claude\worktrees\rda5`，未提交文件存在 `runs\_worktree-leftovers\`。
 - **任务队列（2026-12-25，`docs/job-queue.md`）**：长任务由 `scripts/ops/job_queue.py` 排队跑，不依赖 Claude 应用，按剩余内存决定何时开始，
-  断了自动重跑；`walk-forward --resume` 从做完的年份接着跑。同一个程序会重新打开 Claude 桌面应用。黑武士上还没安装（2026-12-25 离线）。
+  断了自动重跑；`walk-forward --resume` 从做完的年份接着跑。同一个程序会重新打开 Claude 桌面应用。黑武士 2026-12-27 已安装，三个小测试通过（环境、断线重跑、显卡）。
 - Mac 用来讨论和审阅，不跑重任务。
 - 用户在美西时间（UTC-8）。A 股时间是北京时间，两者相差 16 小时；给用户写时间时注明时区。
 - 用户用中文交流。
@@ -194,15 +194,17 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   2026-11-18 起 PTrade 策略另加 `LIVE_EXIT_RANK_PCT = 0.7`（持仓排名跌出 sh_main 前 70% 就卖，PR #32），需要用户重新粘贴文件才生效。
   **2026-11-23 起实盘换成沪深主板合并版**（jq240 + size_value_china，top50 换 5，`trading/ptrade/generated/main_blend_ptrade_live.py`，研究模块对账已通过，用户跳过只打印直接上线，JQ2.0 停掉）。PTrade 前一天日线 09:10 才到、早上打分约 16 分钟，赶不上 09:21 竞价（11-25、11-26 都在 09:31 开盘后补单）；用户要开盘价同时买卖，2026-11-26 改成当天 15:10 用收盘快照拼当天日线、下午就打好分，第二天 09:21 竞价（`LIVE_SNAPSHOT_AT`，见 `trading/ptrade/README.md`），需要用户重新粘贴文件。以下是 QMT 的记录。
   **2026-12-08 用户决定换成「微盘池 + 模型」**：沪深主板能交易的最小 300 只里按合并分数选 top50、每天最多换 5（回测 `rules-r1-microcap_model-live200k`，20 万从 2020 年起 48.4%/1.46/-43.6%），实盘文件 `trading/ptrade/generated/microcap_blend_ptrade_live.py`（`trading/ptrade/README.md`「微盘池 + 模型」）。研究模块对账 2026-12-09 通过（AS_OF 2026-10-21：候选池 300/300、池内 top50 50/50）。数据更新到 2026-12-08 后（tag `r2`），20 万 top50 换 5 从 2020 年起：微盘池 + 合并版 43.0%/1.33/-43.6%，微盘池 + jq240 44.6%/1.38，纯微盘 38.1%/1.20，合并版 25.1%/0.89；10-22 至 12-08 微盘各版本约 -17%、合并版 -14.5%、主板等权 -7.4%。
-  **2026-12-21 用户要求把打分换成 5 分钟线 GRU 和 jq240 各一半**（候选池和交易规则不变，回测 `rules-mc-grujqlive-microcap_model-live200k-from2020` 2022 年以后 50.5%/1.44/-40.7%，对实盘 44.1%/1.30，收益差 t 1.3）：PTrade 代码在 `trading/ptrade/build_microcap_gru.py`（`trading/ptrade/README.md`「微盘池 + GRU/jq240 各半」），研究模块对账还没跑，**对账通过前实盘不换**。
+  **2026-12-21 用户要求把打分换成 5 分钟线 GRU 和 jq240 各一半**（候选池和交易规则不变，回测 `rules-mc-grujqlive-microcap_model-live200k-from2020` 2022 年以后 50.5%/1.44/-40.7%，对实盘 44.1%/1.30，收益差 t 1.3）：PTrade 代码在 `trading/ptrade/build_microcap_gru.py`（`trading/ptrade/README.md`「微盘池 + GRU/jq240 各半」），研究模块对账 2026-12-22 跑过：候选池 300/300、池内 top50 48/50，jq240 0.9994、50/50，GRU 只有 0.9830、46/50，GRU 打分花了 44 分钟。
+  怀疑是 PTrade 分钟线的时间标记和 Tushare 差一分钟（未验证），代码 2026-12-27 起自动识别并改用最快的矩阵乘法；这一版已被下一条代替，不再单独上线。
   **2026-12-22 用户要求把论文因子加入实盘**（知道实盘口径的提升在噪声内）：上一条里的 jq240 换成 jq240 + paper_alpha 的 5 个种子平均，其余不变
   （回测 `rules-pamc-gru-pa5-microcap_model-live200k-from2020`）。**2026-12-23 用户决定这一版的候选池用最小 1000 只**（回测 `poolsize-pool1-gru_paper-1000`，
   2022 年以后 52.2%/1.48/-40.4%，和 300 只的差别在噪声内），现在的实盘保持 300 只。PTrade 代码在 `trading/ptrade/build_microcap_paper.py`（`trading/ptrade/README.md` 最后一节），
   研究模块对账还没跑，**对账通过前实盘不换**。
 
-- **自动检查（2026-12-25，用户要求少参与，`docs/live-review.md`）**：实盘文件加了启动自检（用同一套代码重算一个过去的日子，
+- **自动检查（2026-12-25，PR #68，用户要求少参与，`docs/live-review.md`）**：实盘文件加了启动自检（用同一套代码重算一个过去的日子，
   和 RQuant 的分数对不上就不下单）和每天的日报；`scripts/analysis/live_review.py` 读日报、有异常才通知，并每周把实盘和回测的差距拆成
   成交价、没成交、费用、持仓不同四项。只在假行情上测过，**在 PTrade 和真实数据上未验证，正在跑的实盘文件没有这些功能**，换文件要用户确认。
+  自检在计划存好以后才跑（2026-12-27）：旧 GRU + jq240 对账（2026-12-22 跑，AS_OF 2026-12-08）里 GRU 打分用了 2621 秒，全程 4206 秒。
   下一步：用户在 PTrade 跑一次 `trading/ptrade/probe_mail.py`，看国金让不让策略发邮件。
 - miniQMT/xtquant 外接在关停，大 QMT 内置 Python 从 2026-10-23 起禁止读写文件和联网，所以整个策略（因子计算 + numpy 版 LightGBM 打分）
   打包成一个文件粘贴进 QMT 内置 Python 3.6 运行。源码在 `trading/qmt/`，说明在 `trading/qmt/README.md`（PR #28，已合并）。
