@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
@@ -30,7 +31,7 @@ import numpy as np
 import pandas as pd
 
 from rquant.data.canonical import ts_code_to_qlib
-from rquant.data.collector import STATEMENT_ROW_GUARD, TushareCollector
+from rquant.data.collector import STATEMENT_ROW_GUARD, RequestRateLimiter, TushareCollector
 from rquant.data.contracts import STATEMENT_KEY_FIELDS
 from rquant.data.event_panels import DATE_COLUMN, EventGrid, load_event_rows
 from rquant.data.reference import first_reported
@@ -49,6 +50,8 @@ CONTRACT_FIRST_YEAR = 2018
 CONTRACT_WINDOW_YEARS = 4
 FORECAST_START = date(2010, 1, 1)
 FORECAST_PAGE = 3000
+# report_rc also refuses a second call within a minute, and refused one sent exactly 60 seconds later (2026-12-27).
+FORECAST_SPARE_SECONDS = 10.0
 
 MONTH = 21
 # A broker's forecast or rating counts until its next one, for at most this many calendar days.
@@ -58,9 +61,11 @@ FORECAST_LAG = 1
 FORECAST_UNIT = 10_000.0
 REPURCHASE_DONE = ("实施", "完成")
 REPURCHASE_DAYS = 365
-# Rating words of Chinese brokers on the 1 (strong buy) to 5 (sell) scale; other words are ignored.
+# Rating words of Chinese brokers on the 1 (strong buy) to 5 (sell) scale; other words are ignored. A few brokers add a
+# risk grade (买入-A), which is cut off first.
+RISK_GRADE = r"-[A-C]$"
 RATINGS = {
-    **dict.fromkeys(("强烈推荐", "强烈买入", "强推", "买入", "强力买入"), 1.0),
+    **dict.fromkeys(("强烈推荐", "强烈买入", "强推", "买入", "买进", "强力买入"), 1.0),
     **dict.fromkeys(
         ("推荐", "增持", "优于大市", "跑赢行业", "跑赢大市", "强于大市", "审慎推荐", "谨慎推荐", "审慎增持",
          "谨慎增持", "谨慎买入", "领先大市", "超配"), 2.0
@@ -100,13 +105,20 @@ def sync_oap_extra(
         elif part == "founding":
             frame, detail = _sync_founding(collector)
         else:
-            # One attempt per request and one request a minute: retries would spend the daily quota.
-            slow = TushareCollector(root, retries=1, max_requests_per_minute=1, client=client)
+            # One attempt per request: retries would spend the daily quota.
+            slow = TushareCollector(root, retries=1, rate_limiter=forecast_limiter(), client=client)
             frame, detail = _sync_forecasts(slow, through, max_requests)
         if frame is not None:
             detail = {**_publish(root, part, frame, detail), "rows": len(frame)}
         summary[part] = detail
     return {"status": "complete", "parts": summary}
+
+
+def forecast_limiter(
+    clock: Callable[[], float] = time.monotonic, sleeper: Callable[[float], None] = time.sleep
+) -> RequestRateLimiter:
+    """One request a minute with a margin."""
+    return RequestRateLimiter(1, clock=clock, sleeper=lambda delay: sleeper(delay + FORECAST_SPARE_SECONDS))
 
 
 def _publish(root: Path, part: str, frame: pd.DataFrame, detail: dict[str, Any]) -> dict[str, Any]:
@@ -430,7 +442,8 @@ def forecast_panels(
         rows, cols = reported["row"].to_numpy(), reported["col"].to_numpy()
         panels["an_surprise"][rows, cols] = reported["profit"].to_numpy() - consensus.mean[rows - 1, cols]
 
-    ratings = reports.assign(score=reports["rating"].astype("string").str.strip().map(RATINGS).astype(float))
+    words = reports["rating"].astype("string").str.strip().str.replace(RISK_GRADE, "", regex=True)
+    ratings = reports.assign(score=words.map(RATINGS).astype(float))
     ratings = ratings[ratings["score"].notna()]
     if ratings.empty:
         raise DataContractError("No analyst rating matches the known rating words")

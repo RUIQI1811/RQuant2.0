@@ -182,6 +182,17 @@ class SyncTests(unittest.TestCase):
             self.sync(FakeTushare(), ["prices"])
 
 
+# Break caught: a second report_rc call exactly a minute after the first, which Tushare refused.
+def test_forecast_requests_are_more_than_a_minute_apart():
+    now = [0.0]
+    limiter = data.forecast_limiter(clock=lambda: now[0], sleeper=lambda delay: now.__setitem__(0, now[0] + delay))
+    times = []
+    for _ in range(3):
+        limiter.acquire()
+        times.append(now[0])
+    assert times == [0.0, 70.0, 140.0]
+
+
 # ----------------------------------------------------------------------------------------------------------- panels
 class PanelTests(unittest.TestCase):
     def test_contract_liabilities_need_a_statement_public_by_the_same_day(self) -> None:
@@ -238,8 +249,8 @@ def annuals(*rows: tuple) -> pd.DataFrame:
 
 class ForecastPanelTests(unittest.TestCase):
     REPORTS = reports(
-        ("20191008", "A", "2019Q4", 100.0, "买入"),
-        ("20191008", "A", "2020Q4", 140.0, "买入"),
+        ("20191008", "A", "2019Q4", 100.0, "买入-A"),
+        ("20191008", "A", "2020Q4", 140.0, "买进"),
         ("20191015", "B", "2019Q4", 200.0, "中性"),
         ("20191119", "A", "2019Q4", 120.0, "增持"),
         ("20191119", "C", "2019Q3", 999.0, "无评级"),

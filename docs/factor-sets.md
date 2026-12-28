@@ -249,6 +249,7 @@ rquant walk-forward --model lgb --horizon 1d --factor-set oap
 - `ShortInterest` 在 2024 年 7 月转融券暂停之后数值很小，之后的信息量会低很多。
 - `ShareRepurchase` 分不出股权激励离职员工的股份回购注销，这类也会算进去。
 - `BetaLiquidityPS` 原文用全样本估计流动性冲击，会用到未来数据，这里只用过去 60 个月，所以大约 2014 年起才有值。
+- 近期的报告约五分之一没有净利润预测、三分之一没有评级（2026-12-27 下载的第一页 3000 行），缺的部分不参与计算。
 - 国内券商几乎不给「卖出」，`ConsRecomm` 绝大多数是 0 或空。
 
 下载和构建（在黑武士上，长任务用 `docs/job-queue.md` 的队列排）：
@@ -264,7 +265,7 @@ rquant --universe main factors build --factor-set oap_analyst
 rquant --universe main factors validate --factor-set oap_analyst
 ```
 
-分析师数据从最近的季度往回下载，2010 年起一共要多少次请求要下完第一个季度才知道，估计要几周到几个月。每天的下载用 Windows 计划任务跑，
+分析师数据从最近的季度往回下载，按第一页粗估共 300 到 400 次，也就是一个多月。每天的下载用 Windows 计划任务跑，
 不进训练队列（一个每天只跑几分钟的任务会占住队列）。提前构建 `oap_analyst` 也能跑，只是还没下到的年份为空；补齐以后要重建。
 
 ## Barra CNE6 因子集 barra_cne6

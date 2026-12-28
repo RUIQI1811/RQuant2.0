@@ -127,8 +127,8 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   都不显著。**没有提升，新版保持 GRU + 论文因子**（333 列并集只在台式机本地，汇总在 `runs\factor_sets\paper_rdagent_screen\summary.md`）。
 - OAP 补充因子集 `oap_extra`（9 列）和 `oap_analyst`（13 列）（2026-12-27，用户要求「能补充的到时候连上了就补上」）：`oap` 因缺数据跳过的 70 个里，
   用现有 Tushare 账号能按原定义做的 22 个；另外 48 个做不了或只能近似。清单只按数据能不能拿到定；`oap` 的 142 列和指纹不变，目录总数 1936。
-  **只在合成数据上测过，没有下载、构建或回测**：等黑武士连上后下载（`rquant data sync-oap-extra`，见 `docs/factor-sets.md`）。
-  分析师数据每天只能下 10 次，要几周到几个月。回测按整组判定标准做，等 jq240 + oap 的结果出来再定基线。
+  **还没有构建或回测**：下载和构建已排进黑武士的任务队列（`rquant data sync-oap-extra`，见 `docs/factor-sets.md`）。
+  分析师数据每天只能下 10 次，粗估要一个多月（2026-12-27 开始）。回测按整组判定标准做，等 jq240 + oap 的结果出来再定基线。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
@@ -225,7 +225,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 | PR | 内容 | 状态 |
 | --- | --- | --- |
-| #69 | OAP 补充因子集 `oap_extra`、`oap_analyst` 和 `rquant data sync-oap-extra`（第 3 节） | 草稿，等黑武士连上后下载和构建 |
+| #69 | OAP 补充因子集 `oap_extra`、`oap_analyst` 和 `rquant data sync-oap-extra`（第 3 节） | 草稿，等黑武士的队列下载和构建 |
 | #45 | PROJECT_STATUS：记录 #36、#38、#39 合并 | 草稿 |
 | #44 | 用 RD-Agent 挖底仓做 T 的日内因子 | 草稿 |
 | #42 | 底仓做 T 回测：分钟线日内交易（规则版和分钟模型版） | 草稿 |
