@@ -269,7 +269,7 @@ rquant --universe main factors build --factor-set oap_analyst
 rquant --universe main factors validate --factor-set oap_analyst
 ```
 
-分析师数据从最近的季度往回下载，按前 9 页粗估共 300 到 500 次，也就是 1–2 个月。每天的下载用 Windows 计划任务跑，
+分析师数据从最近的季度往回下载，最近的季度每季约 11 页，粗估还要两个多月（2026-12-28）。每天的下载用 Windows 计划任务跑，
 不进训练队列（一个每天只跑几分钟的任务会占住队列）。提前构建 `oap_analyst` 也能跑，只是还没下到的年份为空；补齐以后要重建。
 
 ## Barra CNE6 因子集 barra_cne6
