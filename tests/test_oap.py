@@ -19,6 +19,7 @@ from rquant.factors.libraries.oap import (
     REQUIRED_LINES,
     OAPLibrary,
 )
+from rquant.factors.libraries.registry import get_library_registry
 from rquant.io import atomic_write_json, sha256_file, stable_hash
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -181,6 +182,13 @@ class OAPCatalogTests(unittest.TestCase):
         self.assertFalse(set(OAP_NAMES) & set(OAP_SKIPPED))
         self.assertEqual(212, len(OAP_NAMES) + len(OAP_SKIPPED))
         self.assertEqual(142, len(OAP_NAMES))
+
+    def test_union_with_jq240_keeps_every_column_of_both(self) -> None:
+        catalog = get_catalog()
+        selection = get_library_registry().selection("jq240_oap")
+        self.assertEqual(catalog.canonical_names("jq240") + catalog.canonical_names("oap"), selection.canonical_names)
+        self.assertEqual(375, len(set(selection.canonical_names)))
+        self.assertFalse(selection.criteria["returns_used"])
 
     def test_statement_lines_are_synced(self) -> None:
         synced = {field for fields in FUNDAMENTAL_ENDPOINT_FIELDS.values() for field in fields}

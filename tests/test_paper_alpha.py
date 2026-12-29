@@ -31,6 +31,15 @@ class PaperAlphaCatalogTests(unittest.TestCase):
                          selection.canonical_names)
         self.assertFalse(selection.criteria["returns_used"])
 
+    def test_union_with_minute_factors_only_adds_hf_min(self) -> None:
+        catalog = get_catalog()
+        registry = get_library_registry()
+        base = registry.selection("jq240_paper_alpha").canonical_names
+        selection = registry.selection("jq240_paper_alpha_hf_min")
+        self.assertEqual(base + catalog.canonical_names("hf_min"), selection.canonical_names)
+        self.assertEqual(311, len(set(selection.canonical_names)))
+        self.assertFalse(selection.criteria["returns_used"])
+
 
 class PanelTests(unittest.TestCase):
     # Break caught: peers chosen with returns of the month they are used in, the stock as its own peer, a wrong beta.
