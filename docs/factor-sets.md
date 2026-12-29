@@ -308,6 +308,24 @@ rquant --universe main factors validate --factor-set oap_analyst
 分析师数据从最近的季度往回下载，最近的季度每季约 11 页，粗估还要两个多月（2026-12-28）。每天的下载用 Windows 计划任务跑，
 不进训练队列（一个每天只跑几分钟的任务会占住队列）。提前构建 `oap_analyst` 也能跑，只是还没下到的年份为空；补齐以后要重建。
 
+`jq240_paper_alpha_oap_extra`（276 列，2026-12-29）：jq240 233 列、paper_alpha 34 列和 oap_extra 9 列的并集，检验这 9 列有没有增量。
+规则在跑之前写死，这时还没有看过这 9 列的任何收益或 IC：
+
+- 和 `jq240_paper_alpha` 比（jq240 加 oap 没通过，所以基线用现在研究用的因子集），`main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，
+  种子 42 至 46 配对，top50 每天最多换 5。不加的一边用已有的 5 个 run（`blend5-jq240_paper_alpha-seeds42-46`）。
+- 按 `docs/group-test.md` 判定：2022 年以后 Rank IC 差 t ≥ 3.01（登记的第 19 组；算结果之前又登记了别的组就按脚本算出的门槛）、
+  前 10% 收益差 t ≥ 2，2015 至 2021 年两个差都大于 0。旧标准照旧同时报告。
+- 9 列整组进出，没过就不加，不从里面挑子集重试。过了只加进研究用的因子集，实盘不变。
+- `oap_analyst` 的 13 列等数据下完后另算一组，单独登记。
+
+```powershell
+rquant --universe main factors build --factor-set jq240_paper_alpha_oap_extra
+rquant --universe main factors validate --factor-set jq240_paper_alpha_oap_extra
+# 种子 42 至 46 各一条，按 docs/job-queue.md 排队
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha_oap_extra --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts/analysis/group_test.py --group oap_extra --base <jq240_paper_alpha 的 5 个 run> --new <加了 oap_extra 的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/oap_extra/group_test
+```
+
 ## Barra CNE6 因子集 barra_cne6
 
 `barra_cne6` 按 MSCI 公布的 Barra 中国股票模型（CNE6）描述子定义独立实现，不使用 MSCI 代码或数据，只用 Tushare，

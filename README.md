@@ -394,6 +394,7 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   `jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。见 `docs/factor-sets.md`。
 - `jq240_paper_alpha_hf_min`：jq240、paper_alpha 和 hf_min 的 311 列并集，重测分钟线因子有没有增量。见 `docs/factor-sets.md`。
 - `jq240_oap`：jq240 和 oap 的 375 列并集，检验 Open Source Asset Pricing 因子对 jq240 有没有增量。见 `docs/factor-sets.md`。
+- `jq240_paper_alpha_oap_extra`：jq240、paper_alpha 和 oap_extra 的 276 列并集，检验补充的 9 个 OAP 因子有没有增量。见 `docs/factor-sets.md`。
 
 原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
 但当前代码不再构建或读取 `data/factors/combined`。
@@ -456,6 +457,7 @@ src/rquant/factors/
     ├── jq240_rdagent_screen.py          # jq240 与 rdagent_screen 的并集
     ├── jq240_paper_alpha_hf_min.py      # jq240、paper_alpha 与 hf_min 的并集
     ├── jq240_oap.py                     # jq240 与 oap 的并集
+    ├── jq240_paper_alpha_oap_extra.py   # jq240、paper_alpha 与 oap_extra 的并集
     └── custom.py                        # 自定义小型因子库构造器
 ```
 

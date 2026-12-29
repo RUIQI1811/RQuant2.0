@@ -87,7 +87,7 @@ class FactorLibraryRegistryTests(unittest.TestCase):
              "oap_analyst", "oap_jq_cnc", "oap_jq_cnc_ic", "jq240_hf_min", "jq240_rdagent_v1", "jq240_rdagent_v2",
              "jq240_alt_flow", "jq240_event_alpha", "jq240_paper_alpha", "jq240_rdagent_v5", "jq240_rdagent_screen",
              "jq240_paper_alpha2", "jq240_paper_alpha2_dedup", "jq240_paper_alpha2_ic", "jq240_paper_alpha_hf_min",
-             "jq240_oap"),
+             "jq240_oap", "jq240_paper_alpha_oap_extra"),
             registry.factor_sets(),
         )
         self.assertEqual(

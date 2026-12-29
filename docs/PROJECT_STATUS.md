@@ -138,7 +138,7 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   相关股票的溢出（`peers`，2022 年以后 Rank IC 差 t 3.16）和分钟线价格跳跃、振幅（`minute_price`，t 4.11）真起作用，另外四类 22 列看不出来，一起去掉也符合「可以去掉」，
   但离门槛很近（2022 年以后 Rank IC 差 0.00097，门槛 0.001）；净收益 2022 年以后 12 列 26.2%/0.86/-38.7% 对 34 列 29.1%/0.93/-35.8%（t 0.72），**仍保留 34 列，实盘不变**
   （`blend5-jq240_paper_alpha-peers_minute_price-seeds42-46`，表格在 `docs/group-test.md`）。
-  2026-12-24 按用户要求加了多重检验校正：单因子粗筛用 BH，整组判定用 Bonferroni（试过的组登记在 `docs/group-trials.csv`，已有 18 组，要 t ≥ 2.99，下一组 Rank IC 差要 t ≥ 3.01），
+  2026-12-24 按用户要求加了多重检验校正：单因子粗筛用 BH，整组判定用 Bonferroni（试过的组登记在 `docs/group-trials.csv`，已有 19 组，Rank IC 差要 t ≥ 3.01，下一组要 t ≥ 3.02），
   从多个方案里挑最好的用 White's Reality Check（`scripts/analysis/multiple_testing.py`）。`paper_alpha` 的 Rank IC 差 t 4.95，校正后仍通过；
   它的前 10% 收益差 t 2.47，如果这一项也校正就不够 2.89。补算旧结果：RD-Agent 过粗筛的 66 个因子全部过 BH（257 个候选里过 200 个），BH 没有多筛掉；
   滚动筛选的 9 个方案对 `screen-s1-jq240_base-top50-drop5` 的 Reality Check，2022 年以后 p 0.38，2015 至 2021 年 p 0.26（8 个方案，`dom_minute` 没有这段），没有一个能说比 jq240 好。
@@ -155,7 +155,8 @@ LightGBM 训练从 2026-11-20 起用 16 线程（`num_threads: 16`，以前是 8
   用现有 Tushare 账号能按原定义做的 22 个；另外 48 个做不了或只能近似。清单只按数据能不能拿到定；`oap` 的 142 列和指纹不变，目录总数 1936。
   `oap_extra` 已用真实数据构建并通过校验（2026-12-28，`data/factors-main/oap_extra`，2008-05-12 至 2026-12-08，校验记录 `20261229T064749Z-d00365db`，
   构建约 3 分钟、内存峰值 6.3 GB），并用原始行情和财报独立重算核对过；**还没有回测**。`oap_analyst` 还没有构建：分析师数据每天只能下 10 次，
-  2026-12-27 开始，粗估要两个多月；下完之前不要删黑武士的 `.claude\worktrees\oap-extra` 和计划任务「RQuant OAP forecasts」。回测按整组判定标准做；jq240 + oap 没通过，所以基线是 jq240_paper_alpha。
+  2026-12-27 开始，粗估要两个多月；下完之前不要删黑武士的 `.claude\worktrees\oap-extra` 和计划任务「RQuant OAP forecasts」。
+  前 9 列的整组判定已登记（第 19 组）：并集 `jq240_paper_alpha_oap_extra`（276 列）对 `jq240_paper_alpha`，规则在跑之前写死（`docs/factor-sets.md`），还没有结果。
 - 因子库现状（2026-11-19 删过一次）：`data/factors/`（csi300）为空；`data/factors-sh_main/` 只剩 jq240（实盘模型用）；
   `data/factors-main/` 有 jq240、size_value_china、oap、gtja191、china_chars、oap_jq_cnc、barra_cne6、jkp153、wq_alpha101、oap_jq_cnc_ic、
   qlib_alpha158。GPT 的 jkp406、china469_pit 库也删了，要用得重建。
