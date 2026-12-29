@@ -36,6 +36,7 @@
 | 零散笔记、审计 | `reports/` |
 | 删 worktree 前留下的未提交文件 | `runs/_worktree-leftovers/<worktree 名>/` |
 | 不再用但暂时不删的旧结果 | `runs/_archive/` |
+| 回测自动产生的临时文件（Qlib 每次读预测都会留一份副本） | `runs/_tmp/`，程序自己写，任务队列每天删掉放了 3 天以上的；要留的东西不要放这里 |
 | 一次性的临时文件 | 系统临时目录；必须放项目里时用根目录 `tmp_*`，任务结束删掉 |
 
 ## 3. Git worktree
@@ -67,5 +68,6 @@
 - **WSL 里的 RD-Agent 工作目录**：`~/rdagent-<轮次>`（如 `~/rdagent-v5`），RD-Agent 要求在 Linux 文件系统里跑。
   跑完把汇总和采纳的因子复制到 `runs/rdagent/<轮次>/`。WSL 读本项目的代码时用
   `/mnt/f/项目/RQuant2.0/.claude/worktrees/<名字>`，不要另建同级 checkout。
-- **系统临时目录**：只放随时可以删的东西。查阅 Qlib 上游源码的临时 checkout 也放这里。
+- **系统临时目录**（C 盘）：只放随时可以删的东西。测试的临时文件在它的 `rquant-tests/` 里，任务队列每天
+  删掉放了 3 天以上的；KunQuant 和 joblib 不认带中文的路径，所以这些不能放进项目。查阅 Qlib 上游源码的临时 checkout 也放这里。
 - **券商客户端**：PTrade/QMT 里粘贴的策略只是 `live/current/` 里文件的副本。
