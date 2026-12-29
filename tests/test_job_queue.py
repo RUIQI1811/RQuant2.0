@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -204,6 +205,19 @@ class JobQueueTests(unittest.TestCase):
         self.assertEqual(-1, attempts[-1]["exit_code"])
         self.assertIn("Error", (self.root / job_id / "log.txt").read_text(encoding="utf-8"))
 
+    # Break caught: the cleaner deletes what a running backtest still needs, or never frees the disk.
+    def test_only_old_temporary_files_are_deleted(self) -> None:
+        now = time.time()
+        for name, days in (("old", job_queue.TEMP_DAYS + 1), ("new", job_queue.TEMP_DAYS - 1)):
+            (self.root / name).mkdir()
+            (self.root / name / "pred.pkl").touch()
+            (self.root / f"{name}.csv").touch()
+            for path in (self.root / name, self.root / f"{name}.csv"):
+                os.utime(path, (now - days * 86400,) * 2)
+        self.assertEqual(2, job_queue.clean_temp(self.root, now))
+        self.assertEqual(["new", "new.csv"], sorted(path.name for path in self.root.iterdir()))
+        self.assertEqual(0, job_queue.clean_temp(self.root / "missing", now))
+
     def test_only_the_environment_paths_are_saved(self) -> None:
         saved = [name for name in ("PATH", "PYTHONPATH", "CONDA_PREFIX", "TUSHARE_TOKEN", "PATHEXT", "API_KEY")
                  if job_queue.SAVED_ENV.fullmatch(name)]
@@ -224,7 +238,6 @@ class JobQueueTests(unittest.TestCase):
         self.tick()
         while not (self.root / "beat").exists():
             time.sleep(0.05)
-        import os
         import signal
 
         os.kill(self.job(job_id).attempts[-1]["pid"], signal.SIGTERM)  # TerminateProcess on Windows

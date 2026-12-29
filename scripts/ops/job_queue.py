@@ -36,6 +36,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass
@@ -53,6 +54,8 @@ MAX_INTERRUPTIONS = 10  # attempts that were cut short by something other than t
 RETRY_SECONDS = 300  # wait after a failed attempt
 TICK_SECONDS = 5
 APP_CHECK_SECONDS = 300
+CLEAN_SECONDS = 24 * 3600  # how often the temporary folders of backtests and tests are cleared
+TEMP_DAYS = 3  # what is older than this in them is deleted
 
 # The activated environment of the shell that adds a job. Nothing else is saved: other variables may hold tokens, and
 # the job gets those from the user's own environment.
@@ -324,6 +327,20 @@ def open_claude_app() -> str:
     return (result.stdout + result.stderr).strip()
 
 
+def clean_temp(directory: Path, now: float) -> int:
+    """Delete what has been in ``directory`` for more than TEMP_DAYS; how many entries are gone."""
+    gone = 0
+    for path in list(directory.iterdir()) if directory.is_dir() else []:
+        if now - path.lstat().st_mtime < TEMP_DAYS * 24 * 3600:
+            continue
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)  # a file still in use stays until the next day
+        else:
+            path.unlink(missing_ok=True)
+        gone += not path.exists()
+    return gone
+
+
 # ----------------------------------------------------------------------------------------------------------- processes
 def supervise(directory: Path) -> int:
     """Run the job's command once, as the only process that may (the lock), and record how it went."""
@@ -405,10 +422,16 @@ def run(root: Path) -> int:
             handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
 
     log(f"runner started, pid {os.getpid()}")
-    app_checked = 0.0
+    app_checked = cleaned = 0.0
     while True:
         try:
             tick(root, log, available_memory_gb())
+            if time.time() - cleaned > CLEAN_SECONDS:
+                cleaned = time.time()
+                # What backtests (rquant.io.mlflow_copies_in_runs) and tests (tests/conftest.py) leave behind.
+                for directory in (root.parent / "_tmp", Path(tempfile.gettempdir()) / "rquant-tests"):
+                    if gone := clean_temp(directory, cleaned):
+                        log(f"deleted {gone} old entries from {directory}")
             if WINDOWS and time.time() - app_checked > APP_CHECK_SECONDS:
                 app_checked = time.time()
                 if not (root / "claude-app-off").exists() and (done := open_claude_app()):
