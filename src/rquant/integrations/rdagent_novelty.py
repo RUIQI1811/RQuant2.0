@@ -15,10 +15,12 @@ screen rejects a new factor when
 * its mean daily rank correlation, in absolute value, with a reference factor (Alpha158, WorldQuant 101, GTJA 191
   and TA-Lib values exported by RQuant) or an accepted RD-Agent factor reaches ``RQUANT_MAX_CORRELATION``
   (default 0.7),
-* with ``RQUANT_STANDALONE_IC=1``: the factor on its own does not predict the next open-to-open return well enough
+* with ``RQUANT_STANDALONE_IC=1``: the factor on its own shows no sign of predicting the next open-to-open return
   (``standalone_ic``): its mean daily Rank IC over ``RQUANT_IC_YEARS`` is below ``RQUANT_MIN_ABS_RANKIC`` in absolute
-  value, its Rank IC IR (mean over standard deviation of the daily values) below ``RQUANT_MIN_RANKIC_IR``, its IC
-  below ``RQUANT_MIN_ABS_IC`` or of the other sign, or the Rank IC of any of those years has the other sign. Only
+  value, or the Rank IC of more than ``RQUANT_MAX_FLIPPED_YEARS`` of those years has the other sign. This is a coarse
+  screen on purpose: LightGBM combines factors that are weak alone, so whether the kept ones help is decided by a
+  walk-forward with all of them. Limits on the Rank IC IR (mean over standard deviation of the daily values,
+  ``RQUANT_MIN_RANKIC_IR``) and on the IC (``RQUANT_MIN_ABS_IC``, same sign as the Rank IC) are off by default. Only
   days on which a stock is a member of the universe count (``RQUANT_MEMBERS``).
 
 Reference values are read from ``RQUANT_REFERENCE_FACTORS`` (default
@@ -48,12 +50,18 @@ MODEL_CODE = re.compile(
     r"\b(?:sklearn|lightgbm|lgb|xgboost|catboost|torch|tensorflow|keras|statsmodels)\b|\.fit\(|\.fit_transform\(|"
     r"\.predict\(|\blstsq\(|\b(?:LinearRegression|Ridge|Lasso|ElasticNet|LGBMRegressor)\b"
 )
-# standalone_ic: the years measured (the mining window's validation and test years; 2022 on stays held out) and the
-# thresholds. The Rank IC of the 1-day label of a good single price-volume factor on the main board is 0.03-0.08.
-DEFAULT_IC_YEARS = "2019,2020,2021"
-DEFAULT_MIN_ABS_RANKIC = 0.03
-DEFAULT_MIN_RANKIC_IR = 0.3
-DEFAULT_MIN_ABS_IC = 0.015
+# standalone_ic: the years measured (2022 on stays held out) and the thresholds, set on 2026-12-23. The first version
+# (2019-2021, Rank IC 0.03, IR 0.3, IC 0.015, every year) passed 3 of jq240's 233 factors. The seven-year mean Rank IC
+# has a standard error of about 0.003, so 0.01 is about three of them.
+DEFAULT_IC_YEARS = "2015,2016,2017,2018,2019,2020,2021"
+DEFAULT_MIN_ABS_RANKIC = 0.01
+DEFAULT_MIN_RANKIC_IR = 0.0
+DEFAULT_MIN_ABS_IC = 0.0
+DEFAULT_MAX_FLIPPED_YEARS = 1
+# A year counts for the sign rule from this many days on (minute data starts in July 2016); a year with the other sign
+# is only forgiven when at least this many years were measured.
+MIN_YEAR_DAYS = 60
+MIN_YEARS_FOR_FLIP = 5
 DEFAULT_LABEL_DATA = Path("git_ignore_folder") / "factor_implementation_source_data" / "daily_pv.h5"
 # The universe's point-in-time members (a Qlib instruments file: code, first day, last day), put there by the setup
 # script. daily_pv.h5 has every row of any stock that was ever a member, including its ST and pre-entry days; measured
@@ -258,7 +266,8 @@ def standalone_ic(values: Any, label: Any) -> dict[str, Any]:
     ic, rank_ic = ic.dropna(), rank_ic.dropna()
     if rank_ic.empty:
         return {"days": 0}
-    by_year = rank_ic.groupby(pd.DatetimeIndex(rank_ic.index).year).mean()
+    yearly = rank_ic.groupby(pd.DatetimeIndex(rank_ic.index).year)
+    by_year = yearly.mean()[yearly.size() >= MIN_YEAR_DAYS]
     deviation = rank_ic.std()
     return {
         "days": int(len(rank_ic)),
@@ -274,17 +283,18 @@ def standalone_failure(stats: dict[str, Any]) -> str | None:
     min_rank_ic = float(os.environ.get("RQUANT_MIN_ABS_RANKIC", DEFAULT_MIN_ABS_RANKIC))
     min_ir = float(os.environ.get("RQUANT_MIN_RANKIC_IR", DEFAULT_MIN_RANKIC_IR))
     min_ic = float(os.environ.get("RQUANT_MIN_ABS_IC", DEFAULT_MIN_ABS_IC))
-    if not stats.get("days"):
-        return "it has no days with values and next-day returns to measure its IC on"
+    max_flipped = int(os.environ.get("RQUANT_MAX_FLIPPED_YEARS", DEFAULT_MAX_FLIPPED_YEARS))
+    if not stats.get("days") or not stats["rank_ic_by_year"]:
+        return "it has too few days with values and next-day returns to measure its IC on"
     rank_ic, ic = stats["rank_ic"], stats["ic"]
     if abs(rank_ic) < min_rank_ic:
         return f"its Rank IC on its own is too weak: |{rank_ic:+.4f}| < {min_rank_ic}"
     if abs(stats["rank_ic_ir"]) < min_ir:
         return f"its Rank IC is not stable enough: IR |{stats['rank_ic_ir']:+.2f}| < {min_ir}"
-    if abs(ic) < min_ic or ic * rank_ic < 0:
+    if min_ic > 0 and (abs(ic) < min_ic or ic * rank_ic < 0):
         return f"its IC {ic:+.4f} is too weak or has the other sign than its Rank IC"
     flipped = [year for year, value in stats["rank_ic_by_year"].items() if value * rank_ic <= 0]
-    if flipped:
+    if len(flipped) > (max_flipped if len(stats["rank_ic_by_year"]) >= MIN_YEARS_FOR_FLIP else 0):
         return f"its Rank IC has the other sign in {', '.join(map(str, flipped))}"
     return None
 

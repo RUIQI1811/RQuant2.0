@@ -32,7 +32,7 @@ walk-forward 时，2020、2021 两年是样本内，要单独报告 2022 年以�
 
 ### 1.2 数据
 
-导出 `--universe` 股票池（用 `main`）在挖掘窗口内任意时点的成员，每只股票从 train 开始前约 400 天起的全部数据，
+导出 `--universe` 股票池（用 `main`）在挖掘窗口内任意时点的成员，每只股票从 2015 年初（train 更早时从 train 开始）往前约 400 天起的全部数据，
 这样滚动窗口有预热。2021-12-31 以后的数据一行都不导出。
 
 | 文件 | 内容 |
@@ -87,7 +87,7 @@ LLM 写的代码可能读到未来数据（`shift(-5)`、`bfill`、用全样本�
 `--baseline-set ''` 保留 RD-Agent 原来的 20 个 Alpha158 表达式。jq240 基线一次回测 WSL 内存峰值约 26 GB，
 新因子要在 jq240 之上有增量才会被采纳。它只用来给候选因子排序，不替代 RQuant 的组合回测。
 
-**采纳规则（main_v3 起）**：RD-Agent 1.0.0 让 LLM 看测试段扣费年化超额决定新因子是否替换当前最优。main_v2 的 19 次回测
+**采纳规则（main_v3、main_v4 用的；2026-12-23 起默认是 1.6 的规则）**：RD-Agent 1.0.0 让 LLM 看测试段扣费年化超额决定新因子是否替换当前最优。main_v2 的 19 次回测
 IC 都在 0.059 至 0.067，超额却从 18.6% 到 33.2%，超额和 IC 的相关只有 0.2，挑出来的是运气最好的一次；在 jq240 基线上加
 3 列纯随机数，2020 至 2021 年超额掉 4.8 个百分点，Rank IC 只掉 0.0008。所以准备脚本改了 RD-Agent 的
 `read_exp_res.py`（按年记 `Rank IC <年份>`，取自 qlib 的 `sig_analysis/ric.pkl`）、`developer/feedback.py`
@@ -120,22 +120,30 @@ RD-Agent 把回测结果缓存在 `<workdir>/pickle_cache`，缓存键只看因�
 
 两个门槛可以在 `.env` 里用 `RQUANT_MAX_CORRELATION`、`RQUANT_MIN_COVERAGE` 覆盖。
 
-### 1.6 按因子自身 IC 采纳（`--decision standalone`，第五轮 `main_v5` 起）
+### 1.6 按因子自身 Rank IC 粗筛（`--decision standalone`，默认）
 
-前四轮按「加进基线后模型 Rank IC 每年都升」或回测超额采纳，几乎什么都没留下。用户 2026-12-21 要求改看因子**自身**的 IC 和 Rank IC。
-准备工作目录时加 `--decision standalone`，并在 `.env` 里设 `RQUANT_STANDALONE_IC=1`，筛选在相关性检查之后再加一步：
-对下一开盘到再下一开盘的收益（和 walk-forward 的 1 日标签相同，由 `daily_pv.h5` 的 `$open` 算），在 2019 至 2021 年
-（`RQUANT_IC_YEARS`，挖掘窗口的验证和测试年，2022 年以后仍留出）逐日算截面 IC 和 Rank IC，要求
+前四轮按「加进基线后模型 Rank IC 每年都升」或回测超额采纳，几乎什么都没留下。用户 2026-12-21 要求改看因子**自身**的 IC，2026-12-23 又把
+门槛放宽成下面这套。`.env` 模板里的 `RQUANT_STANDALONE_IC=1` 打开它（旧工作目录的 `.env` 要手动加上，和 `--decision` 不一致时准备脚本会报错），筛选在相关性检查之后再加一步：
+对下一开盘到再下一开盘的收益（和 walk-forward 的 1 日标签相同，由 `daily_pv.h5` 的 `$open` 算），在 2015 至 2021 年
+（`RQUANT_IC_YEARS`，2022 年以后仍留出）逐日算截面 Rank IC，要求
 
-- 日均 Rank IC 绝对值 ≥ 0.03（`RQUANT_MIN_ABS_RANKIC`），Rank IC IR（日均 / 标准差）绝对值 ≥ 0.3（`RQUANT_MIN_RANKIC_IR`）；
-- 日均 IC 绝对值 ≥ 0.015（`RQUANT_MIN_ABS_IC`）且和 Rank IC 同号；
-- 每一年的 Rank IC 都和总体同号。正负方向都可以，模型会自己用。
+- 日均 Rank IC 绝对值 ≥ 0.01（`RQUANT_MIN_ABS_RANKIC`）。7 年均值的标准误约 0.003；
+- 7 年里最多 1 年和总体方向相反（`RQUANT_MAX_FLIPPED_YEARS`）。一年不到 60 天的不算；算得出的年份不到 5 年时（分钟线 2016-07 才有），
+  不允许有反向的年份。正负方向都可以，模型会自己用。
+
+Rank IC IR 和 IC 的门槛默认关掉（`RQUANT_MIN_RANKIC_IR`、`RQUANT_MIN_ABS_IC` 可以再打开）。
+
+**这只是粗筛，不决定要不要用。** 过了的因子要整组加进现有因子集，跑 5 个种子的 walk-forward 再定。原因：单因子 IC 只看单独、单调的预测力，
+LightGBM 会组合很多弱因子。main_v5 的旧门槛（2019 至 2021 年、|Rank IC| ≥ 0.03、IR ≥ 0.3、|IC| ≥ 0.015、每年同号）jq240 的 233 列里
+只有 3 列能过；`paper_alpha` 34 列里 28 列过不了，整组在主板回测里却有提升。反过来，也不要为了让某个因子通过再改门槛。
 
 只算当天在股票池里的股票（准备脚本把 Qlib 的 `instruments/<股票池>.txt` 复制成 `git_ignore_folder/rquant_members.txt`）。
 `main_v5` 用的旧版算了 `daily_pv.h5` 的全部行（含 ST、进池前和离池后），误拒了龙虎榜上榜强度：IC 旧口径 -0.007，主板池口径 -0.017。
+为了能从 2015 年算起，导出的 `daily_pv.h5` 从 2013 年底开始（以前是 2015 年 8 月），所以换规则后要重新导出一次。
 
 没过的因子带着它的 IC 数字被拒，作为下一轮的反馈；过了的进回测，SOTA 由 `standalone_decision` 决定：只要有因子过了筛选就采纳，
-模型回测只作参考。采纳的因子之后要单独在 2022 年以后检查 IC 是否还在。
+模型回测只作参考。采纳的因子之后还要单独看 2022 年以后 Rank IC 是否还在。要用 main_v3 的旧规则，加 `--decision rankic-gain`，
+并在 `.env` 里用 `RQUANT_RANKIC_RULE=1` 代替 `RQUANT_STANDALONE_IC=1`。
 
 ## 2. 在 Windows 上准备 WSL2（只做一次）
 

@@ -15,6 +15,7 @@
 | 默认配置、qrun workflow | `config/` |
 | 从已保存 run 做分析的脚本 | `scripts/analysis/` |
 | 生成选择型因子集成员的脚本 | `scripts/factor_selection/` |
+| 台式机上的任务队列和安装脚本 | `scripts/ops/` |
 | 实盘策略源码、构建脚本、模型、生成文件（`LIVE_DRY_RUN = True`） | `trading/ptrade/`、`trading/qmt/` |
 | 研究说明、结论、操作步骤 | `docs/<主题>.md`；过时的移到 `docs/archive/` |
 | 项目进度 | `docs/PROJECT_STATUS.md` |
@@ -28,11 +29,14 @@
 | 缓存 | `data/cache/` |
 | RD-Agent 导出的数据、密钥文件 | `data/rdagent/` |
 | CLI 的运行记录（`run.json`、`run.log`、预测、回测） | CLI 自己写的 `runs/<命令>/<run-id>/`，不要挪 |
+| 任务队列的任务、日志 | `runs/_queue/`（`scripts/ops/job_queue.py` 自己写） |
 | 一项研究的汇总、比较表、额外脚本的输出 | `runs/<主题>/`，如 `runs/rules/r1/`、`runs/rdagent/main_v4/`，里面放 `summary.md` |
 | 交给用户实盘的文件（`LIVE_DRY_RUN = False`） | `live/current/`，旧版移到 `live/archive/`，说明在 `live/README.md` |
+| 实盘日报、每周和回测的比较（含持仓，不能进 git） | `runs/live/reports/`、`runs/live/weekly/<日期>/`（`docs/live-review.md`） |
 | 零散笔记、审计 | `reports/` |
 | 删 worktree 前留下的未提交文件 | `runs/_worktree-leftovers/<worktree 名>/` |
 | 不再用但暂时不删的旧结果 | `runs/_archive/` |
+| 回测自动产生的临时文件（Qlib 每次读预测都会留一份副本） | `runs/_tmp/`，程序自己写，任务队列每天删掉放了 3 天以上的；要留的东西不要放这里 |
 | 一次性的临时文件 | 系统临时目录；必须放项目里时用根目录 `tmp_*`，任务结束删掉 |
 
 ## 3. Git worktree
@@ -64,5 +68,6 @@
 - **WSL 里的 RD-Agent 工作目录**：`~/rdagent-<轮次>`（如 `~/rdagent-v5`），RD-Agent 要求在 Linux 文件系统里跑。
   跑完把汇总和采纳的因子复制到 `runs/rdagent/<轮次>/`。WSL 读本项目的代码时用
   `/mnt/f/项目/RQuant2.0/.claude/worktrees/<名字>`，不要另建同级 checkout。
-- **系统临时目录**：只放随时可以删的东西。查阅 Qlib 上游源码的临时 checkout 也放这里。
+- **系统临时目录**（C 盘）：只放随时可以删的东西。测试的临时文件在它的 `rquant-tests/` 里，任务队列每天
+  删掉放了 3 天以上的；KunQuant 和 joblib 不认带中文的路径，所以这些不能放进项目。查阅 Qlib 上游源码的临时 checkout 也放这里。
 - **券商客户端**：PTrade/QMT 里粘贴的策略只是 `live/current/` 里文件的副本。

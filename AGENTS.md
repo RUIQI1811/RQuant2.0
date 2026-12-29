@@ -18,6 +18,7 @@ Codex 等 coding agent 会自动读取本文件；Claude Code 通过 `CLAUDE.md`
 - 提交前检查（CI 一样）：`python -m ruff check src tests` 和 `python -m pytest -q`。Claude Code 里用 `/pr-check`。
 - 回测：只在用户的 Windows 台式机上跑。固定口径的命令在 `.claude/commands/backtest-main.md`（Claude Code 里是
   `/backtest-main <因子集>`），其他 agent 照着里面的命令执行。
+- 黑武士上跑得久或占内存的任务（训练、因子构建、多种子回测）排进任务队列，不直接在会话里起进程：`docs/job-queue.md`。
 - 新文件放哪里按 `docs/file-layout.md`。一切都放在项目根目录里；git worktree 只建在 `.claude/worktrees/<名字>/`，
   不得建在 `..\RQuant2.0-<名字>` 等项目根目录外的位置。
 - 新增因子集：按 `docs/adding-factor-sets.md` 做。

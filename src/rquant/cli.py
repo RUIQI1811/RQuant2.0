@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=SUPPORTED_UNIVERSES,
         help=(
             "Override data.universe: csi300, main (SH/SZ main board without ST and new listings), sh_main "
-            "(Shanghai main board only, same screens) or all"
+            "(Shanghai main board only, same screens), a_share (main plus ChiNext and STAR, same screens) or all"
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -154,6 +154,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build_minute_daily.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
     build_minute_daily.set_defaults(handler=_data_build_minute_daily, run_category="data")
+    build_paper_minutes = data_commands.add_parser(
+        "build-paper-minutes", help="Turn the synced minute bars into the daily statistics paper_alpha reads"
+    )
+    build_paper_minutes.add_argument("--workers", type=int, default=8, help="Months built in parallel (default 8)")
+    build_paper_minutes.set_defaults(handler=_data_build_paper_minutes, run_category="data")
+    build_half_hour = data_commands.add_parser(
+        "build-half-hour-daily", help="Turn the synced minute bars into daily half-hour-bar fields for rdagent_screen"
+    )
+    build_half_hour.add_argument("--workers", type=int, default=4, help="Months built in parallel (default 4)")
+    build_half_hour.set_defaults(handler=_data_build_half_hour_daily, run_category="data")
 
     factors = commands.add_parser("factors", help="Inspect, build and validate factor stores")
     factor_commands = factors.add_subparsers(dest="factor_command", required=True)
@@ -210,6 +220,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Override workflow.seed (the model's random seed); runs that differ only in seed can be averaged with "
         "scripts/analysis/blend_runs.py",
+    )
+    walk.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue the newest unfinished run of this same command, configuration, inputs and code from its last "
+        "finished window; start a new run when there is none. Do not use it while that run is still going",
     )
     walk.set_defaults(handler=_walk_forward, run_category="walk-forward")
 
@@ -452,7 +468,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1788,
+        len(get_catalog().specs) == 1914,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -700,6 +716,26 @@ def _data_build_minute_daily(args: argparse.Namespace) -> int:
     return _run(args, action)
 
 
+def _data_build_paper_minutes(args: argparse.Namespace) -> int:
+    from rquant.data.paper_minutes import PaperMinuteBuilder
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        return PaperMinuteBuilder(paths.raw, paths.canonical).build(workers=args.workers, log=run.log)
+
+    return _run(args, action)
+
+
+def _data_build_half_hour_daily(args: argparse.Namespace) -> int:
+    from rquant.data.half_hour import build_half_hour_daily
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        run.add_input("minute_sync", _fingerprint(paths.raw / "stk_mins_manifest.json"))
+        return build_half_hour_daily(paths.raw, paths.canonical, workers=args.workers, log=run.log)
+
+    return _run(args, action)
+
+
 def _factor_catalog(args: argparse.Namespace) -> int:
     catalog = get_catalog()
     rows = catalog.rows(args.factor_set)
@@ -900,6 +936,9 @@ def _walk_forward(args: argparse.Namespace) -> int:
         run.add_input("workflow", str(runner.workflow_path))
         run.add_input("workflow_sha256", sha256_file(runner.workflow_path))
         run.add_input("through", through.isoformat())
+        run.add_input("code_fingerprint", _code_fingerprint())
+        if args.resume and run.continue_interrupted():
+            runner.run_directory = run.directory
         return runner.run(first_year=first_year, last_year=last_year, through=through)
 
     return _run(args, action)
@@ -1101,6 +1140,12 @@ def _fingerprint(path: Path) -> Any:
     if payload.get("status") != "complete":
         raise DataContractError(f"Manifest is not complete: {path}")
     return payload.get("fingerprint") or payload.get("catalog_fingerprint")
+
+
+def _code_fingerprint() -> str:
+    package = Path(__file__).resolve().parent
+    files = sorted(path for path in package.rglob("*") if path.suffix in {".py", ".yaml"})
+    return stable_hash({path.relative_to(package).as_posix(): sha256_file(path) for path in files})
 
 
 def _through(args: argparse.Namespace, config: dict[str, Any]) -> date:

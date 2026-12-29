@@ -19,7 +19,8 @@ Outputs:
   with LIVE_UNIVERSE "main", top 50, drop 5, no rank exit, planned the afternoon before from the closing snapshots, and
   ``trading/ptrade/runtime/main_live.py``'s scoring), dry run, with the blend's scores kept only inside the day's 300
   smallest tradable stocks (``trading/ptrade/runtime/microcap_live.py``; PR #36's
-  ``microcap_model``).
+  ``microcap_model``), the start-up self-check that holds back every order until PTrade reproduces RQuant's scores of
+  PARITY_DAY (``runtime/self_check.py``) and the daily report (``runtime/live_report.py``).
 
 Usage: ``python trading/ptrade/build_main_blend.py``.
 """
@@ -27,6 +28,7 @@ Usage: ``python trading/ptrade/build_main_blend.py``.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -118,6 +120,32 @@ def expected_pool(path: Path = PARITY_POOL) -> str:
     return f"# RQuant's micro-cap pool of {PARITY_DAY} ({len(codes)} stocks).\nEXPECTED_POOL = {text!r}.split(',')"
 
 
+def self_check_parts(scores, pool: Path, day: str, models_text: str) -> list[str]:
+    """SELF_CHECK (RQuant's ``scores`` of ``day``, a Series by instrument, inside the pool listed in ``pool``), the
+    start-up self-check that compares against it and the daily report. The id changes with the models or the reference,
+    so every new file is checked again."""
+    codes = [line.strip() for line in pool.read_text(encoding="utf-8").splitlines() if line.strip()]
+    kept = scores.reindex(codes).dropna()
+    if len(kept) < 0.99 * len(codes):
+        raise ValueError(f"{pool.name}: only {len(kept)} of {len(codes)} pool stocks have a score on {day}")
+    text = ",".join(f"{code[2:]}.{code[:2]}:{value:.7g}" for code, value in kept.items())
+    digest = hashlib.sha256(f"{models_text}\n{day}\n{text}".encode()).hexdigest()[:12]
+    reference = "\n".join([
+        f"# RQuant's scores of {day} inside its micro-cap pool ({len(kept)} stocks).",
+        f"SELF_CHECK = {{'id': {digest!r}, 'day': {day.replace('-', '')!r}, 'scores': dict(",
+        f"    (item.split(':')[0], float(item.split(':')[1])) for item in {text!r}.split(','))}}",
+    ])
+    return [reference, *((RUNTIME / name).read_text(encoding="utf-8") for name in ("self_check.py", "live_report.py"))]
+
+
+def blend_reference():
+    """RQuant's blend scores of PARITY_DAY, by instrument."""
+    import pandas as pd
+
+    frame = pd.read_parquet(PARITY_SCORES)
+    return frame[pd.to_datetime(frame["datetime"]) == pd.Timestamp(PARITY_DAY)].set_index("instrument")["blend"]
+
+
 def models() -> str:
     return f"MODEL = {jq.model_literal(JQ240_MODEL)!r}\n\nSVC_MODEL = {jq.model_literal(SVC_MODEL)!r}"
 
@@ -171,6 +199,7 @@ def build_live(microcap: bool = False) -> str:
     ])
     if microcap:
         parts.append((RUNTIME / "microcap_live.py").read_text(encoding="utf-8"))
+        parts.extend(self_check_parts(blend_reference(), PARITY_POOL, PARITY_DAY, models()))
     source = jq._ascii("\n\n".join(parts)) + "\n"
     ast.parse(source)
     jq._check_ptrade(source, jq.PTRADE_LIVE_BANNED)

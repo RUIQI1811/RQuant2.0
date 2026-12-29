@@ -155,9 +155,10 @@ JUDGING_README = """
 # How factors are judged
 The model learns the next day's open-to-open return ($open two days ahead over $open one day ahead) and the portfolio
 is rebalanced every day, so a factor should carry information about the next one or two days. New factors are added to
-the {count} factors of {baseline}, so a factor only helps if it says something those do not. Whether factors are kept
-is decided by a fixed rule, not by return: adding them must raise the Rank IC in every test year and by at least 0.002
-on average. Returns over two test years are mostly noise and are not used.
+the {count} factors of {baseline}, so a factor only helps if it says something those do not. Whether a factor is kept
+is decided by a fixed rule, not by return: on its own, its mean daily Rank IC with that return over 2015-2021 must be at
+least 0.01 in absolute value (either sign) and have the same sign in all of those years but at most one. Data that
+starts later is judged on the years it has. Returns over two test years are mostly noise and are not used.
 
 A factor must be a fixed formula of the data. Factors that fit a model (scikit-learn, LightGBM, statsmodels, a rolling
 regression that predicts returns, `.fit(`) are rejected: the model that uses the factors is already a LightGBM. A
@@ -202,6 +203,9 @@ REFERENCE_SET_NAMES = {
 MINUTE_TRAIN_START = date(2016, 10, 1)
 # Daily bars exported before train_start so RD-Agent's rolling windows (up to a year) are warm on its first day.
 WARMUP_DAYS = 400
+# The standalone screen (rdagent_novelty.standalone_ic) measures a factor's Rank IC from this day on, so daily bars
+# start WARMUP_DAYS before it even when training starts later.
+IC_START = date(2015, 1, 1)
 # Correlations between factors are stable enough that ~150 days spread over the mining period measure them well.
 DEFAULT_REFERENCE_DATES = 150
 
@@ -286,8 +290,9 @@ def env_template(window: MiningWindow) -> str:
         "MODEL_CoSTEER_ENV_TYPE=conda",
         "# rdagent4qlib installs MLflow 3.x, which refuses qlib's ./mlruns file store without this.",
         "MLFLOW_ALLOW_FILE_STORE=true",
-        "# A fixed rule on the Rank IC of each test year decides which factors are kept, not the LLM (rdagent_setup).",
-        "RQUANT_RANKIC_RULE=1",
+        "# A fixed rule on each factor's own Rank IC decides which factors are kept, not the LLM (rdagent_novelty).",
+        "# For the older rule (the model's Rank IC must rise in every test year) set RQUANT_RANKIC_RULE=1 instead.",
+        "RQUANT_STANDALONE_IC=1",
         "",
         "# Mining split. Everything after QLIB_FACTOR_TEST_END is held out for RQuant walk-forward.",
         *(f"{key}={value}" for key, value in window.env().items()),
@@ -369,8 +374,8 @@ class RDAgentExporter:
         first_day = calendar[0]
         if first_day.date() > window.train_start:
             raise DataContractError(f"Qlib calendar starts {first_day.date()}, after train_start {window.train_start}")
-        # Enough history before train_start to warm up rolling windows; earlier years only slow RD-Agent down.
-        start = max(first_day, pd.Timestamp(window.train_start - timedelta(days=WARMUP_DAYS)))
+        # Enough history to warm up rolling windows; earlier years only slow RD-Agent down.
+        start = max(first_day, pd.Timestamp(min(window.train_start, IC_START) - timedelta(days=WARMUP_DAYS)))
 
         # Every stock that was a point-in-time member at any time up to the mining end, with its history from the
         # warm-up on so rolling windows are filled. Rows after the mining end are never written.

@@ -20,6 +20,8 @@ from __future__ import annotations
 import copy
 import gc
 import inspect
+import json
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -63,6 +65,9 @@ def train_rolling_task(
     ``<run_directory>/year=<window>/``, the window being the prediction year or, with sub-year retraining, the year
     and first month (``2013-04``). ``sample_half_life_years`` weights the training rows by age (``fit_lgb_window``),
     rows younger than ``sample_full_weight_years`` keeping the full weight.
+
+    A window ``run_directory`` already holds complete, from a run that was interrupted later, is not trained again: its
+    recorder is returned.
     """
     import numpy as np
     import pandas as pd
@@ -74,6 +79,10 @@ def train_rolling_task(
     segments = task_config["dataset"]["kwargs"]["segments"]
     year = pd.Timestamp(segments["test"][0]).year
     window_label = str(task_config.get(WINDOW_KEY) or year)
+    if run_directory is not None:
+        finished = _finished_window(Path(run_directory) / f"year={window_label}", experiment_name)
+        if finished is not None:
+            return finished
     with R.start(experiment_name=experiment_name, recorder_name=recorder_name or f"year={window_label}"):
         _log_task_info(task_config)
         if seed is not None:
@@ -262,6 +271,22 @@ def best_iterations(model: Any) -> int:
         value = int(getattr(booster, "best_iteration", 0) or getattr(booster, "num_trees", lambda: 0)())
         return max(1, value)
     raise DataContractError("Unable to determine validated boosting iterations")
+
+
+def _finished_window(directory: Path, experiment_name: str) -> Any:
+    """The recorder of the window in ``directory``, or None (and no directory) when its training was cut short."""
+    from qlib.workflow import R
+    from qlib.workflow.recorder import Recorder
+
+    manifest = directory / "window.json"  # written last
+    if manifest.exists():
+        recorder_id = json.loads(manifest.read_text(encoding="utf-8"))["recorder_id"]
+        recorder = R.get_recorder(recorder_id=recorder_id, experiment_name=experiment_name)
+        if recorder.status == Recorder.STATUS_FI:
+            return recorder
+    if directory.exists():
+        shutil.rmtree(directory)
+    return None
 
 
 def _write_window(
