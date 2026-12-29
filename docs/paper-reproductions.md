@@ -23,7 +23,8 @@ Kronos 的预训练数据到 2024 年 6 月，含上交所股票，所以只算 
 的训练数据截止时间不清楚，也只用来对照。
 
 代码：`scripts/analysis/paper_models.py`（前四个）、`scripts/analysis/pretrained_scores.py`（公开模型，在单独的环境
-`runs/paper_models/env` 里跑，不动 `rquant` 环境）。Kronos 的抽样循环改写成保留前面算过的注意力，逐步核对过：和公开代码的输出最大差 4e-5。公开模型的版本号在 `runs/paper_models/hf/revisions.json`。
+`runs/paper_models/env` 里跑，不动 `rquant` 环境）。Kronos 的抽样循环改写成保留前面算过的注意力，逐步核对过：和公开代码的输出最大差 4e-5。公开模型的版本号在 `runs/paper_models/hf/revisions.json`。判定用的 `runs/paper_models/analyze.py`
+只在台式机上，不在仓库里；它的完整输出在同目录的 `analyze_output.txt`。
 
 ## 判定标准（看结果前写死）
 
