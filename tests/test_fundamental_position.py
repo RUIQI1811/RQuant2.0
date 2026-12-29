@@ -14,6 +14,7 @@ from fundamental_position import (  # noqa: E402
     market_day,
     monthly,
     on_trading_days,
+    rank_ic,
     shares,
 )
 
@@ -64,3 +65,11 @@ def test_shares_use_only_the_past():
     pd.testing.assert_frame_equal(before.iloc[:600], after.iloc[:600])
     assert before.iloc[:249].isna().all().all() and before.iloc[700:].notna().all().all()
     assert before.iloc[700:].stack().between(0, 1).all()
+
+
+def test_rank_ic_leaves_a_span_without_data_empty():
+    index = pd.bdate_range("2010-01-01", periods=800)
+    signal = pd.Series(np.random.default_rng(2).normal(size=800), index)
+    returns = pd.Series(np.expm1(signal.shift(1).to_numpy() * 0.01), index)
+    table = rank_ic(signal.to_frame("a"), returns, 1, {"before": ("2000", "2007"), "after": ("2010", "2013")})
+    assert pd.isna(table.loc["a", "before"]) and table.loc["a", "after"].startswith("+1.00")

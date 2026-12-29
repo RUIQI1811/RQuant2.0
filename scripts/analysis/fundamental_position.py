@@ -208,7 +208,7 @@ def rank_ic(x: pd.DataFrame, r: pd.Series, horizon: int, spans: dict[str, tuple[
             if len(z) >= 500:
                 product = (z - z.mean()).div(z.std()).prod(axis=1)
                 rows[name, span] = f"{product.mean():+.2f} ({slope_mean_t(product, 2 * horizon):.1f})"
-    return pd.Series(rows).unstack().reindex(list(x))[list(spans)]
+    return pd.Series(rows).unstack().reindex(index=list(x), columns=list(spans))
 
 
 def _test(root: Path, out: Path) -> None:
