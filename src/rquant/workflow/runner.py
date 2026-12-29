@@ -15,7 +15,7 @@ from typing import Any
 
 from rquant.errors import DataContractError, DependencyError
 from rquant.factors.catalog import get_catalog
-from rquant.io import atomic_write_json
+from rquant.io import atomic_write_json, mlflow_copies_in_runs
 from rquant.qlib_ext.runtime import qlib_init_kwargs
 from rquant.workflow.tasks import (
     BUILT_IN_WORKFLOWS,
@@ -103,6 +103,7 @@ class RollingWorkflowRunner:
     def experiment_name(self) -> str:
         return f"rquant-{self.factor_set}-{self.horizon}-{self.model_name}"
 
+    @mlflow_copies_in_runs
     def run(self, *, first_year: int, last_year: int, through: date) -> dict[str, Any]:
         try:
             import pandas as pd
