@@ -273,7 +273,7 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
 
 2026-12-08 按用户决定关闭（分支保留，可 Reopen）：#35 日内择时下单（开盘第一分钟成交每年比开盘价差 5–7 个点，其他时间窗没跑；实盘继续 9:21 集合竞价）、#25 jkp406 和 #27 china469_pit（落后 main 太多、结果不如 jq240）、#26 Codex 子智能体规则、#15 RD-Agent 修复（RD-Agent 暂停）。
 
-已合并的重要 PR：#63（2026-12-29，回测误差范围脚本 `bootstrap_metrics.py`；Ridge、20 天分钟线 Transformer、六篇论文模型的对照，都不采用，见第 4 节）、#58（2026-12-29，整组判定、按类拆分、新旧因子取舍、多重检验的标准和脚本，四种选因子方法的对比，并集 `jq240_paper_alpha_hf_min` 和 `jq240_oap`；`jq240_oap` 还在跑，见第 3 节）、#69（2026-12-28，OAP 补充因子集 `oap_extra`、`oap_analyst` 和 `rquant data sync-oap-extra`，还没有回测，见第 3 节）、#60（2026-12-25，RD-Agent 五轮因子按新粗筛规则重筛出的 66 列 `rdagent_screen`、并集 `jq240_rdagent_screen` 和 `rquant data build-half-hour-daily`，没有证明有提升，见第 3 节）、#57（2026-12-25，RD-Agent 第五轮因子集 `rdagent_v5` 和并集 `jq240_rdagent_v5`，5 个种子没有证明有提升，见第 7 节）、#65（2026-12-24，实盘保护 hook：在 worktree 里、或从 worktree 会话里改 `live/`、`trading/` 也先问用户）、#54（2026-12-24，论文因子集 `paper_alpha`、并集 `jq240_paper_alpha`、`rquant data build-paper-minutes`，GRU + 论文因子的 PTrade 代码；含 #47 的每天在线更新、5 分钟线 GRU 研究和 `a_share` 股票池；实盘没换，等研究模块对账和用户确认，见第 3、5、7 节）、#52（2026-12-22，RD-Agent 按因子自身 IC/Rank IC 采纳 `--decision standalone`，第五轮 `main_v5` 的结论，见第 7 节）、#49（2026-12-21，事件数据下载 `rquant data sync-events`、因子集 `event_alpha` 和并集 `jq240_event_alpha`，回测没有提升，见第 3 节）、#51（2026-12-21，按 Ponytail 审查缩减仓库，默认配置改成实际口径）、#50（2026-12-21，Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/`）、#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#46（2026-12-17，滚动因子筛选：`src/rquant/factors/rolling_screen.py`、`scripts/factor_selection/rolling_screen.py`、`docs/rolling-factor-screen.md`，结论见第 7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
+已合并的重要 PR：#63（2026-12-29，回测误差范围脚本 `bootstrap_metrics.py`；Ridge、20 天分钟线 Transformer、六篇论文模型的对照，都不采用，见第 4 节）、#62（2026-12-29，大盘择时和仓位控制八轮测试的脚本和结论，没有加进实盘，见第 7 节）、#58（2026-12-29，整组判定、按类拆分、新旧因子取舍、多重检验的标准和脚本，四种选因子方法的对比，并集 `jq240_paper_alpha_hf_min` 和 `jq240_oap`；`jq240_oap` 还在跑，见第 3 节）、#69（2026-12-28，OAP 补充因子集 `oap_extra`、`oap_analyst` 和 `rquant data sync-oap-extra`，还没有回测，见第 3 节）、#60（2026-12-25，RD-Agent 五轮因子按新粗筛规则重筛出的 66 列 `rdagent_screen`、并集 `jq240_rdagent_screen` 和 `rquant data build-half-hour-daily`，没有证明有提升，见第 3 节）、#57（2026-12-25，RD-Agent 第五轮因子集 `rdagent_v5` 和并集 `jq240_rdagent_v5`，5 个种子没有证明有提升，见第 7 节）、#65（2026-12-24，实盘保护 hook：在 worktree 里、或从 worktree 会话里改 `live/`、`trading/` 也先问用户）、#54（2026-12-24，论文因子集 `paper_alpha`、并集 `jq240_paper_alpha`、`rquant data build-paper-minutes`，GRU + 论文因子的 PTrade 代码；含 #47 的每天在线更新、5 分钟线 GRU 研究和 `a_share` 股票池；实盘没换，等研究模块对账和用户确认，见第 3、5、7 节）、#52（2026-12-22，RD-Agent 按因子自身 IC/Rank IC 采纳 `--decision standalone`，第五轮 `main_v5` 的结论，见第 7 节）、#49（2026-12-21，事件数据下载 `rquant data sync-events`、因子集 `event_alpha` 和并集 `jq240_event_alpha`，回测没有提升，见第 3 节）、#51（2026-12-21，按 Ponytail 审查缩减仓库，默认配置改成实际口径）、#50（2026-12-21，Claude Code 配置：改 `live/`、`trading/` 前先问的 hook，`/backtest-main`、`/pr-check` 命令，长期规则移到 `.claude/rules/`）、#41、#43、#48（2026-12-17 用户要求合并，一起合进 main：分钟线因子集 `hf_min`；RD-Agent 挖因子改到沪深主板 + 分钟线 + DeepSeek，`rdagent_v1`、`rdagent_v2`、按每年 Rank IC 采纳；资金流、融资融券、龙虎榜下载 `rquant data sync-alt` 和因子集 `alt_flow`；回测都没有提升，实盘不变，结论见第 3、7 节）、#46（2026-12-17，滚动因子筛选：`src/rquant/factors/rolling_screen.py`、`scripts/factor_selection/rolling_screen.py`、`docs/rolling-factor-screen.md`，结论见第 7 节）、#36、#38、#39（2026-12-09，规则策略回测、实盘换微盘池 + 模型、数据同步修复）、#40（2026-12-09，迁到新 Windows 台式机：`docs/new-windows-machine.md` 和本文件第 1 节的新机配置）、#37（2026-12-08，目录整理：`trading/`、`scripts/factor_selection/`、`docs/archive/`、运行记录分类、`docs/factor-sets.md`）、#32（2026-12-08，LightGBM 调参、季度重训、打分规则、沪深主板因子集、主板合并版 PTrade 实盘代码）、#28（2026-11-17，QMT 和 PTrade 实盘：`trading/qmt/`、`trading/ptrade/`）、#33（2026-11-17，J Law 规则型策略回测，结果为负，不用于实盘）、#29（2026-11-08，qlib 原生化：walk-forward 用 RollingGen + TrainerR + RollingEnsemble，模型写成
 `src/rquant/workflow/workflows/` 下的 qrun YAML，报告用 PortAnaRecord、年化按 252 天；另有 DoubleEnsemble、qlib PyTorch 模型、
 `report --signal-only`、`report --strategy enhanced-indexing` 和结构化风险模型）、#30（本文件）、#22（oap_jq_cnc、默认因子集 jq240）、#23（`scripts/analysis/window_metrics.py`，从已保存的 run 算任意时间段指标）、
 #24（`AGENTS.md` 和 `docs/adding-factor-sets.md`）、
@@ -352,6 +352,28 @@ qlib 原生化后的同一结果：`20261101T210410Z-aada1bdd`（预测逐位相
   线性 ICIR 加权最差（0.28）。放进实盘的微盘池（最小 300 只，tag `mc-*`，2026-12-16）后五个模型日收益相关 ≥ 0.97，
   2022 年以后 Sharpe 筛选 + 探针 1.41、jq240 1.32、基本面 1.32、合并版 1.30、分域等权 1.28，筛选版对合并版 +2.3%/年（t = 0.65），
   不显著。不换 jq240 和实盘。
+- 大盘择时（2026-12-24，`docs/market-timing.md`）：19 个信号（趋势、宽度、成交额、两融、资金流、波动率、估值、宏观、美股、日历）加 4 个组合，
+  每周判断一次满仓或清仓，用在 `poolsize-pool1-2015-live-300`（微盘池最小 300 只 + 合并模型，20 万 top50 换 5，扣费后，数据到 2026-12-08）。
+  **没有方案达到事先定的标准，实盘保持满仓。** 2022 年以后年化/Sharpe/最大回撤：满仓 47%/1.36/-44%，信号投票 21%/0.92/-34%，
+  微盘 20 日均线 46%/1.95/-16%（最接近有用，但 2010 至 2014 年不如满仓、2015 至 2021 年只持平，换判断日 Sharpe 降到 1.41 至 1.80）。
+  沪深 300 未来 20 日涨跌预测不了（样本外 R² 为负）。想降回撤就固定少放钱。
+  第二轮按用户要求从 2000 年起、用沪深主板等权、加动态仓位和论文、GitHub（QuantsPlaybook）上的方法，67 个方案：满仓 10.9%/0.50/-72%，
+  最好的 LLT 趋势线 13.9%/0.77/-46%，看多比例当仓位 9.6%/0.64/-43%；4 个按事先标准达标，但好处都在 2014 年以前，2015 年以后和同样波动的
+  固定仓位没有差别（t -0.06 至 0.33），放到实盘同款回测也不显著。
+  第三轮每年只用此前数据按 IC 筛 33 个信号再组合（18 个方案，2005 年起）：没有一个达标，年初 IC 和当年 IC 的相关约 0，
+  筛选后不如全部信号直接平均。
+  第四轮按用户要求直接用 2000 年到现在的数据挑（样本内，7 个信号达标，8 个方案）：最好的 15.6%/0.77/-54% 对满仓 10.9%/0.50/-72%，
+  但在错开的行情上重新挑也有 14% 的机会这么好；放到实盘同款回测（2015 年以后）42%/1.53 对满仓 64%/1.69。**不加择时。**
+  第五轮按用户要求不预测、只调配比（`scripts/analysis/position_mix.py`，2015 年以后，Sharpe 减掉现金利息）：策略 60% + 国债 20% + 黄金 20%
+  每月调回 40%/1.71/-30%，满仓 64%/1.63/-46%，各段都略高但在误差内；控波动、跌了减仓、配红利低波都降低 Sharpe。用户不要固定配比。
+  第六轮只测会调仓的（`scripts/analysis/dynamic_position.py`，25 个方案，减下来的钱放国债和黄金）：轮动、滚动最优、模型、自动挑选都不如
+  同样平均仓位但不动。只有 S4（主板成交越集中在最热的 5% 股票，仓位越高）达标：49%/1.85/-31% 对满仓 64%/1.63/-46%，2022 年以后 Sharpe
+  1.58 对 1.31；但复查 4 项只过 2 项，好处全来自 2015、2016、2024 年三次大跌，2000 至 2014 年主板等权上没用。只观察，**实盘没改。**
+  第七轮让模型自己学仓位（`scripts/analysis/learned_position.py`，Transformer、LSTM、线性、相似行情、防大跌、跳跃模型，12 个方案，98 个市场一起训练，
+  只用以前的数据）：没有一个达标，2015 年以后都不如同样平均仓位但不动（六个网络平均 27%/1.74/-27% 对不动 1.75），复杂网络不比线性模型好。**实盘没改。**
+  第八轮测基本面和国家队（`scripts/analysis/fundamental_position.py`，全 A 市值/GDP、市值/M2、股债利差、破净占比、盈利、社融、PPI、新股、减持、
+  基金发行、宽基 ETF 申购，23 个方案）：没有一个达标。五个估值平均 43%/1.69/-41%，满仓 64%/1.63/-46%，同样平均仓位但不动 1.71；市值/GDP 21%/1.64/-21%，平均仓位只有 21%。
+  估值越便宜，主板等权之后一年越好（2000 年以来四段都是），但策略在最贵的时候也赚钱。宽基 ETF 份额不能稳定代表国家队持仓。**实盘没改。**
 - `report` 会覆盖原 run 目录；换参数重跑报告前先复制目录（如 `<run>-top30-drop3`）。
 
 ## 怎么维护
