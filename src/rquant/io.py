@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import shutil
 import tempfile
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 from enum import Enum
@@ -29,6 +31,32 @@ def stable_hash(value: Any) -> str:
         default=_json_default,
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def mlflow_copies_in_runs(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Keep MLflow's copies of what a runner's ``run`` reads back in ``runs/_tmp`` instead of the system temp folder.
+
+    Every time Qlib loads a prediction, MLflow copies it to a new temporary folder and never deletes it. The job queue
+    clears ``runs/_tmp`` (docs/job-queue.md). A run directory outside a ``runs`` folder keeps the system default.
+    Only these copies move: joblib and KunQuant cannot use a temp folder whose path has Chinese characters.
+    """
+
+    @functools.wraps(method)
+    def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        from mlflow.store.artifact import runs_artifact_repo
+
+        runs = next((parent for parent in Path(self.run_directory).resolve().parents if parent.name == "runs"), None)
+        if runs is None:
+            return method(self, *args, **kwargs)
+        (runs / "_tmp").mkdir(parents=True, exist_ok=True)
+        previous = runs_artifact_repo.create_tmp_dir
+        runs_artifact_repo.create_tmp_dir = lambda: tempfile.mkdtemp(dir=runs / "_tmp")
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            runs_artifact_repo.create_tmp_dir = previous
+
+    return wrapper
 
 
 def atomic_write_json(path: str | Path, value: Any) -> None:

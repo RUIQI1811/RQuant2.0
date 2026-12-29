@@ -46,6 +46,8 @@ rquant data sync-alt --through 2026-08-04              # alt_flow 需要
 rquant --universe main factors build --factor-set alt_flow
 rquant data sync-events --through 2026-08-04           # event_alpha 需要
 rquant --universe main factors build --factor-set event_alpha
+rquant --universe main data sync-oap-extra --through 2026-08-04   # oap_extra 需要，另需 sync-alt 和 sync-events
+rquant --universe main factors build --factor-set oap_extra
 rquant data build-half-hour-daily                     # rdagent_screen 需要，另需 sync-alt
 rquant --universe main factors build --factor-set rdagent_screen
 rquant factors evaluate --factor-set qlib_alpha158 \
@@ -123,8 +125,8 @@ rquant doctor
 - NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
 - KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
 - Tushare token；
-- 1914 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、rdagent_v5、rdagent_screen、paper_alpha2）；
+- 1936 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
+  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、rdagent_v5、rdagent_screen、paper_alpha2、oap_extra、oap_analyst）；
 - 默认配置和本地数据清单；
 - Tushare 所需接口的实际访问权限。
 
@@ -366,6 +368,8 @@ rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.c
   动量与风格因子，见下文“聚宽因子集 jq240”。
 - `oap`：`oap_001` 至 `oap_142`，共 142 列，Open Source Asset Pricing（Chen-Zimmermann）212 个预测信号中能用 Tushare
   构造的部分，见下文“Open Source Asset Pricing 因子集 oap”。
+- `oap_extra`：`oapx_001` 至 `oapx_009`，共 9 列，补上 `oap` 当时缺数据的 9 个信号（11 年以上季节性、融券余额、回购、流动性 beta、
+  递延收入、公司年龄）；`oap_analyst`：`oapa_001` 至 `oapa_013`，共 13 列，由券商盈利预测和评级算出的 13 个信号。见 `docs/factor-sets.md`。
 - `barra_cne6`：`cne6_001` 至 `cne6_038`，共 38 列，按 MSCI Barra CNE6 公开定义重写的风格描述子（descriptor），
   见下文“Barra CNE6 因子集 barra_cne6”。
 - `tushare_tech`：`tst_001` 至 `tst_075`，共 75 列，Tushare `stk_factor_pro` 接口的技术指标按通达信公式与 Tushare 参数重算，
@@ -411,6 +415,7 @@ src/rquant/factors/
 │   ├── kunquant_jq240.py                # jq240 的停牌窗口与截面运算
 │   ├── kunquant_oap.py                  # oap 的季度、月度和行业截面运算
 │   ├── kunquant_oap_regression.py       # oap 奇异回归窗口的伪逆回退
+│   ├── kunquant_oap_extra.py            # oap_extra 的全市场序列和滚动回归残差
 │   └── ta_lib/ta_lib.hpp                # 编译到 KunQuant 图中的 TA-Lib C 函数
 ├── panel_operators.py                   # 独立数值参考及研究流程使用的 Pandas 算子
 ├── statements.py                        # 首次披露财报季度网格与公告日对齐
@@ -430,6 +435,8 @@ src/rquant/factors/
     ├── talib_indicators.py              # 125 个 TA-Lib 技术指标与 K 线形态
     ├── jq240.py                         # 233 个按聚宽因子库定义重写的日频因子
     ├── oap.py                           # 142 个按 Open Source Asset Pricing 定义重写的日频信号
+    ├── oap_extra.py                     # oap 缺数据的 9 个信号，另有两个补充库共用的部分
+    ├── oap_analyst.py                   # oap 缺的 13 个分析师预测和评级信号
     ├── barra_cne6.py                    # 38 个 Barra CNE6 风格描述子
     ├── tushare_tech.py                  # 75 个 Tushare stk_factor_pro 技术指标
     ├── jkp153.py                        # 144 个 JKP 全球因子特征的日频版本

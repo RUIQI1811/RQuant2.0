@@ -13,6 +13,8 @@ python scripts\ops\job_queue.py add --name jq240-seed43 --mem-gb 20 -- `
   --factor-set jq240 --first-year 2015 --through 2026-12-08 --seed 43 --resume
 python scripts\ops\job_queue.py status
 python scripts\ops\job_queue.py cancel <任务 id>
+python scripts\ops\job_queue.py pause    # 停掉正在跑的任务，不再开始新的；排队顺序和已有结果都保留
+python scripts\ops\job_queue.py resume   # 接着跑
 ```
 
 - `add` 会打印任务 id，并记下当前目录、`PATH`、`PYTHONPATH` 和 conda 环境，跑 worktree 里的代码照常先设 `PYTHONPATH`。
@@ -24,16 +26,22 @@ python scripts\ops\job_queue.py cancel <任务 id>
 
 ## 什么时候开始，断了怎么办
 
-- 显卡任务同时最多一个，其他任务同时最多一个，各自先来先跑。
+- 显卡任务同时最多一个，其他任务同时最多一个，各自按加入的先后跑。
+- 队列不管任务之间的依赖：前一个任务失败满次数后，后一个照样开始。要用前一个任务输出的任务，开头自己检查输入齐不齐。
 - 剩余内存（物理内存和 Windows 可提交内存里较小的）减去正在跑的任务还会用的部分，要够这个任务再加 8 GB 才开始。
 - 剩余内存低于 4 GB 时，停掉最晚开始的那个队列任务，重新排队。队列只会停自己启动的任务。
-- 重启、崩溃或被停掉的任务会自动重跑，最多 10 次；自己报错退出的任务隔 5 分钟重试，一共最多 3 次。
+- 重启或崩溃时断掉的任务会自动重跑，最多 10 次；因为内存不够或暂停被队列停掉的不算次数。自己报错退出的任务隔 5 分钟重试，一共最多 3 次。
 
 **任务要能从头再跑一遍而不出错**：重跑用的是同一条命令，已经做完的部分由任务自己跳过。
 
 - `rquant walk-forward` 加 `--resume`：接着同一条命令、同样配置、数据、因子和代码的最近一次没跑完的 run，做完的年份不重训，
   run id 不变。没有这样的 run 就新开一个。同一条命令已经在跑时不要用。
 - 自己写的脚本：每做完一年或一个种子就写一个文件（先写临时文件再改名），开头检查，有了就跳过。
+
+## 清理临时文件
+
+队列每天看一次 `runs/_tmp/`（回测的临时文件）和 `%TEMP%\rquant-tests\`（测试的临时文件），删掉放了 3 天以上的东西，
+删了几个记在 `runs/_queue/runner.log`。
 
 ## 安装
 
