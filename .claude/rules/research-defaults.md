@@ -17,4 +17,8 @@
   2022 年以后的数据已经看过多次，不要再用它调参或挑选。
 - **怎么下结论**：Sharpe 标准误约 ±0.45，回测没算冲击成本。差距在这个量级内就写「在噪声内」，不写成提升；
   每条结论写清楚股票池、因子集、模型、组合、时间段和 run id。
+- **一组新因子要不要**：按 `docs/group-test.md` 整组判定（5 对种子，模型 Rank IC 差和前 10% 收益差，2022 年以后两项 t 都 ≥ 2，2015 至 2021 年两项都为正；Rank IC 差还要过按试过的全部组数算的 Bonferroni，2026-12-24）。
+  整组有用以后按类拆、新旧因子相关 ≥ 0.7 时留哪个，也按这份文档。
+- **多重检验**：单因子粗筛加 BH（q ≤ 5%），整组判定加 Bonferroni（先登记 `docs/group-trials.csv` 再开跑），从多个方案里挑最好的用
+  White's Reality Check；试过没采用的都算次数（用户 2026-12-24，`docs/group-test.md`）。
 - **新因子集**：只用 KunQuant 实现，通过 `src/rquant/factors/libraries/registry.py` 注册，步骤按 `docs/adding-factor-sets.md`。

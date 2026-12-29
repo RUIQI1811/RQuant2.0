@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -26,9 +26,17 @@ HORIZON_STEPS = {"1d": 1, "5d": 5, "20d": 20}
 
 
 class KunQuantDataLoader(_QlibDataLoaderBase):
-    """Load a registered RQuant factor store and a Qlib-evaluated next-open label."""
+    """Load a registered RQuant factor store and a Qlib-evaluated next-open label.
 
-    def __init__(self, factor_root: str, factor_set: FactorSet = "jq240", horizon: str = "1d") -> None:
+    ``exclude`` leaves out these canonical columns of the set, for tests of what they add."""
+
+    def __init__(
+        self,
+        factor_root: str,
+        factor_set: FactorSet = "jq240",
+        horizon: str = "1d",
+        exclude: Sequence[str] | None = None,
+    ) -> None:
         if horizon not in LABEL_EXPRESSIONS:
             raise DataContractError(f"Unsupported horizon: {horizon}")
         self.factor_root = Path(factor_root)
@@ -36,6 +44,8 @@ class KunQuantDataLoader(_QlibDataLoaderBase):
         self.horizon = horizon
         self.catalog = get_catalog()
         self.catalog.select(factor_set)
+        names = list(self.catalog.canonical_names(factor_set))
+        self.columns = kept_columns(names, exclude, factor_set)
 
     def load(
         self,
@@ -77,10 +87,21 @@ class KunQuantDataLoader(_QlibDataLoaderBase):
         # full-size temporaries.
         with _system_arrow_allocator():
             index, panel = _load_feature_block(
-                pd, paths, expected, start_time, end_time, instrument_list, labels=load_labels
+                pd, paths, expected, start_time, end_time, instrument_list, labels=load_labels, columns=self.columns
             )
-        columns = pd.MultiIndex.from_tuples([("feature", column) for column in expected] + [("label", "LABEL0")])
+        columns = pd.MultiIndex.from_tuples([("feature", column) for column in self.columns] + [("label", "LABEL0")])
         return pd.DataFrame(panel, index=index, columns=columns, copy=False)
+
+
+def kept_columns(names: Sequence[str], exclude: Sequence[str] | None, factor_set: str) -> list[str]:
+    """``names`` without ``exclude``, in store order; every excluded name must be a column of the set."""
+    excluded = set(exclude or ())
+    if unknown := sorted(excluded.difference(names)):
+        raise DataContractError(f"{factor_set} does not have the excluded columns: {', '.join(unknown[:5])}")
+    kept = [name for name in names if name not in excluded]
+    if not kept:
+        raise DataContractError(f"Every column of {factor_set} is excluded")
+    return kept
 
 
 def _load_feature_block(
@@ -92,10 +113,12 @@ def _load_feature_block(
     instruments: list[str] | None,
     *,
     labels: Callable[[Any], Any] | None = None,
+    columns: Sequence[str] | None = None,
     columns_per_read: int = 32,
 ) -> tuple[Any, Any]:
     """Return the sorted <datetime, instrument> index and a Fortran-ordered float32 block of the factor columns plus
-    one trailing column for the label: ``labels(index)`` when given, else left uninitialised.
+    one trailing column for the label: ``labels(index)`` when given, else left uninitialised. The stores must hold
+    exactly the ``expected`` columns; ``columns`` reads only these of them (default all).
 
     ``labels`` runs before the block is allocated. Qlib evaluates the label in a pool of worker processes, fresh
     interpreters that took about 6.3 GB together on Windows; with the block already committed next to them, a
@@ -108,6 +131,7 @@ def _load_feature_block(
     import numpy as np
     import pyarrow.parquet as pq
 
+    wanted = list(expected if columns is None else columns)
     keys = []
     for path in paths:
         names = [name for name in pq.ParquetFile(path).schema_arrow.names if name not in {"datetime", "instrument"}]
@@ -127,7 +151,7 @@ def _load_feature_block(
         destination = np.empty_like(order)
         destination[order] = np.arange(len(order))
     label = labels(index) if labels is not None else None
-    panel = np.empty((len(index), len(expected) + 1), dtype=np.float32, order="F")
+    panel = np.empty((len(index), len(wanted) + 1), dtype=np.float32, order="F")
     if label is not None:
         panel[:, -1] = label
         del label
@@ -138,8 +162,8 @@ def _load_feature_block(
         if destination is not None:
             target = destination[target]
         parquet = pq.ParquetFile(path)
-        for first in range(0, len(expected), columns_per_read):
-            names = expected[first : first + columns_per_read]
+        for first in range(0, len(wanted), columns_per_read):
+            names = wanted[first : first + columns_per_read]
             table = parquet.read(columns=names)
             for position, name in enumerate(names, first):
                 values = table.column(name).to_numpy()
