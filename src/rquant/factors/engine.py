@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import importlib.metadata
 import inspect
 import json
@@ -28,6 +29,19 @@ if TYPE_CHECKING:
 
 INPUT_FIELDS = CANONICAL_INPUT_FIELDS
 FACTOR_ENGINE_VERSION = 3
+
+
+@functools.cache
+def _executor(workers: int) -> Any:
+    """KunQuant's pool of ``workers`` threads, shared by every run of the process.
+
+    Destroying a pool right after a run can hang (KunQuant 0.1.11): a thread that has just looked at the stop flag goes
+    to sleep after the wake-up call, and the destructor waits for it forever. A shared pool lives until the process
+    ends, when its threads have long been asleep.
+    """
+    from KunQuant.runner import KunRunner as kr
+
+    return kr.createMultiThreadExecutor(workers)
 
 
 def cpp_compiler_probe() -> tuple[str, list[str], dict[str, str] | None]:
@@ -404,7 +418,7 @@ class KunQuantFactorEngine:
             raise DataContractError("Statement graphs need the reference input `fundamentals`")
         modules = self.compile_statements() if modules is None else modules
         dtype = np.float64 if self.config.dtype == "double" else np.float32
-        executor = kr.createMultiThreadExecutor(self.config.workers)
+        executor = _executor(self.config.workers)
         dates, instruments = pd.DatetimeIndex(dates), pd.Index(instruments)
         for library in self.statement_libraries:
             grid = QuarterGrid(library.prepare_statements(inputs["fundamentals"]), dates, instruments)
@@ -510,7 +524,7 @@ class KunQuantFactorEngine:
                 normalized[name] = values
             return values
 
-        executor = kr.createMultiThreadExecutor(self.config.workers)
+        executor = _executor(self.config.workers)
         output = {}
         groups = (
             module.groups if isinstance(module, GraphGroups) else ((module, self.graph_outputs, self.input_fields),)

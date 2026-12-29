@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -51,6 +52,17 @@ def run_library(builders, arrays, prelude=None):
         engine = KunQuantFactorEngine(temporary, FactorBuildConfig(factor_set="oap_ops", workers=2), registry=registry)
         output = engine.run(arrays)
         return {spec.source_name: output[spec.canonical_name] for spec in library.specs}
+
+
+# Break caught: a thread pool made and destroyed by every run, whose destructor sometimes never returns.
+def test_runs_share_one_thread_pool():
+    from KunQuant.runner import KunRunner
+
+    inputs = {"close": np.array([[1.0, 2.0, 3.0]]), "volume": np.ones((1, 3))}
+    run_library({"mean": grouped_mean}, inputs)
+    with mock.patch.object(KunRunner, "createMultiThreadExecutor", side_effect=AssertionError("a second pool")):
+        output = run_library({"mean": grouped_mean}, inputs)
+    np.testing.assert_allclose(output["mean"], 2.0)
 
 
 def test_distinct_cross_kernels_with_aliased_inputs_and_padded_stocks():
