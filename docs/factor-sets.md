@@ -259,7 +259,7 @@ python scripts/analysis/group_test.py --group oap --base <jq240 的 5 个 run> -
 
 2026-12-27 用户要求把 `oap` 没做、但数据能拿到的信号补上。`oap` 跳过的 70 个里，用现在的 Tushare 账号能按原定义做的有 22 个，全部收进来，
 **只按数据能不能拿到定，不看任何收益**。另外 48 个（19 个只能找替代品近似，29 个没有数据）在 `OAP_STILL_SKIPPED`。
-做成两个新库、不改 `oap`，已建好的 142 列因子库不用重建。`oap_extra` 已在 `main` 上用真实数据构建并通过校验（2026-12-28）；`oap_analyst` 在等数据下完。**都还没有回测。**
+做成两个新库、不改 `oap`，已建好的 142 列因子库不用重建。`oap_extra` 已在 `main` 上用真实数据构建并通过校验（2026-12-28）；`oap_analyst` 在等数据下完，还没有回测。`oap_extra` 的整组判定没通过（2026-12-29，见本节末尾）。
 
 定义依据是 OAP 公开的信号说明和各篇论文，没有读它的代码；和原文不同的地方都写在两个模块的开头。
 
@@ -307,6 +307,42 @@ rquant --universe main factors validate --factor-set oap_analyst
 
 分析师数据从最近的季度往回下载，最近的季度每季约 11 页，粗估还要两个多月（2026-12-28）。每天的下载用 Windows 计划任务跑，
 不进训练队列（一个每天只跑几分钟的任务会占住队列）。提前构建 `oap_analyst` 也能跑，只是还没下到的年份为空；补齐以后要重建。
+
+`jq240_paper_alpha_oap_extra`（276 列，2026-12-29）：jq240 233 列、paper_alpha 34 列和 oap_extra 9 列的并集，检验这 9 列有没有增量。
+规则在跑之前写死，这时还没有看过这 9 列的任何收益或 IC：
+
+- 和 `jq240_paper_alpha` 比（jq240 加 oap 没通过，所以基线用现在研究用的因子集），`main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，
+  种子 42 至 46 配对，top50 每天最多换 5。不加的一边用已有的 5 个 run（`blend5-jq240_paper_alpha-seeds42-46`）。
+- 按 `docs/group-test.md` 判定：2022 年以后 Rank IC 差 t ≥ 3.01（登记的第 19 组；算结果之前又登记了别的组就按脚本算出的门槛）、
+  前 10% 收益差 t ≥ 2，2015 至 2021 年两个差都大于 0。旧标准照旧同时报告。
+- 9 列整组进出，没过就不加，不从里面挑子集重试。过了只加进研究用的因子集，实盘不变。
+- `oap_analyst` 的 13 列等数据下完后另算一组，单独登记。
+
+```powershell
+rquant --universe main factors build --factor-set jq240_paper_alpha_oap_extra
+rquant --universe main factors validate --factor-set jq240_paper_alpha_oap_extra
+# 种子 42 至 46 各一条，按 docs/job-queue.md 排队
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha_oap_extra --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts/analysis/group_test.py --group oap_extra --base <jq240_paper_alpha 的 5 个 run> --new <加了 oap_extra 的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/oap_extra/group_test
+```
+
+**结果（2026-12-29）：没有通过，不加。** 5 个种子的预测平均，加 oap_extra 减不加，括号里是 Newey-West t：
+
+| | 2015 至 2021 年 | 2022 年以后 |
+| --- | --- | --- |
+| Rank IC 差 | +0.0002（1.74） | +0.00001（0.06） |
+| 前 10% 每年的收益差 | -0.8%（-1.56） | +0.4%（0.71） |
+
+| 净年化 / Sharpe / 最大回撤 | 2015 年以后 | 2020 年以后 | 2022 年以后 |
+| --- | --- | --- | --- |
+| jq240_paper_alpha | 37.3%/1.11/-44.3% | 33.9%/1.07/-42.3% | 29.1%/0.93/-35.8% |
+| jq240_paper_alpha_oap_extra | 39.3%/1.16/-46.2% | 37.8%/1.17/-40.4% | 34.9%/1.07/-33.1% |
+
+- 旧标准也没过：2022 年以后 5 对种子只有 3 对更高（+5.2、-5.3、+2.9、+7.0、-4.8 个百分点），5 对平均的日净收益差每年 +0.7%（t 0.54）；
+  合并版是每年 +4.3%（t 1.93）。合并版净收益高了几个点，但排序能力没有变，单个种子有涨有跌，不能当证据。
+- 按写死的规则，不从 9 列里挑子集重试。
+- run：`blend5-jq240_paper_alpha_oap_extra-seeds42-46`，种子 42 至 46 依次是 `20261229T160957Z-a41ed5c3`、`20261229T163745Z-5a58e217`、
+  `20261229T170349Z-d3dfcaab`、`20261229T173102Z-f640d045`、`20261229T175731Z-0bc3664d`；检验输出在 Windows 的 `runs\factor_sets\oap_extra\group_test\`。
 
 ## Barra CNE6 因子集 barra_cne6
 

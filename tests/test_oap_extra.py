@@ -30,6 +30,7 @@ from rquant.factors.libraries.oap_extra import (
     OAPExtraLibrary,
     OAPExtraSignals,
 )
+from rquant.factors.libraries.registry import get_library_registry
 from rquant.io import sha256_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -57,6 +58,14 @@ class CatalogTests(unittest.TestCase):
                                  analyst.implementation_fingerprint}))
         self.assertNotIn("contract_liab", analyst.statement_fields)
         self.assertFalse([name for name in extra.reference_inputs if name.startswith("an_")])
+
+    def test_union_keeps_every_column_of_the_three_sources(self) -> None:
+        catalog = get_catalog()
+        selection = get_library_registry().selection("jq240_paper_alpha_oap_extra")
+        base = catalog.canonical_names("jq240") + catalog.canonical_names("paper_alpha")
+        self.assertEqual(base + catalog.canonical_names("oap_extra"), selection.canonical_names)
+        self.assertEqual(276, len(set(selection.canonical_names)))
+        self.assertFalse(selection.criteria["returns_used"])
 
 
 # ------------------------------------------------------------------------------------------------------------- sync
