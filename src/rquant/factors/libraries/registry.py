@@ -140,15 +140,19 @@ def _default_registry() -> FactorLibraryRegistry:
     from rquant.factors.libraries.jq240_alt_flow import JQ240_ALT_FLOW_SELECTION
     from rquant.factors.libraries.jq240_event_alpha import JQ240_EVENT_ALPHA_SELECTION
     from rquant.factors.libraries.jq240_hf_min import JQ240_HF_MIN_SELECTION
+    from rquant.factors.libraries.jq240_oap import JQ240_OAP_SELECTION
     from rquant.factors.libraries.jq240_paper_alpha import JQ240_PAPER_ALPHA_SELECTION
     from rquant.factors.libraries.jq240_paper_alpha2 import JQ240_PAPER_ALPHA2_SELECTION
     from rquant.factors.libraries.jq240_paper_alpha2_dedup import JQ240_PAPER_ALPHA2_DEDUP_SELECTION
     from rquant.factors.libraries.jq240_paper_alpha2_ic import JQ240_PAPER_ALPHA2_IC_SELECTION
+    from rquant.factors.libraries.jq240_paper_alpha_hf_min import JQ240_PAPER_ALPHA_HF_MIN_SELECTION
     from rquant.factors.libraries.jq240_rdagent_screen import JQ240_RDAGENT_SCREEN_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v1 import JQ240_RDAGENT_V1_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v2 import JQ240_RDAGENT_V2_SELECTION
     from rquant.factors.libraries.jq240_rdagent_v5 import JQ240_RDAGENT_V5_SELECTION
     from rquant.factors.libraries.oap import OAPLibrary
+    from rquant.factors.libraries.oap_analyst import OAPAnalystLibrary
+    from rquant.factors.libraries.oap_extra import OAPExtraLibrary
     from rquant.factors.libraries.oap_jq_cnc import OAP_JQ_CNC_SELECTION
     from rquant.factors.libraries.oap_jq_cnc_ic import OAP_JQ_CNC_IC_SELECTION
     from rquant.factors.libraries.paper_alpha import PaperAlphaLibrary
@@ -183,6 +187,8 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_library(RDAgentV5Library())
     registry.register_library(RDAgentScreenLibrary())
     registry.register_library(PaperAlpha2Library())
+    registry.register_library(OAPExtraLibrary())
+    registry.register_library(OAPAnalystLibrary())
     registry.register_factor_selection(OAP_JQ_CNC_SELECTION)
     registry.register_factor_selection(OAP_JQ_CNC_IC_SELECTION)
     registry.register_factor_selection(JQ240_HF_MIN_SELECTION)
@@ -196,6 +202,8 @@ def _default_registry() -> FactorLibraryRegistry:
     registry.register_factor_selection(JQ240_PAPER_ALPHA2_SELECTION)
     registry.register_factor_selection(JQ240_PAPER_ALPHA2_DEDUP_SELECTION)
     registry.register_factor_selection(JQ240_PAPER_ALPHA2_IC_SELECTION)
+    registry.register_factor_selection(JQ240_PAPER_ALPHA_HF_MIN_SELECTION)
+    registry.register_factor_selection(JQ240_OAP_SELECTION)
     return registry
 
 

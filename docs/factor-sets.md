@@ -202,7 +202,7 @@ AnnouncementReturn）。
   五分之一，MomVol 只取换手率最高三分之一）；美国特有常数换成 A 股口径（法定税率 2008 年前 33%、之后 25%；ShareVol
   用沪深 300 换手率三分位代替美股 5%/10% 阈值）。
 
-未实现的 70 个及原因记录在 `OAP_SKIPPED`：分析师预期与评级 20 个（IBES）、13F 机构持仓 8 个、个股期权 9 个，以及
+没做进这个库的 70 个及当时的原因记录在 `OAP_SKIPPED`（其中 22 个后来做进了下面的 `oap_extra` 和 `oap_analyst`）：分析师预期与评级 20 个（IBES）、13F 机构持仓 8 个、个股期权 9 个，以及
 专利、广告费、员工数、订单储备、养老金、分部数据、信用评级、融券余额、PIN、股份回购、递延收入（2018–2020 年预收款项
 改为合同负债）、需要 8 年 R&D 的 RDAbility（Tushare 研发费用 2018 年起才单列）、11 年以上的季节性（行情从 2008 年开始）等。
 R&D 类信号（RD、RDcap、SurpriseRD、RDIPO）在 2018 年以前为空。
@@ -218,6 +218,77 @@ rquant factors build --factor-set oap
 rquant factors validate --factor-set oap
 rquant walk-forward --model lgb --horizon 1d --factor-set oap
 ```
+
+`jq240_oap`（375 列，2026-12-27）：用户要求把 oap 和 jq240 放在一起试。并集含两个库的全部列，没有按收益挑选。以前没跑过这个组合：
+`main` 上只有 oap 单独（`20261119T205324Z-dc3bc9f6`）和三个库去重后的 `oap_jq_cnc`，都只有 1 个种子。规则在跑之前写死：
+
+- `jq240_oap` 和 `jq240` 比，`main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，种子 42 至 46 配对，top50 每天最多换 5。
+  不加的一边用已有的 5 个 jq240 run（`blend5-jq240-seeds42-46`）。
+- 按 `docs/group-test.md` 判定：2022 年以后 Rank IC 差 t ≥ 2.99（登记的第 18 组；开跑前又登记了别的组就按脚本算出的门槛）、前 10% 收益差 t ≥ 2，
+  2015 至 2021 年两个差都大于 0。旧标准照旧同时报告。
+- 只有通过了，才再登记一行，跑 `jq240_paper_alpha` 加 oap 对 `jq240_paper_alpha`：现在研究用的因子集已经含 paper_alpha，这一步也通过才加进去。
+- oap 单独在 2022 年以后的结果以前看过（研究口径 Sharpe 1.07，jq240 0.93），所以通过了也不算干净的样本外。
+
+```powershell
+rquant --universe main factors build --factor-set jq240_oap
+rquant --universe main factors validate --factor-set jq240_oap
+# 种子 42 至 46 各一条，按 docs/job-queue.md 排队
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_oap --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts/analysis/group_test.py --group oap --base <jq240 的 5 个 run> --new <jq240_oap 的 5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/jq240_oap/group_test
+```
+
+## Open Source Asset Pricing 补充因子集 oap_extra 和 oap_analyst
+
+2026-12-27 用户要求把 `oap` 没做、但数据能拿到的信号补上。`oap` 跳过的 70 个里，用现在的 Tushare 账号能按原定义做的有 22 个，全部收进来，
+**只按数据能不能拿到定，不看任何收益**。另外 48 个（19 个只能找替代品近似，29 个没有数据）在 `OAP_STILL_SKIPPED`。
+做成两个新库、不改 `oap`，已建好的 142 列因子库不用重建。`oap_extra` 已在 `main` 上用真实数据构建并通过校验（2026-12-28）；`oap_analyst` 在等数据下完。**都还没有回测。**
+
+定义依据是 OAP 公开的信号说明和各篇论文，没有读它的代码；和原文不同的地方都写在两个模块的开头。
+
+`oap_extra`（`src/rquant/factors/libraries/oap_extra.py`，9 列）：
+
+| 列 | 信号 | 含义 | 要的数据 |
+| --- | --- | --- | --- |
+| 001–004 | MomSeason11YrPlus、MomOffSeason11YrPlus、MomSeason16YrPlus、MomOffSeason16YrPlus | 第 11–15 年、第 16–20 年里同月和其他月的平均收益 | 1993–2008 年日线和复权因子（新下载） |
+| 005 | ShortInterest | 前一天的融券余额 / 总市值；不能融资融券的股票为空 | `margin_detail`（已有） |
+| 006 | ShareRepurchase | 一年内有回购在实施或完成 | `repurchase`（已有） |
+| 007 | BetaLiquidityPS | 对市场流动性变化的 60 个月 beta（控制三因子） | 日线（已有） |
+| 008 | DelDRC | 递延收入（预收款项 + 合同负债）一年的变化 / 平均总资产 | 合同负债（新下载） |
+| 009 | AgeIPO | 上市 3–36 个月的股票，公司成立到现在的年数 | 公司成立日期（新下载） |
+
+`oap_analyst`（`src/rquant/factors/libraries/oap_analyst.py`，13 列）：盈利预测修正（AnalystRevision、REV6）、预测水平（FEPS、sfe）、预测分歧
+（ForecastDispersion）、覆盖券商变化（ChNAnalyst）、评级和评级变化（ConsRecomm、ChangeInRecommendation、UpRecomm、DownRecomm）、
+盈利超预期连续同向（EarningsStreak）、高应计股票的预测方向（ChForecastAccrual）、评级加融券（Recomm_ShortInterest）。
+
+使用时要知道：
+
+- 每家券商取最近一份预测，最多用 180 天，报告日之后的下一个交易日才用；预测年度是还没出年报的第一个年度。
+- 预测用净利润，不用每股收益，避免送转股被当成预测下调。`EarningsStreak` 用年度盈利，因为国内券商很少做季度预测。
+- 001–004 要很长的上市历史，2020 年以后仍有四到六成股票为空。极端值多来自 2006 至 2008 年长期停牌后复牌的那个月
+  （如 000592 一个月 +1544%），是真实价格，没有截断。
+- 000022、000043 两个旧代码不在 `stock_basic` 里，没有下载早年日线、合同负债和成立日期，相应的值为空。
+- `AgeIPO` 只给上市 3–36 个月的股票算，2025 年以后只有 3%–4% 的股票有值。
+- `ShortInterest` 在 2024 年 7 月转融券暂停之后数值很小，之后的信息量会低很多。
+- `ShareRepurchase` 分不出股权激励离职员工的股份回购注销，这类也会算进去。
+- `BetaLiquidityPS` 原文用全样本估计流动性冲击，会用到未来数据，这里只用过去 60 个月，所以大约 2014 年起才有值。
+- 近期的报告约五分之一没有净利润预测、三分之一没有评级（2026-12-27 下载的第一页 3000 行），缺的部分不参与计算。
+- 国内券商几乎不给「卖出」，`ConsRecomm` 绝大多数是 0 或空。
+
+下载和构建（在黑武士上，长任务用 `docs/job-queue.md` 的队列排）：
+
+```powershell
+rquant --universe main data sync-oap-extra --through 2026-12-08       # 早年日线、合同负债、成立日期；断了重跑会接着下
+rquant --universe main factors build --factor-set oap_extra
+rquant --universe main factors validate --factor-set oap_extra
+
+# 分析师数据：本账号 report_rc 每天只能调 10 次，每天跑一次，直到输出里 remaining_quarters 为 0。日期每次都写同一天。
+rquant --universe main data sync-oap-extra --parts forecasts --through 2026-12-08
+rquant --universe main factors build --factor-set oap_analyst
+rquant --universe main factors validate --factor-set oap_analyst
+```
+
+分析师数据从最近的季度往回下载，最近的季度每季约 11 页，粗估还要两个多月（2026-12-28）。每天的下载用 Windows 计划任务跑，
+不进训练队列（一个每天只跑几分钟的任务会占住队列）。提前构建 `oap_analyst` 也能跑，只是还没下到的年份为空；补齐以后要重建。
 
 ## Barra CNE6 因子集 barra_cne6
 
@@ -625,6 +696,29 @@ rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 005、006、007、011、012、013、017、019、022。没过的 14 列里 11 列和旧列相关 ≥ 0.7，003、004、016 的 Rank IC 不到 0.01。
 这套挑选用了 2015 至 2021 年的收益，只有 2022 年以后算样本外；而 2022 年以后的数据已经在前两个并集上看过，通过了也要打折扣。
 结果：2022 年以后 29.9%/0.95，同种子年化差 2/5 为正，日收益差 NW t 0.22，也没有通过，不加。
+
+`jq240_paper_alpha_hf_min`（311 列，2026-12-23）：jq240 233 列、paper_alpha 34 列和 hf_min 44 列的并集，用来试新的整组判定办法，并重测
+hf_min（以前「没有提升」的结论只凭 1 个种子）。和 `jq240_paper_alpha` 比，`main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，
+种子 42 至 46 配对，top50 每天最多换 5。按 `docs/group-test.md` 的新旧两套标准判定，跑之前（2026-12-23）写死。
+
+- 只报告、不参与判定：2017 至 2021 年的同样两个差（分钟线 2016-07 才有，2015、2016 年的模型训练不到 hf_min，这两年的差只是噪声），
+  和 5 对种子净收益差的平均。
+- hf_min 的 2022 年以后收益以前看过，所以通过了也不算干净的样本外。
+
+结果（2026-12-23）：**2022 年以后看不出作用，不加。** 5 个种子平均，`jq240_paper_alpha` → 加 hf_min（年化/Sharpe/最大回撤）：
+
+| 时段 | 不加 | 加 |
+| --- | --- | --- |
+| 2015 年以后 | 37.3%/1.11/-44.3% | 37.4%/1.13/-44.3% |
+| 2020 年以后 | 33.9%/1.07/-42.3% | 31.2%/1.02/-42.1% |
+| 2022 年以后 | 29.1%/0.93/-35.8% | 24.4%/0.82/-38.0% |
+
+- Rank IC 差 2015 至 2021 年 +0.0098（t 11.4），2022 年以后 +0.0009（t 0.57）；前 10% 收益差（每年）+11.0%（t 8.1）对 +1.6%（t 0.54）。
+- Rank IC 差逐年：2017 +0.0135、2018 +0.0193、2019 +0.0220、2020 +0.0110、2021 +0.0030、2022 +0.0014、2023 +0.0018、2024 0、2025 +0.0027、2026 -0.0013。
+- 按跑之前写死的标准算通过（2022 年以后只要求大于 0），旧标准没过（2022 年以后 1/5 对更好，日净收益差 t -0.86）。标准因此改成要求 2022 年以后 t ≥ 2，见 `docs/group-test.md`。
+- 2018 年以后 hf_min 占模型 gain 的 15% 至 39%，近年仍有约四分之一，但没有带来可测的提升。
+- 加的 run：种子 42 至 46 为 `20261224T004316Z-528828cf`、`20261224T012042Z-85a5f206`、`20261224T015954Z-2b1dd377`、`20261224T023901Z-b013cc45`、
+  `20261224T031745Z-9d9ff6f4`，平均 `blend5-jq240_paper_alpha_hf_min-seeds42-46`；表格在 Windows 的 `runs\factor_sets\jq240_paper_alpha_hf_min\group_test\`。
 
 没做的想法和原因写在 `PAPER_ALPHA2_SKIPPED`，例如合同负债要重新同步财报字段、分析师和新闻联动没有数据、模糊厌恶两篇论文方向相反。
 `jq240_paper_alpha2` 是 jq240 233 列、paper_alpha 34 列和 paper_alpha2 23 列的并集，和 `jq240_paper_alpha` 比，看第二批有没有增量。

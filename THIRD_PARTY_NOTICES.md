@@ -76,6 +76,13 @@ Economics 2015), bipower variation (Barndorff-Nielsen and Shephard, 2004), and t
 长江证券) and the 2026 BigQuant high-frequency factor competitions. Only the published definitions were used; no code
 or data from those sources is included.
 
+## oap_extra and oap_analyst predictors
+
+`src/rquant/factors/libraries/oap_extra.py`, `src/rquant/factors/libraries/oap_analyst.py` and `src/rquant/data/oap_extra.py`
+implement 22 more predictors catalogued by Open Source Asset Pricing (Chen and Zimmermann, openassetpricing.com) from
+the published signal descriptions and the original papers named in the modules. No Open Source Asset Pricing code or
+data was used or is included.
+
 ## alt_flow money-flow, margin and Dragon-Tiger factors
 
 `src/rquant/factors/libraries/alt_flow.py` implements constructions that are common to Chinese broker research on
