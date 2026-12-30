@@ -9,6 +9,7 @@ GRU_ACTIVITY_DAYS = 20
 GRU_FIELDS = ["open", "high", "low", "close", "volume", "money"]
 GRU_LAST_MINUTE = 15 * 60  # the end of a finished session's last bar (gru_end_labels)
 GRU_CHUNK = 100  # stocks per get_price call for the minute bars
+GRU_DAY_COUNT = 241  # 1-minute bars asked from get_history for the current day (other days' bars are dropped)
 GRU_ROWS = 1024  # stocks per numpy forward block
 
 
@@ -258,15 +259,36 @@ def gru_label_counts(minutes):
     return " ".join("%02d%02d:%d" % (at // 60, at % 60, sum(1 for stock in seen if at in stock)) for at in marks)
 
 
-def fetch_session_minutes(codes, day, log=print):
-    """The 1-minute bars of ``day`` (YYYYMMDD) for ``codes`` from get_price, in chunks of GRU_CHUNK, labelled by the
-    minute they end."""
+def gru_fill_gaps(bars):
+    """One stock's (minutes, open, high, low, close, volume, money) with the minutes get_history left empty (NaN) as
+    get_price gives them: no volume, at the last close. Empty minutes before the first price are dropped."""
+    minutes, prices, traded = np.asarray(bars[0]), np.array(bars[1:5], dtype=float), np.array(bars[5:], dtype=float)
+    empty = ~np.isfinite(prices[3])
+    if not empty.any():
+        return bars
+    last = np.maximum.accumulate(np.where(empty, -1, np.arange(len(minutes))))
+    prices[:, empty] = prices[3, np.maximum(last, 0)][empty]
+    traded[:, empty] = 0.0
+    kept = last >= 0
+    return (minutes[kept],) + tuple(prices[:, kept]) + tuple(traded[:, kept])
+
+
+def fetch_session_minutes(codes, day, log=print, today=False):
+    """The 1-minute bars of ``day`` (YYYYMMDD) for ``codes``, in chunks of GRU_CHUNK, labelled by the minute they end.
+
+    get_price refuses the current day, also after the close ("start_date ..." errors on 2026-12-30), until PTrade's
+    date moves on around 09:10 the next morning. ``today``: ``day`` is the current day, asked from get_history."""
     began, out = time.time(), {}
     for first in range(0, len(codes), GRU_CHUNK):
         chunk = codes[first:first + GRU_CHUNK]
-        data = get_price(chunk, start_date=day, end_date=day, frequency="1m", fields=GRU_FIELDS,  # noqa: F821
-                         fq=None, is_dict=True)
-        out.update(gru_minute_frames(data, day))
+        if today:
+            data = get_history(GRU_DAY_COUNT, frequency="1m", field=GRU_FIELDS, security_list=chunk,  # noqa: F821
+                               fq=None, include=True, is_dict=True)
+            out.update((code, gru_fill_gaps(bars)) for code, bars in gru_minute_frames(data, day).items())
+        else:
+            data = get_price(chunk, start_date=day, end_date=day, frequency="1m", fields=GRU_FIELDS,  # noqa: F821
+                             fq=None, is_dict=True)
+            out.update(gru_minute_frames(data, day))
     log("gru.minutes", "%d of %d stocks with minute bars of %s in %.1fs" % (len(out), len(codes), day,
                                                                         time.time() - began))
     log("gru.minute_labels", gru_label_counts(out))

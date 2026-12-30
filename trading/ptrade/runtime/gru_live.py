@@ -5,7 +5,7 @@
 # tradable stocks. Backtest rules-mc-grujqlive-microcap_model-live200k-from2020.
 #
 # Minute bars, GRU_MINUTE_SOURCE:
-#   "after_close": at planning time, get_price(frequency="1m") of the planned session for every universe member;
+#   "after_close": at planning time, the planned session's 1-minute bars of every member (fetch_session_minutes);
 #   "intraday": rq_gru_collect runs every five minutes of the session (GRU_COLLECT_AT) and keeps the bars it gets
 #               from get_history; planning uses them when they are of the planned session, else falls back to
 #               get_price.
@@ -61,8 +61,8 @@ def plan_scores(inputs, last, clock):
     minutes = collected_minutes(day) if GRU_MINUTE_SOURCE == "intraday" else {}
     if gru_finished(minutes, codes) < GRU_MIN_SHARE * len(codes):
         if GRU_MINUTE_SOURCE == "intraday":
-            rq_log("gru.collected", "%d of %d stocks, asking get_price" % (len(minutes), len(codes)))
-        minutes = fetch_session_minutes(codes, day, rq_log)
+            rq_log("gru.collected", "%d of %d stocks, asking again" % (len(minutes), len(codes)))
+        minutes = fetch_session_minutes(codes, day, rq_log, today=day == clock[:8])
     found = gru_finished(minutes, codes)
     if found < GRU_MIN_SHARE * len(codes):
         raise ValueError("whole-session minute bars of %s for %d of %d universe members only" % (day, found, len(codes)))

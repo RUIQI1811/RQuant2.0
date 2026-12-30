@@ -307,13 +307,23 @@ class GRULive:
             if frequency != "1m":
                 return fake.get_price(security, start_date=start_date, end_date=end_date, frequency=frequency,
                                       fields=fields, fq=fq, count=count, is_dict=is_dict)
+            if start_date >= live.names["beijing_clock"]()[:8]:
+                return None  # PTrade logs "start_date ... " and gives nothing for the day itself, also after the close
+            return minute_bars(security, start_date, fields)
+
+        def get_history(count, frequency="1d", field=None, security_list=None, fq=None, include=False, fill="nan",
+                        is_dict=False):
+            data = minute_bars(security_list, live.names["beijing_clock"]()[:8], field)
+            return {code: bars[-count:] for code, bars in data.items()}
+
+        def minute_bars(codes, day, fields):
             self.minute_calls += 1
-            return {code: fake_minutes(float(fake.bars[code]["close"].iloc[-1]), start_date, fields, number)
-                    for number, code in enumerate(security) if code in fake.bars}
+            return {code: fake_minutes(float(fake.bars[code]["close"].iloc[-1]), day, fields, number)
+                    for number, code in enumerate(codes) if code in fake.bars}
 
         for name in ("get_trade_days", "get_Ashares", "get_fundamentals", "get_stock_info", "get_stock_status"):
             names[name] = getattr(fake, name)
-        names["get_price"] = get_price
+        names["get_price"], names["get_history"] = get_price, get_history
         kept = {key: live.names[key] for key in ("beijing_clock", "get_snapshot", "order", "get_all_orders",
                                                  "run_daily", "get_user_name", "MODEL", "LIVE_DAYS",
                                                  "LIVE_CAPITAL", "LIVE_DRY_RUN", "LIVE_TOPK", "LIVE_N_DROP",
@@ -325,23 +335,34 @@ class GRULive:
 
 def check_cut_session(test, live) -> None:
     """At 15:10 PTrade only has the planned session's bars up to 14:00; at 15:40 it has them all."""
-    whole = live.names["get_price"]
+    whole = live.names["get_history"]
 
-    def cut(security, **kwargs):
-        data = whole(security, **kwargs)
-        if kwargs.get("frequency") == "1m" and kwargs.get("start_date") == "20110701":
-            return {code: bars[bars["datetime"] <= 20110701140000] for code, bars in data.items()}
-        return data
+    def cut(count, **kwargs):
+        return {code: bars[bars["datetime"] <= 20110701140000] for code, bars in whole(count, **kwargs).items()}
 
-    live.names["get_price"] = cut
+    live.names["get_history"] = cut
     live.run("initialize", "20110701080000")
     live.run("rq_session_close", "20110701151000")
     test.assertTrue(any("live.error" in line and "minute bars of 20110701" in line for line in live.lines()),
                     live.lines()[-6:])
     test.assertFalse(getattr(live.g, "rq_plan", None))
-    live.names["get_price"] = whole
+    live.names["get_history"] = whole
     live.run("rq_session_close", "20110701154000")
     test.assertEqual("20110701", live.g.rq_plan["date"])
+
+
+class FillGapsTest(unittest.TestCase):
+    def test_empty_minutes_get_the_last_close_and_no_volume(self):
+        empty = float("nan")
+        bars = (np.array([571, 572, 573, 574]), np.array([empty, 10.0, empty, 11.0]),
+                np.array([empty, 10.2, empty, 11.0]),
+                np.array([empty, 9.9, empty, 10.8]), np.array([empty, 10.1, empty, 10.9]),
+                np.array([empty, 300.0, empty, 100.0]), np.array([empty, 3030.0, empty, 1090.0]))
+        filled = core()["gru_fill_gaps"](bars)
+        self.assertEqual([572, 573, 574], filled[0].tolist())
+        self.assertEqual([[10.0, 10.1, 11.0], [10.2, 10.1, 11.0], [9.9, 10.1, 10.8], [10.1, 10.1, 10.9]],
+                         [prices.tolist() for prices in filled[1:5]])
+        self.assertEqual([[300.0, 0.0, 100.0], [3030.0, 0.0, 1090.0]], [traded.tolist() for traded in filled[5:]])
 
 
 class LiveBundleTest(unittest.TestCase):
@@ -364,12 +385,18 @@ class LiveBundleTest(unittest.TestCase):
     def test_gru_bundle_without_minute_bars_does_not_plan(self):
         runner = GRULive({"600002.SS": (300, 300)}, pool=2)
         live = runner.live
-        live.names["get_price"] = (lambda original: lambda security, **kw: {} if kw.get("frequency") == "1m"
-                                   else original(security, **kw))(live.names["get_price"])
+        live.names["get_history"] = lambda count, **kw: {}
         live.run("initialize", "20110701080000")
         live.run("rq_session_close", "20110701151000")
         self.assertTrue(any("minute bars of 20110701" in line for line in live.lines()), live.lines()[-6:])
         self.assertFalse(getattr(live.g, "rq_plan", None))
+
+    def test_a_morning_plan_takes_the_finished_session_from_get_price(self):
+        live = GRULive({"600002.SS": (300, 300)}, pool=2).live
+        live.names["get_history"] = lambda count, **kw: {}
+        live.run("initialize", "20110701080000")
+        live.run("rq_prepare", "20110701091200")
+        self.assertEqual("20110630", live.g.rq_plan["date"])
 
     def test_a_session_cut_short_is_not_planned_until_its_minute_bars_are_complete(self):
         runner = GRULive({"600002.SS": (300, 300)}, pool=2)
