@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -143,6 +144,7 @@ def main() -> None:
             sub.add_argument("--first-year", type=int, default=2012)
             sub.add_argument("--last-year", type=int)
             sub.add_argument("--workers", type=int, default=3)
+            sub.add_argument("--stores", nargs="+", help="read exactly these stores instead of CANDIDATE_STORES")
         if name in ("select", "train", "linear"):
             sub.add_argument("--first-year", type=int, default=2015)
         if name == "train":
@@ -174,15 +176,18 @@ def _out(root: Path, tag: str) -> Path:
     return root / "runs" / "factor_screen" / tag
 
 
-def available_columns(factor_root: Path) -> list[str]:
+def available_columns(factor_root: Path, stores: Sequence[str] | None = None) -> list[str]:
     """Every candidate library column as ``store:column``, in store order (checked against each store's newest
-    partition; every partition must have the same columns)."""
+    partition; every partition must have the same columns). ``stores`` replaces ``CANDIDATE_STORES`` and must all
+    exist."""
     import pyarrow.parquet as pq
 
     keys = []
-    for store in CANDIDATE_STORES:
+    for store in stores or CANDIDATE_STORES:
         paths = sorted((factor_root / store).glob("year=*/factors.parquet"))
         if not paths:
+            if stores:
+                raise SystemExit(f"no factor store {factor_root / store}")
             continue
         names = [n for n in pq.ParquetFile(paths[-1]).schema_arrow.names if n not in ("datetime", "instrument")]
         keys += [column_key(store, name) for name in names]
@@ -252,7 +257,7 @@ def load_block(factor_root: Path, year: int, targets: pd.DataFrame, keys: list[s
 def _stats(args: argparse.Namespace) -> None:
     root = Path(args.root).resolve()
     factor_root = root / "data" / f"factors-{UNIVERSE}"
-    keys = available_columns(factor_root)
+    keys = available_columns(factor_root, args.stores)
     out = _out(root, args.tag) / "stats"
     out.mkdir(parents=True, exist_ok=True)
     (out / "columns.json").write_text(json.dumps(keys, ensure_ascii=False), encoding="utf-8")

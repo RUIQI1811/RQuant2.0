@@ -9,6 +9,7 @@ A walk-forward run is described by a qrun workflow file (``qlib_init`` plus a ``
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -196,9 +197,11 @@ def rolling_template(
     horizon: str | None,
     universe: str,
     size_neutral_root: str | Path | None = None,
+    exclude_factors: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """The workflow's task with the run's factor store, factor set, horizon and universe, and SignalRecord only.
     ``size_neutral_root`` trains on the size-neutral label (``KunQuantDataLoader``).
+    ``exclude_factors`` are canonical columns of the factor set the loader leaves out.
 
     Each rolling task saves its predictions; signal and portfolio analysis run once on the combined predictions
     (``rquant report``), as Qlib's own rolling module postpones them.
@@ -217,8 +220,12 @@ def rolling_template(
             loader_kwargs["horizon"] = horizon
         if size_neutral_root is not None:
             loader_kwargs["size_neutral_root"] = str(size_neutral_root)
+        if exclude_factors:
+            loader_kwargs["exclude"] = list(exclude_factors)
     elif size_neutral_root is not None:
         raise DataContractError("The size-neutral label needs a KunQuantDataLoader workflow")
+    elif exclude_factors:
+        raise DataContractError("Excluding factors needs a KunQuantDataLoader")
     dataset = task.get("dataset", {})
     if _class_name(dataset) == "MTSDatasetH":
         # MTSDatasetH can only guess the label horizon from Qlib expression fields, which KunQuantDataLoader has not.

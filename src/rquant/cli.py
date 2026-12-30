@@ -149,6 +149,30 @@ def build_parser() -> argparse.ArgumentParser:
     sync_events.add_argument("--force", action="store_true", help="Refetch validated partitions")
     sync_events.add_argument("--no-progress", action="store_true", help="Disable the terminal progress bar")
     sync_events.set_defaults(handler=_data_sync_events, run_category="data")
+    sync_oap_extra = data_commands.add_parser(
+        "sync-oap-extra",
+        help="Fetch what oap_extra and oap_analyst need: prices before 2009, contract liabilities, founding dates, "
+        "analyst forecasts",
+    )
+    sync_oap_extra.add_argument(
+        "--parts",
+        default="early_prices,contract_liab,founding",
+        help="Comma-separated parts; forecasts must be named (default early_prices,contract_liab,founding)",
+    )
+    sync_oap_extra.add_argument(
+        "--through",
+        type=_date,
+        help="Inclusive date, YYYY-MM-DD (default: data.through). Keep it the same on every forecasts run: a new date "
+        "fetches the newest quarter again",
+    )
+    sync_oap_extra.add_argument(
+        "--max-requests", type=int, default=10, help="report_rc requests in this run (default 10, the daily quota)"
+    )
+    sync_oap_extra.add_argument(
+        "--max-requests-per-minute", type=int, help="Tushare request budget (default: data.max_requests_per_minute)"
+    )
+    sync_oap_extra.add_argument("--workers", type=int, help="Concurrent requests (default: data.sync_workers)")
+    sync_oap_extra.set_defaults(handler=_data_sync_oap_extra, run_category="data")
     build_minute_daily = data_commands.add_parser(
         "build-minute-daily", help="Turn the synced minute bars into daily intraday statistics for hf_min"
     )
@@ -230,6 +254,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Override workflow.seed (the model's random seed); runs that differ only in seed can be averaged with "
         "scripts/analysis/blend_runs.py",
+    )
+    walk.add_argument(
+        "--exclude-factors",
+        type=lambda value: [name.strip() for name in value.split(",") if name.strip()],
+        default=[],
+        metavar="NAME,NAME",
+        help="Train without these canonical columns of the factor set (scripts/analysis/class_test.py)",
     )
     walk.add_argument(
         "--resume",
@@ -478,7 +509,7 @@ def _doctor(args: argparse.Namespace) -> int:
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
     record(
         "factor_catalog",
-        len(get_catalog().specs) == 1914,
+        len(get_catalog().specs) == 1936,
         {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
     )
     config_path = Path(args.config)
@@ -716,6 +747,28 @@ def _data_sync_events(args: argparse.Namespace) -> int:
     return _run(args, action)
 
 
+def _data_sync_oap_extra(args: argparse.Namespace) -> int:
+    from rquant.data.oap_extra import sync_oap_extra
+
+    def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        data = config.get("data", {})
+        through = _through(args, config)
+        parts = [name.strip() for name in args.parts.split(",") if name.strip()]
+        run.add_input("parts", parts)
+        run.add_input("through", through.isoformat())
+        return sync_oap_extra(
+            paths.raw,
+            parts,
+            through=through,
+            universe=_universe(config),
+            max_requests=args.max_requests,
+            max_requests_per_minute=args.max_requests_per_minute or int(data.get("max_requests_per_minute", 190)),
+            workers=args.workers or int(data.get("sync_workers", 8)),
+        )
+
+    return _run(args, action)
+
+
 def _data_build_minute_daily(args: argparse.Namespace) -> int:
     from rquant.data.minutes import MinuteDailyBuilder
 
@@ -941,6 +994,7 @@ def _walk_forward(args: argparse.Namespace) -> int:
             canonical_root=paths.canonical,
             size_neutral_label=args.size_neutral_label,
             predict_every_day=args.predict_every_day,
+            exclude_factors=args.exclude_factors,
         )
         run.add_input("qlib_manifest", _fingerprint(paths.qlib / "manifest.json"))
         if args.size_neutral_label:

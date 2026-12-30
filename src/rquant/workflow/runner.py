@@ -9,6 +9,7 @@ the run directory: ``mlflow.db`` holds the runs and ``mlruns/`` their artifacts.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 from rquant.errors import DataContractError, DependencyError
 from rquant.factors.catalog import get_catalog
 from rquant.io import atomic_write_json, mlflow_copies_in_runs
+from rquant.qlib_ext.loader import kept_columns
 from rquant.qlib_ext.runtime import qlib_init_kwargs
 from rquant.workflow.tasks import (
     BUILT_IN_WORKFLOWS,
@@ -49,12 +51,14 @@ class RollingWorkflowRunner:
         canonical_root: str | Path | None = None,
         size_neutral_label: bool = False,
         predict_every_day: bool = False,
+        exclude_factors: Sequence[str] = (),
     ) -> None:
         """``workflow`` is a qrun workflow file or the name of a built-in one (``lgb``, ``double-ensemble``, ...);
         ``horizon`` and ``factor_set`` override its data loader's. ``canonical_root`` is needed by HIST, whose
         concepts come from the Shenwan industries of the canonical bars when the workflow names no concept file, and
         by ``size_neutral_label``, which trains on the return minus the mean of the stock's market-value decile that
-        day. A 5d run predicts every fifth trading day unless ``predict_every_day``."""
+        day. A 5d run predicts every fifth trading day unless ``predict_every_day``.
+        ``exclude_factors`` trains without these canonical columns of the factor set."""
         self.canonical_root = Path(canonical_root) if canonical_root is not None else None
         if size_neutral_label and self.canonical_root is None:
             raise DataContractError("The size-neutral label needs the canonical data root")
@@ -78,13 +82,16 @@ class RollingWorkflowRunner:
             horizon=horizon,
             universe=universe,
             size_neutral_root=self.canonical_root / "reference" if size_neutral_label else None,
+            exclude_factors=exclude_factors,
         )
         model_kwargs = self.template["model"].setdefault("kwargs", {})
         if "seed" in model_kwargs:
             model_kwargs["seed"] = seed
         self.horizon = task_horizon(self.template)
         self.factor_set = task_factor_set(self.template)
-        names = list(get_catalog().canonical_names(self.factor_set))
+        self.exclude_factors = list(exclude_factors)
+        names = kept_columns(get_catalog().canonical_names(self.factor_set), self.exclude_factors, self.factor_set)
+        self.factor_names = names
         selected = selected_columns(self.template)
         if selected is not None and (missing := sorted(set(selected) - set(names))):
             raise DataContractError(
@@ -155,7 +162,7 @@ class RollingWorkflowRunner:
             refit=bool(self.workflow["rolling"]["refit"]),
             anchor_positions=anchor_positions,
             run_directory=self.run_directory,
-            factor_names=list(get_catalog().canonical_names(self.factor_set)),
+            factor_names=self.factor_names,
             early_stopping_metric=str(self.workflow["rolling"]["early_stopping_metric"]),
             sample_half_life_years=self.workflow["rolling"]["sample_half_life_years"],
             sample_full_weight_years=float(self.workflow["rolling"]["sample_full_weight_years"]),
@@ -200,6 +207,7 @@ class RollingWorkflowRunner:
             "size_neutral_label": self.size_neutral_label,
             "predict_every_day": self.horizon != "5d" or self.predict_every_day,
             "factor_set": self.factor_set,
+            "excluded_factors": self.exclude_factors,
             "seed": self.seed,
             "train_years": self.train_years,
             "validation_months": self.validation_months,
