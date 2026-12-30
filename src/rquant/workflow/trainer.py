@@ -9,7 +9,7 @@ It does what ``qlib.model.trainer.task_train`` does (start a recorder, log the t
   the model (``tests/test_models.py`` compares them) while holding one float32 copy of the panel instead of up to
   four, which a 16 GB machine needs for multi-year main-board windows. Any other task goes through ``DatasetH``.
 - With ``refit``, an ``LGBModel`` first picks its boosting rounds by early stopping on an inner split (train ends
-  ``trunc_days`` before valid, valid ends the day before the test), then trains that many rounds on the task's own
+  ``trunc_days`` before valid, valid ends before the test), then trains that many rounds on the task's own
   train segment without early stopping. ``early_stopping_metric`` ``ic`` (the workflow's
   ``rolling.early_stopping_metric``) makes that early stopping keep the round with the best mean daily IC on the
   validation months instead of the lowest loss; it needs the lean path.
@@ -249,16 +249,21 @@ def lean_window(task: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def inner_split_task(task: dict[str, Any]) -> dict[str, Any]:
-    """The task the boosting rounds are picked on: valid runs from its start to the last trading day before the test,
-    train ends ``trunc_days`` trading days before valid starts, and there is no test segment."""
+    """The task the boosting rounds are picked on: train ends ``trunc_days`` trading days before valid starts, and
+    there is no test segment. Valid ends ``trunc_days`` trading days before the test too, so that early stopping sees
+    no label from the test year. With the 1d label it ends on the last trading day before the test, as in every
+    earlier 1d run (its last two labels read the first two opens of the test year); changing that would make new 1d
+    runs incomparable with them."""
     from qlib.workflow.task.gen import trunc_segments
     from qlib.workflow.task.utils import TimeAdjuster
 
     adjuster = TimeAdjuster(future=True)
     segments = task["dataset"]["kwargs"]["segments"]
-    valid_end = adjuster.get(adjuster.align_idx(segments["test"][0]) - 1)
+    horizon = task_horizon(task)
+    trunc_days = TRUNC_DAYS[horizon]
+    valid_end = adjuster.get(adjuster.align_idx(segments["test"][0]) - (1 if horizon == "1d" else trunc_days))
     inner = {"train": (segments["train"][0], valid_end), "valid": (segments["valid"][0], valid_end)}
-    trunc_segments(adjuster, inner, TRUNC_DAYS[task_horizon(task)], test_key="valid")
+    trunc_segments(adjuster, inner, trunc_days, test_key="valid")
     inner_task = copy.deepcopy(task)
     inner_task["dataset"]["kwargs"]["segments"] = inner
     window_handler_mod(inner_task, SimpleNamespace(train_key="train", test_key="valid"))

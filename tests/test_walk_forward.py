@@ -82,7 +82,7 @@ class WalkForwardTests(unittest.TestCase):
         from rquant.workflow.trainer import inner_split_task, lean_window
 
         qlib.init(provider_uri=str(self.qlib_root), region=REG_CN)
-        for horizon in ("1d", "5d"):
+        for horizon in ("1d", "5d", "20d"):
             with self.subTest(horizon=horizon):
                 template = rolling_template(
                     load_workflow(BUILT_IN_WORKFLOWS["lgb"])["task"], factor_root=self.factor_root,
@@ -113,10 +113,13 @@ class WalkForwardTests(unittest.TestCase):
                     inner_segments = inner["dataset"]["kwargs"]["segments"]
                     self.assertNotIn("test", inner_segments)
                     self.assertEqual(inner_end, inner_segments["train"][1].date())
-                    last_before_test = previous_trading_day(self.calendar, window.test_start, 0)
-                    self.assertEqual(last_before_test, inner_segments["valid"][1].date())
+                    # Early stopping must not read the test year's prices; 1d keeps the end every earlier run had.
+                    valid_end = (
+                        previous_trading_day(self.calendar, window.test_start, 0) if horizon == "1d" else refit_end
+                    )
+                    self.assertEqual(valid_end, inner_segments["valid"][1].date())
                     self.assertEqual(inner_end, lean_window(inner)["fit_end_time"].date())
-                    self.assertEqual(last_before_test, lean_window(inner)["end_time"].date())
+                    self.assertEqual(valid_end, lean_window(inner)["end_time"].date())
 
     # Break caught: TrainerR recorders, the RollingEnsemble merge or the per-year outputs going missing or overlapping.
     def test_walk_forward_trains_each_year_in_its_own_recorder_and_merges_them(self) -> None:
