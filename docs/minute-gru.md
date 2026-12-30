@@ -144,7 +144,10 @@ run：`rules-mc-{live,grulive,grujq}-microcap_model-live200k-from2020`（`rule_s
 | GRU + jq240 | 23.3% | 80.7% | 72.3% | 64.1% | 41.0% | 92.5% | -13.7% |
 
 和主板上一样：加 GRU 后池内 Rank IC 明显更高，收益每年多 3 到 4 个点、回撤略浅，但收益差 t 值不到 2，7 年里 1 到 2 年不如实盘。
-## 4. PTrade 能不能用（只查了文档，没有在 PTrade 里跑）
+## 4. PTrade 能不能用（下面是 2026-12-17 只查文档时的记录）
+
+> 2026-12-30 已在 PTrade 上验证：交易模块收盘后用 `get_history` 能取到全主板当天的 1 分钟线（约 11 到 17 秒），`get_price` 不给当天的数据；
+> 3 个种子的文件能粘贴和运行，打分约 24 秒。对账结果和两家分钟线的差别见 `trading/ptrade/README.md`。
 
 - **取分钟线**：`get_price` 和 `get_history` 都支持 `frequency="1m"`（也有 `"5m"`），研究、回测、交易模块都能用，`is_dict=True` 更快
   （ptradeapi.com，非官方整理的接口文档）。文档没写每次最多多少只股票、多少行，也没写当天的分钟线收盘后多久能取到；
@@ -168,7 +171,7 @@ run：`rules-mc-{live,grulive,grujq}-microcap_model-live200k-from2020`（`rule_s
   收益差 2020 年以后 t 2.1、2022 年以后 t 1.6，后者还不显著；7 年里有 3 年不如 LightGBM（2020、2022、2024）。
   它和 LightGBM 日收益相关 0.96，持股市值也差不多，所以提升主要来自在相近的小盘股里挑得更准。
 - 和实盘合并版同样佣金比（第 3 节）：加 GRU 的版本 Rank IC 显著更高，收益也更高，但收益差 t 值不到 2，2022 年以后 0.6 到 1.0。
-- 还没进实盘。最大的问题是 PTrade 收盘后能不能及时取到当天全主板的 1 分钟线（第 4 节），要先在研究模块跑 `probe_minutes.py`。
+- 2026-12-30 起进了实盘（和 jq240 + paper_alpha 各半，`trading/ptrade/README.md` 最后一节）。当天全主板的 1 分钟线收盘后用交易模块的 `get_history(include=True)` 取，约 11 到 17 秒；`get_price` 要到第二天才给。
   微盘池里的结果见第 3b 节，结论相同。
 
 ## 6. 怎么重跑
