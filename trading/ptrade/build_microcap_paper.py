@@ -43,6 +43,12 @@ PARITY_POOL = ROOT / "tests" / "data" / "microcap_pool1000_20261208.txt"
 # The user's choice of 2026-12-23: this version picks from the 1000 smallest tradable stocks (backtest
 # poolsize-pool1-gru_paper-1000); the strategy that runs now keeps microcap_live.py's 300.
 POOL_SIZE = 1000
+# Limits of the start-up self-check, instead of self_check.py's. PTrade's minute bars are not Tushare's: the opening
+# auction is inside the 09:31 bar and Shenzhen's bars end slightly earlier. Tushare bars changed that way gave, on the
+# 64 days from 2026-09-02 to 12-08, 40 to 49 of the top 50 in common and a rank correlation in the pool of at least
+# 0.979, with no measurable loss of Rank IC. Bars labelled a minute off, the mistake to catch, gave 0.954 to 0.959.
+SELF_CHECK_LIMITS = (("SELF_CHECK_TOP = 0.90", "SELF_CHECK_TOP = 0.76"),
+                     ("SELF_CHECK_CORR = 0.95", "SELF_CHECK_CORR = 0.97"))
 FACTORS = tuple(f"ppr_{ordinal:03d}" for ordinal in range(1, 35))
 # The research definitions the strategy runs unchanged.
 RESEARCH = (
@@ -230,6 +236,10 @@ def build_live(paper_path: Path = PAPER_MODEL, gru_path: Path = gru_build.GRU_MO
         *blend.self_check_parts(blend_reference(), PARITY_POOL, gru_build.PARITY_DAY, models(paper_path, gru_path)),
     ])
     source = _finish(parts, jq.PTRADE_LIVE_BANNED)
+    for old, new in SELF_CHECK_LIMITS:
+        if source.count(f"\n{old} ") != 1:
+            raise ValueError(f"self_check.py must set {old} exactly once")
+        source = source.replace(f"\n{old} ", f"\n{new} ")
     if "\ndef log(" in source or "\nlog = " in source:
         raise ValueError("the live strategy must not replace PTrade's log object")
     return source
