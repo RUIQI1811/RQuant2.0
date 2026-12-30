@@ -19,6 +19,8 @@
 | 实盘策略源码、构建脚本、模型、生成文件（`LIVE_DRY_RUN = True`） | `trading/ptrade/`、`trading/qmt/` |
 | 研究说明、结论、操作步骤 | `docs/<主题>.md`；过时的移到 `docs/archive/` |
 | 项目进度 | `docs/PROJECT_STATUS.md` |
+| 给 agent 的规则 | 只有根目录 `AGENTS.md`；`CLAUDE.md` 只引用它 |
+| 项目介绍 | `README.md`（中文）和 `README.en.md`（英文），两份一起改 |
 
 ## 2. 不进 git 的（已在 `.gitignore`）
 

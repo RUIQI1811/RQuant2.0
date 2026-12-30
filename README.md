@@ -1,942 +1,129 @@
 # RQuant
 
-RQuant 是一个个人、非商业用途的 A 股日频量化研究框架，使用：
+中文 | [English](README.en.md)
 
-- Tushare 作为唯一市场数据源；
-- Qlib 管理数据集、模型、实验记录和组合回测；
-- KunQuant 编译并计算全部十二个公式因子集；oap_jq_cnc 从已构建的源因子集选列。
+RQuant 是一个个人、非商业用途的 A 股日频量化研究框架。它从 Tushare 取数据，计算因子，按年滚动训练模型，
+再用带 A 股交易约束的多头回测检验结果。
 
-完整工作流概览
+| 部分 | 用什么 |
+| --- | --- |
+| 市场数据 | Tushare，唯一的数据源 |
+| 数据集、模型、实验记录、回测 | [Qlib](https://github.com/microsoft/qlib) 0.9.7 |
+| 因子计算 | [KunQuant](https://github.com/Menooker/KunQuant) 0.1.11，把公式编译成 C++ |
+| 默认模型 | LightGBM；另有 DoubleEnsemble 和 Qlib 的 PyTorch 模型 |
 
-一次完整研究按以下顺序执行：
+项目现在做到哪里、有哪些回测结论，见 [项目进度](docs/PROJECT_STATUS.md)。
+
+## 流程
 
 ```text
-创建本地环境
-  → 检查依赖与 Tushare 权限
-  → 同步原始数据
-  → 构建标准化数据和 Qlib provider
-  → 构建并验证因子
-  → 执行逐年滚动训练与样本外预测
-  → 运行受约束的多头组合回测
-  → 生成研究报告并审查运行产物
+rquant doctor                       检查环境和 Tushare 权限
+  → rquant data sync                同步原始数据
+  → rquant data build-qlib          构建标准日线、参考数据和 Qlib provider
+  → rquant factors build / validate 构建并验证因子
+  → rquant walk-forward             逐年滚动训练，生成样本外预测
+  → rquant report                   组合回测和报告
 ```
 
-对应命令如下。第一次使用时不要一次性全部执行，请按本文各步骤检查上一步产物后再继续：
+主流程命令都把参数、配置、输入指纹和状态写进 `runs/<命令>/<run-id>/run.json`。`status` 为 `complete` 才算成功。
 
-```bash
-rquant doctor
-rquant data sync --through 2026-08-04
-rquant data build-qlib
-rquant factors build --factor-set qlib_alpha158
-rquant factors build --factor-set wq_alpha101
-rquant factors build --factor-set gtja191
-rquant data sync-fundamentals --through 2026-08-04   # china_chars、jq240、oap、barra_cne6、jkp153 需要
-rquant data build-reference
-rquant factors build --factor-set china_chars
-rquant factors build --factor-set size_value_china    # 只需 build-reference，不需要财报
-rquant factors build --factor-set jq240
-rquant factors build --factor-set oap
-rquant factors build --factor-set barra_cne6
-rquant factors build --factor-set tushare_tech        # 只用 OHLCV
-rquant factors build --factor-set jkp153
-rquant --universe main data sync-minutes --through 2026-08-04   # hf_min 需要，Tushare 分钟权限
-rquant data build-minute-daily
-rquant --universe main factors build --factor-set hf_min
-rquant data sync-alt --through 2026-08-04              # alt_flow 需要
-rquant --universe main factors build --factor-set alt_flow
-rquant data sync-events --through 2026-08-04           # event_alpha 需要
-rquant --universe main factors build --factor-set event_alpha
-rquant --universe main data sync-oap-extra --through 2026-08-04   # oap_extra 需要，另需 sync-alt 和 sync-events
-rquant --universe main factors build --factor-set oap_extra
-rquant data build-half-hour-daily                     # rdagent_screen 需要，另需 sync-alt
-rquant --universe main factors build --factor-set rdagent_screen
-rquant factors evaluate --factor-set qlib_alpha158 \
-  --horizon 1d --start 2010-01-01 --end 2026-08-04
-  
-rquant walk-forward --model lgb --horizon 1d --factor-set jq240 \
-  --first-year 2015 --last-year 2026 --through 2026-08-04
-  
-rquant report RUN_ID
-```
+## 安装
 
-数据同步、Qlib 构建、全量因子计算、滚动训练和回测都可能耗时较长。运行前应确认参数、剩余磁盘空间和输出位置。
-
-## 1. 环境要求
-
-需要：
-
-- macOS 或兼容的类 Unix 环境；Windows 亦可运行（编译器见下一条）；
-- Conda；
-- Python 3.11；
-- `clang++`（Windows 上为 MSVC `cl.exe`，即 Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载）；
-- 可用的 Tushare token，以及本项目所需接口权限。
-
-项目只使用名为 `rquant` 的 Conda 环境，不要复用 `base`、`stocktrade`、旧版 RQuant 或其他项目的环境。
-
-在项目根目录创建环境：
+需要 Python 3.11、Conda、C++ 编译器和 Tushare token。编译器在 macOS 和 Linux 上是 `clang++`，在 Windows 上是
+Visual Studio Build Tools 的 `cl.exe`。
 
 ```bash
 conda env create --name rquant --file environment.yml
 conda activate rquant
-```
-
-`environment.yml` 负责安装 Python、pip 和 Apple Silicon 所需的 OpenMP；直接 Python 依赖及版本范围由
-`pyproject.toml` 管理。
-
-如果 `environment.yml` 已更新，使用以下命令更新现有环境：
-
-```bash
-conda env update --name rquant --file environment.yml --prune
-conda activate rquant
-```
-
-确认解释器和可编辑安装确实来自当前工作区：
-
-```bash
-python --version
-python -c "import os, sys, rquant; print(os.environ.get('CONDA_DEFAULT_ENV')); print(sys.executable); print(rquant.__file__)"
-```
-
-预期结果：
-
-- Python 版本为 3.11；
-- `CONDA_DEFAULT_ENV` 为 `rquant`；
-- `sys.executable` 位于 Conda 的 `rquant` 环境中；
-- `rquant.__file__` 位于当前项目的 `src/rquant/`。
-
-## 2. 配置 Tushare
-
-token 只放在环境变量中，不要写入源码、YAML、日志或提交记录：
-
-```bash
 export TUSHARE_TOKEN='你的 token'
-```
-
-执行系统检查：
-
-```bash
 rquant doctor
 ```
 
-`doctor` 会检查：
+`export` 是 bash 的写法。在 PowerShell 里用 `$env:TUSHARE_TOKEN = '你的 token'`。
+token 只放在环境变量里，不要写进源码、配置或日志。
 
-- Python 是否为 3.11；
-- `pyqlib==0.9.7`、`KunQuant==0.1.11`、`tushare==1.4.29`、`TA-Lib==0.8.2`；
-- NumPy、Pandas、PyArrow、LightGBM 等依赖能否导入；
-- KunQuant 所用的 C++ 编译器（macOS 为 `clang++`，Windows 为 `cl.exe`）；
-- Tushare token；
-- 1936 个当前可构建因子的固定目录（Alpha158、Alpha101、GTJA191、Alpha360、china_chars、size_value_china、talib、jq240、oap、
-  barra_cne6、tushare_tech、jkp153、hf_min、rdagent_v1、rdagent_v2、alt_flow、event_alpha、paper_alpha、rdagent_v5、rdagent_screen、paper_alpha2、oap_extra、oap_analyst）；
-- 默认配置和本地数据清单；
-- Tushare 所需接口的实际访问权限。
+## 跑一遍默认流程
 
-只想跳过联网权限探测时可以执行：
+下面用默认股票池（沪深主板）和默认因子集 `jq240`。全量同步、构建和训练都要很久，每步完成后先确认 `run.json` 再往下走。
 
 ```bash
-rquant doctor --skip-permission-check
-```
-
-该选项只跳过接口探测，`TUSHARE_TOKEN` 本身仍是必需检查项。`doctor` 返回 `status: ok` 后再开始数据同步。
-
-## 3. 检查默认配置
-
-默认配置位于 `config/default.yaml`。重要参数包括：
-
-| 配置                               |         默认值 | 含义                         |
-| ---------------------------------- | -------------: | ---------------------------- |
-| `data.formal_start`              | `2010-01-01` | 正式研究起点                 |
-| `data.warmup_trading_days`       |        `300` | 正式研究前预热交易日数       |
-| `data.through`                   |         `null` | `data sync` 与 `walk-forward` 未传 `--through` 时使用的截止日 |
-| `data.universe`                  |       `main` | 研究股票池：`main`（沪深主板，见下文）、`csi300`（历史时点沪深 300）、`sh_main`（沪市主板）、`a_share`（主板加创业板、科创板）或 `all` |
-| `data.max_requests_per_minute`   |        `190` | 所有请求及重试共享的分钟限速 |
-| `data.sync_workers`              |          `8` | 逐日分区并发请求线程数，用于掩盖网络延迟；总速率仍受上面的限速约束 |
-| `data.fundamentals_start_year`   |       `2004` | `data sync-fundamentals` 抓取财报的最早公告年份 |
-| `data.fundamentals_window_years` |          `6` | 财报按公告日分窗抓取的年数；已结束的窗口会缓存复用 |
-| `factors.factor_set`             |      `jq240` | 默认因子集                   |
-| `factors.workers`                |          `4` | KunQuant 执行线程数          |
-| `factors.graph_outputs`          |         `20` | 每个 KunQuant 图最多编译的因子数；每个中间结果都要一块“日期 × 股票”的缓冲区，分图计算可大幅降低内存，结果逐位不变；只作用于严格浮点的因子集（qlib_alpha158/360、wq_alpha101 始终一张图）；`0` 表示整个因子集一张图 |
-| `workflow.train_years`           |          `3` | 每个预测年使用的历史训练年数 |
-| `workflow.validation_months`     |          `6` | 训练窗口最后几个月用于选择迭代数 |
-| `workflow.first_prediction_year` |       `2015` | 第一个样本外预测年（结论主要看 2020 年以后） |
-| `backtest.initial_capital`       |    `1000000` | 初始资金，人民币             |
-| `backtest.topk`                  |         `50` | 目标持股数量                 |
-| `backtest.n_drop`                |          `5` | 每次调仓最多换出数量；等于 `topk` 时全量调整到最新前 `topk` 名 |
-| `backtest.rebalance_days`        |          `1` | 每隔多少个交易日调仓一次（从第一个预测日起算），其余交易日不下单 |
-| `backtest.impact_cost`           |        `0.0` | Qlib 二次冲击成本系数，按成交额占当日成交额比例的平方计费 |
-| `backtest.impact_coefficient`    |        `0.0` | 平方根冲击成本系数 Y：单边 Y × 20 日波动率 × √(成交额 ÷ 20 日日均成交额)，文献量级约 1 |
-
-如需使用其他配置文件，所有命令都可以在主命令前指定：
-
-```bash
-rquant --config config/你的配置.yaml doctor
-```
-
-运行时会把完整配置及其指纹写入 stdout 返回的 `run_directory/run.json`，因此不要依赖未记录的临时参数。
-
-## 4. 同步原始数据
-
-指定一个包含式截止日期：
-
-```bash
-rquant data sync --through 2026-08-04
-```
-
-同步过程具有以下行为：
-
-- 为 2010 年正式研究期自动准备 300 个交易日的预热历史；
-- 获取全 A 股日线及所需参考数据，同时保留历史时点沪深 300 成分信息；
-- 按 `through` 日期逐只留存全部股票的历史名称（`namechange`，用于逐日判断 ST）。全市场一次性分页查询的排序不稳定、会漏行，
-  所以每只股票单独请求，约 6000 次，按默认限流约 30 分钟；
-- 按 `through` 日期留存申万行业快照，分页获取历史已失效记录（`is_new=N`）和当前有效记录（`is_new=Y`）；标准数据只使用最新完整快照，以保持行业时点覆盖并避免当前记录被永久缓存；
-- 每个分区都带有内容哈希和清单；
-- 已完成且哈希有效的分区会作为缓存复用；
-- 损坏或不完整的分区会重新获取；
-- 开市日的 `daily`、`adj_factor`、`daily_basic`、`stk_limit` 必须返回数据；若返回空表（通常是当日数据尚未发布），同步会报错且不缓存该分区，稍后用相同参数重跑即可；旧版本缓存的空分区会自动重新获取；
-- 停牌不单独拉取接口：停牌日在 Tushare 日线中没有记录，Qlib provider 中对应为 NaN 行情，回测视为不可交易；
-- 所有请求和重试共同遵守每 60 秒 190 次的默认滑动窗口限制；
-- 分区进度、缓存命中数和新获取数显示在 stderr；最终 JSON 结果输出到 stdout。
-
-非交互任务可关闭进度条：
-
-```bash
-rquant data sync --through 2026-08-04 --no-progress
-```
-
-只有明确需要重新获取所有已验证分区时才使用：
-
-```bash
-rquant data sync --through 2026-08-04 --force
-```
-
-同步完成后检查：
-
-```bash
-python -m json.tool data/raw/sync_manifest.json
-ls -td runs/data/* | head
-```
-
-必须确认：
-
-- `data/raw/sync_manifest.json` 的 `status` 为 `complete`；
-- `through` 等于期望的截止日期；
-- `artifacts = cached_artifacts + fetched_artifacts`；
-- 对应 `runs/data/<run-id>/run.json` 的 `status` 为 `complete`。
-
-原始分区位于 `data/raw/<endpoint>/...`。不要手工修改这些文件；需要修复时应重新执行正式同步流程。
-
-## 5. 构建标准化数据与 Qlib provider
-
-原始同步清单完成后执行：
-
-```bash
+rquant data sync --through 2026-12-08
 rquant data build-qlib
-```
-
-该命令依次完成三项工作：
-
-1. 将不可变 Tushare 分区转换为 `data/canonical/` 下的标准日线契约；
-2. 在 `data/canonical/reference/` 下构建扩展参考数据（见下文“参考数据”）；
-3. 从标准数据构建 `data/qlib/` 下的 Qlib provider。
-
-标准数据会处理：
-
-- Tushare 成交量从“手”转换为“股”；
-- 成交额从“千元”转换为“元”；
-- 以同口径成交额除以成交量计算 VWAP；
-- 原始价格、复权价格、成交量与复权因子；
-- 停牌缺口、开盘涨跌停限制；
-- 历史时点沪深 300 成分；
-- 历史时点 ST 状态（`is_st`，没有 `namechange` 历史时为空）与上市交易日数（`listed_days`）；
-- 历史时点行业分类和市值。
-
-如果 Tushare 返回的 OHLC 违反 `low <= open/close <= high`，属于当日历史沪深 300
-成分的记录会使构建硬失败；研究股票池之外的异常记录会从标准数据中隔离，原始值和原因保存在
-`data/canonical/quality/ohlc_exclusions.parquet`，数量和指纹记录在标准数据清单的 `quality` 字段中。
-
-构建完成后检查：
-
-```bash
-python -m json.tool data/canonical/manifest.json
-python -m json.tool data/qlib/manifest.json
-```
-
-两个清单都必须满足：
-
-- `status` 为 `complete`；
-- 标准数据的 `raw_fingerprint` 与原始同步结果一致；
-- Qlib 的 `canonical_fingerprint` 与标准数据一致；
-- 起止日期、行数、证券数量和字段符合预期。
-
-### 参考数据与财务报表
-
-`data/canonical/reference/` 中除沪深 300 日线、行业和成分快照外，还有供 `china_chars` 使用的扩展参考数据。
-它们不进入标准日线列，也不改变标准数据指纹，所以构建它们不会让已有因子库过期：
-
-- `daily_basic/year=YYYY/data.parquet`：全 A 股的换手率、流通/总市值、估值和未复权收盘价，以及
-  `turnover_total`（成交股数 / 总股本）；
-- `market_factors.parquet`：全 A 股（不含北交所、上市不足 30 天的新股）按前一日流通市值加权的市场收益，以及每月初按
-  前一日总市值与 1/PB 分组的 Fama-French 2x3 SMB、HML 日收益；
-- `ch4_factors.parquet`：Liu-Stambaugh-Yuan（2019）CH-3/CH-4 日收益 `mkt`、`smb`、`vmg`、`pmo`、`smb4`，
-  口径见下文“Size and Value in China 因子集 size_value_china”；
-- `fundamentals.parquet`：利润表、资产负债表、现金流量表合并报表的首次披露值，每只股票每个报告期一行，
-  `ann_date` 为三张表都已公告的日期；
-- `manifest.json`：上述文件的哈希、所依据的原始同步指纹和财报同步指纹。
-
-### 研究股票池
-
-| 股票池   | 每个交易日的成员 |
-| -------- | ---------------- |
-| `csi300` | 当日可知的沪深 300 成分股 |
-| `main`   | 沪市 60 开头、深市 00 开头的主板 A 股（含原中小板 002/003），剔除创业板 30、科创板 68、北交所和 B 股；当日名称为 ST、\*ST 或“退”（退市整理）的股票，以及上市后前 60 个交易日的次新股，当日也不在池内 |
-| `sh_main` | `main` 中只保留沪市 60 开头的股票，ST 与次新股剔除规则相同 |
-| `a_share` | `main` 加上创业板 30 开头和科创板 68 开头的股票（需要另外开通交易权限），ST 与次新股剔除规则相同；不含北交所和 B 股。财报要先用 `--universe a_share` 同步 |
-| `all`    | 全部 A 股 |
-
-ST 状态按 Tushare `namechange` 的历史名称逐日判断（生效日即 `start_date`），上市天数按交易日历从 `list_date` 起数。
-规则定义在 `src/rquant/universe.py`。股票池逐日决定因子库发布哪些行，因此只影响训练样本与可买入的股票；
-时间序列指标仍使用每只股票进池前的历史。
-
-除 `csi300` 外，每个股票池的因子库写在各自目录（`main` 为 `data/factors-main/`，`sh_main` 为 `data/factors-sh_main/`），与沪深 300 的
-`data/factors/` 并存。临时切换股票池用全局参数 `--universe`，它覆盖 `data.universe`：
-
-```bash
-rquant --universe main factors build --factor-set qlib_alpha158
-rquant --universe main walk-forward --model lgb --horizon 1d --factor-set qlib_alpha158 --through 2026-10-23
-rquant report RUN_ID   # 自动按该滚动训练的股票池回测
-```
-
-`walk-forward` 会检查因子库的股票池与当前股票池一致；`report` 从滚动训练清单读取股票池，与配置无关。
-`--model lgb` 的每个窗口只在内存里保留一份面板：处理器直接改写加载好的 float32 块，验证与测试行先复制出来，
-训练行原地挪到缓冲区前部交给 LightGBM（列主序，免复制），分箱后即释放面板（`src/rquant/workflow/lgb_window.py`）。
-得到的树和预测与经 Qlib `DataHandlerLP`/`DatasetH`/`LGBModel` 的原流程逐位相同（`tests/test_models.py`）。合成的 300 列
-四年窗口上峰值从 6.1 GB 降到 3.1 GB；剩下的峰值在分箱那一刻：面板、验证与测试副本，加上 LightGBM 为确定分箱抽样的
-20 万行（672 列时约 1.6 GB，用完即释放）。sh_main 上 672 列的最大窗口一份面板约 4.2 GB；每个窗口各阶段的进程内存
-写在日志里（`rquant.workflow.lgb_window`，需要 psutil）。标签由 Qlib 的多进程池计算（Windows 上 5 个子进程合计约 6.3 GB），
-因此先算标签、再分配面板，两者不会同时占用内存。`double-ensemble` 用同样的省内存加载与处理（`fit_double_ensemble_window`），再把训练、验证、测试段交给 Qlib 的 `DEnsembleModel`，预测与经 `DatasetH` 的原流程逐位相同。
-`main` 与 `sh_main` 需要 ST 历史：在此功能之前同步的数据须再执行一次 `rquant data sync`（只新增逐只的 `namechange`）与
-`rquant data build-qlib`，否则构建 `main` 因子库会报错提示。业绩基准仍是 `data.benchmark`（默认沪深 300）。
-
-财报需要单独同步（按股票、按公告日窗口请求单股接口，不需要 `*_vip` 批量接口权限）：
-
-```bash
-rquant data sync-fundamentals --through 2026-08-04
+rquant data sync-fundamentals --through 2026-12-08
 rquant data build-reference
-```
-
-`sync-fundamentals` 只抓取股票池可能包含的股票（`csi300` 为全部历史成分，`main` 为全部主板股票，`all` 为全部 A 股），结果清单写在
-`data/raw/fundamentals_manifest.json`，不改动 `data sync` 的清单。已结束的公告日窗口不会再变，再次同步只重抓
-截至 `--through` 的最后一个窗口。某个窗口返回达到 100 行时，Tushare 可能截断了结果，会自动按年拆分重抓。
-`build-reference` 只重建参考数据，要求原始同步与标准数据一致；原始数据变化后应改跑 `build-qlib`。
-
-重建 Qlib provider 时采用临时目录和原子替换；已有 provider 会保存为带时间戳的
-`data/qlib.previous.<时间>/` 备份。确认新 provider 正常后再考虑清理旧备份。
-
-## 6. 查看、构建和验证因子
-
-### 查看固定因子目录
-
-```bash
-rquant factors catalog
-rquant factors catalog --factor-set qlib_alpha158
-rquant factors catalog --factor-set wq_alpha101
-rquant factors catalog --factor-set gtja191
-rquant factors catalog --factor-set qlib_alpha360
-rquant factors catalog --factor-set jq240
-```
-
-导出机器可读目录：
-
-```bash
-rquant factors catalog --factor-set jq240 --format json --output factor_catalog.json
-rquant factors catalog --factor-set jq240 --format csv --output factor_catalog.csv
-```
-
-因子集：
-
-- `qlib_alpha158`：`a158_001` 至 `a158_158`，共 158 列；
-- `wq_alpha101`：`a101_001` 至 `a101_101`，共 101 列；
-- `gtja191`：`gtja_001` 至 `gtja_191`（暂时排除 `gtja_030`），共 190 列；
-- `qlib_alpha360`：`a360_001` 至 `a360_360`，共 360 列；它是 Qlib Alpha360 的六组归一化
-  OHLC、VWAP 与成交量字段各取 60 个滞后期，而非 360 条手工设计的独立信号；
-- `china_chars`：`cnc_001` 至 `cnc_109`，共 109 列中国 A 股股票特征（流动性、风险、动量、盈利、价值、投资等），
-  见下文“中国 A 股股票特征 china_chars”；
-- `size_value_china`：`svc_001` 至 `svc_021`，共 21 列，Liu-Stambaugh-Yuan“Size and Value in China”的
-  规模、EP、异常换手率以及 CH-3/CH-4 因子载荷，见下文“Size and Value in China 因子集 size_value_china”；
-- `talib`：`ta_001` 至 `ta_125`，共 125 列，TA-Lib 经典技术指标（64 列）与 K 线形态（61 列），见下文“TA-Lib 因子集 talib”。
-- `oap_jq_cnc`：oap、jq240、china_chars 三个库的 484 个因子按截面秩相关 0.8 去重后剩下的 254 列，同类里按覆盖率留，
-  不用任何收益信息，只用于 `sh_main`，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（见下文“合并去重因子集 oap_jq_cnc”）。
-- `jq240`：`jq_001` 至 `jq_233`，共 233 列，按聚宽因子库公开定义重写的质量、基础科目、情绪、成长、风险、每股、技术、
-  动量与风格因子，见下文“聚宽因子集 jq240”。
-- `oap`：`oap_001` 至 `oap_142`，共 142 列，Open Source Asset Pricing（Chen-Zimmermann）212 个预测信号中能用 Tushare
-  构造的部分，见下文“Open Source Asset Pricing 因子集 oap”。
-- `oap_extra`：`oapx_001` 至 `oapx_009`，共 9 列，补上 `oap` 当时缺数据的 9 个信号（11 年以上季节性、融券余额、回购、流动性 beta、
-  递延收入、公司年龄）；`oap_analyst`：`oapa_001` 至 `oapa_013`，共 13 列，由券商盈利预测和评级算出的 13 个信号。见 `docs/factor-sets.md`。
-- `barra_cne6`：`cne6_001` 至 `cne6_038`，共 38 列，按 MSCI Barra CNE6 公开定义重写的风格描述子（descriptor），
-  见下文“Barra CNE6 因子集 barra_cne6”。
-- `tushare_tech`：`tst_001` 至 `tst_075`，共 75 列，Tushare `stk_factor_pro` 接口的技术指标按通达信公式与 Tushare 参数重算，
-  见下文“Tushare 技术因子集 tushare_tech”。
-- `jkp153`：`jkp_001` 至 `jkp_144`，共 144 列，Jensen-Kelly-Pedersen 153 个全球因子特征中能用 Tushare 构建的部分，
-  见下文“JKP 因子集 jkp153”。
-- `hf_min`：`hfm_001` 至 `hfm_044`，共 44 列，用 Tushare 1 分钟线算出的日内统计量（已实现偏度、尾盘收益、
-  价量相关、聪明钱等）的日频因子；`jq240_hf_min` 是 jq240 加 hf_min 的 277 列并集。见 `docs/factor-sets.md`。
-- `alt_flow`：`altf_001` 至 `altf_018`，共 18 列，资金流（按单笔大小）、融资融券和龙虎榜的常见因子；`jq240_alt_flow` 是
-  jq240 加 alt_flow 的 251 列并集。见 `docs/factor-sets.md`。
-- `event_alpha`：`evta_001` 至 `evta_019`，共 19 列，业绩预告和快报、股东户数、增减持、回购、解禁、大宗交易、龙虎榜机构席位、
-  北向持股、质押等事件因子；`jq240_event_alpha` 是 jq240 加 event_alpha 的 252 列并集。见 `docs/factor-sets.md`。
-- `paper_alpha`：`ppr_001` 至 `ppr_034`，共 34 列，论文和券商研报里在 A 股有实证、其他因子库没有的因子（相邻代码和相关股票的溢出、
-  涨跌停、显著性、分钟线量价）；`jq240_paper_alpha` 是 jq240 加 paper_alpha 的 267 列并集。见 `docs/factor-sets.md`。
-- `paper_alpha2`：`pp2_001` 至 `pp2_023`，共 23 列，2020 年以后中国因子论文的第二批，只用日线（隔夜和日内动量、换手顺序、后悔值、
-  前景理论值、尾部、特征相对自身均值的偏离）；`jq240_paper_alpha2` 是 jq240、paper_alpha 和 paper_alpha2 的 290 列并集，
-  `jq240_paper_alpha2_dedup` 再去掉其中 8 个和旧列秩相关 ≥ 0.80 的列（282 列），
-  `jq240_paper_alpha2_ic` 只留 paper_alpha2 里过了 Rank IC 粗筛的 9 列（276 列）。见 `docs/factor-sets.md`。
-- `rdagent_v5`：`rda5_001` 至 `rda5_003`，共 3 列，RD-Agent 第五轮（按单因子 IC 采纳）的隔夜减日内、分钟涨跌占比和龙虎榜
-  上榜强度；`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。见 `docs/factor-sets.md`。
-- `rdagent_screen`：`rds_001` 至 `rds_066`，共 66 列，RD-Agent 五轮因子按 2015–2021 年单因子 IC 重筛后的固定名单；
-  `jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。见 `docs/factor-sets.md`。
-- `jq240_paper_alpha_hf_min`：jq240、paper_alpha 和 hf_min 的 311 列并集，重测分钟线因子有没有增量。见 `docs/factor-sets.md`。
-- `jq240_oap`：jq240 和 oap 的 375 列并集，检验 Open Source Asset Pricing 因子对 jq240 有没有增量。见 `docs/factor-sets.md`。
-- `jq240_paper_alpha_oap_extra`：jq240、paper_alpha 和 oap_extra 的 276 列并集，检验补充的 9 个 OAP 因子有没有增量。见 `docs/factor-sets.md`。
-
-原先把 Alpha158 与 Alpha101 拼成 259 列的 `combined` 因子集已移除；`runs/` 下用它跑出的历史结果仍保留，
-但当前代码不再构建或读取 `data/factors/combined`。
-
-固定目录保留来源名称、公式标识、序号、最大回看期和实现方式，但模型特征只暴露规范列名。
-
-### 因子库代码结构
-
-所有可研究的因子公式由 RQuant 自己维护。Alpha158、Alpha101、Alpha360、GTJA191、china_chars、
-size_value_china、talib、jq240 与 oap 全部使用 KunQuant 后端；它们共用目录、清单、年度 Parquet、验证器和下游加载契约。
-原 Pandas 实现保留在 `tests/panel_reference/` 中作为独立数值对照。Python 负责读取、排列数据和按公告日发布财报结果；
-财报公式在季度图中计算，日频公式在交易日图中计算，缺失的窗口、递推、回归和行业截面能力由 C++ 扩展算子提供：
-
-```text
-src/rquant/factors/
-├── extensions/
-│   ├── kunquant.py                      # KunQuant 缺失能力的最小扩展与适配
-│   ├── kunquant_panel.py                # 与 Pandas 面板语义一致的窗口、递归和逐股 C++ 算子
-│   ├── kunquant_jq240.py                # jq240 的停牌窗口与截面运算
-│   ├── kunquant_oap.py                  # oap 的季度、月度和行业截面运算
-│   ├── kunquant_oap_regression.py       # oap 奇异回归窗口的伪逆回退
-│   ├── kunquant_oap_extra.py            # oap_extra 的全市场序列和滚动回归残差
-│   └── ta_lib/ta_lib.hpp                # 编译到 KunQuant 图中的 TA-Lib C 函数
-├── panel_operators.py                   # 独立数值参考及研究流程使用的 Pandas 算子
-├── statements.py                        # 首次披露财报季度网格与公告日对齐
-├── catalog.py                           # 动态目录、稳定命名和实现指纹
-├── engine.py                            # 后端选择、执行和标准分区写入
-├── selection.py                         # 按年度稳定性、覆盖率与相关性筛选因子
-└── libraries/
-    ├── base.py                          # 因子库接口与输入字段契约
-    ├── registry.py                      # 因子库及组合因子集注册表
-    ├── alpha158.py                      # 158 条本地 Alpha158 公式
-    ├── alpha101.py                      # 101 条本地 Alpha101 公式
-    ├── alpha360.py                      # 6 个归一化字段各 60 个滞后期的 Alpha360 图
-    ├── gtja191.py                       # 190 条 GTJA191 KunQuant 公式与语义说明
-    ├── oap_jq_cnc.py                    # oap_jq_cnc（oap、jq240、china_chars 只去重，按覆盖率）的锁定成员
-    ├── china_chars.py                   # 109 个日频 point-in-time 中国 A 股股票特征
-    ├── size_value_china.py              # 21 个 CH-3/CH-4 特征与因子载荷
-    ├── talib_indicators.py              # 125 个 TA-Lib 技术指标与 K 线形态
-    ├── jq240.py                         # 233 个按聚宽因子库定义重写的日频因子
-    ├── oap.py                           # 142 个按 Open Source Asset Pricing 定义重写的日频信号
-    ├── oap_extra.py                     # oap 缺数据的 9 个信号，另有两个补充库共用的部分
-    ├── oap_analyst.py                   # oap 缺的 13 个分析师预测和评级信号
-    ├── barra_cne6.py                    # 38 个 Barra CNE6 风格描述子
-    ├── tushare_tech.py                  # 75 个 Tushare stk_factor_pro 技术指标
-    ├── jkp153.py                        # 144 个 JKP 全球因子特征的日频版本
-    ├── hf_min.py                        # 44 个由 1 分钟线日内统计量构成的日频因子
-    ├── jq240_hf_min.py                  # jq240 与 hf_min 的并集
-    ├── alt_flow.py                      # 18 个资金流、融资融券、龙虎榜因子
-    ├── jq240_alt_flow.py                # jq240 与 alt_flow 的并集
-    ├── event_alpha.py                   # 19 个业绩预告、股东和公司事件、北向因子
-    ├── jq240_event_alpha.py             # jq240 与 event_alpha 的并集
-    ├── paper_alpha.py                   # 34 个有 A 股实证的论文和研报因子
-    ├── jq240_paper_alpha.py             # jq240 与 paper_alpha 的并集
-    ├── paper_alpha2.py                  # 23 个 2020 年以后中国论文的日线因子
-    ├── jq240_paper_alpha2.py            # jq240、paper_alpha 与 paper_alpha2 的并集
-    ├── jq240_paper_alpha2_dedup.py      # 同上，去掉 8 个和旧列重复的列
-    ├── jq240_paper_alpha2_ic.py         # 同上，paper_alpha2 只留过了 Rank IC 粗筛的 9 列
-    ├── rdagent_screen.py                # RD-Agent 五轮重筛后的 66 个因子
-    ├── jq240_rdagent_screen.py          # jq240 与 rdagent_screen 的并集
-    ├── jq240_paper_alpha_hf_min.py      # jq240、paper_alpha 与 hf_min 的并集
-    ├── jq240_oap.py                     # jq240 与 oap 的并集
-    ├── jq240_paper_alpha_oap_extra.py   # jq240、paper_alpha 与 oap_extra 的并集
-    └── custom.py                        # 自定义小型因子库构造器
-```
-
-Alpha158、Alpha101 与 Alpha360 的公式定义均保存在 RQuant 源码中，不从
-`KunQuant.predefined.Alpha158/Alpha101` 导入。KunQuant 仅提供算子、图优化、C++ 代码生成和运行时；公式变更会
-进入 RQuant 的实现指纹。Alpha158 与 Alpha101 的迁入公式基于 KunQuant 0.1.11 的 Apache-2.0 源码；
-Alpha360 的迁入公式基于 Qlib 0.9.7 的 MIT 源码。两项来源与许可证文件路径均见
-`THIRD_PARTY_NOTICES.md`。
-
-因子公式优先直接组合 KunQuant 公共算子。只有 KunQuant 0.1.11 无法表达的能力才放入
-`extensions/`；扩展覆盖行业截面、窗口、递推和逐股 C++ 计算，不复制
-`OpBase`、优化 pass、代码生成器或运行时。
-
-### 添加自己的因子库
-
-迁移会改变各因子集的实现指纹，旧因子库需要按正式构建命令重建，再重建依赖它们的 oap_jq_cnc。
-截断数据的数值对照测试使用临时目录，不替换已有因子库；完整历史数据上的性能和结果须另行验证。
-
-在 `src/rquant/factors/libraries/` 中新建独立模块。小型因子库可直接使用 `CustomFactorLibrary`：
-
-```python
-from rquant.factors.libraries.custom import CustomFactor, CustomFactorLibrary
-
-
-def price_spread(inputs):
-    return inputs["close"] - inputs["open"]
-
-
-LIBRARY = CustomFactorLibrary(
-    family="custom_price",
-    required_inputs=("open", "close"),
-    factors=(
-        CustomFactor(
-            canonical_name="custom_price_001",
-            source_name="price_spread",
-            formula="close - open",
-            max_lookback=1,
-            builder=price_spread,
-        ),
-    ),
-)
-```
-
-然后只在 `libraries/registry.py` 的 `_default_registry()` 中导入并注册：
-
-```python
-from rquant.factors.libraries.my_factors import LIBRARY
-
-registry.register_library(LIBRARY)
-```
-
-注册后，因子库名称会自动成为 CLI 可选的 `--factor-set`，无需修改 `engine.py`、CLI 参数列表、数据加载器
-或因子列前缀校验。如需把多个库组合成一个稳定因子集，再调用：
-
-```python
-registry.register_factor_set("research_v1", ("qlib_alpha158", "wq_alpha101", "custom_price"))
-```
-
-每个新库至少要补充：目录名称和顺序测试、小型数值基准测试、对应后端的执行测试，以及缺失输入测试。
-
-### 构建因子
-
-Alpha360 是独立的因子集；先检查目录，再在明确需要新产物且已确认磁盘空间、无并发写入者后构建：
-
-```bash
-rquant factors catalog --factor-set qlib_alpha360
-rquant factors build --factor-set qlib_alpha360
-rquant factors validate --factor-set qlib_alpha360
-```
-
-完整构建会在完成 staging 后原子替换整个 `data/factors/qlib_alpha360/` 目录，而不是向既有年度分区追加；本文
-不执行该构建。
-
-如需进行限定日期的诊断构建，可以指定：
-
-```bash
-rquant factors build --factor-set qlib_alpha158 --start 2020-01-01 --end 2020-12-31
-```
-
-因子在股票池成员的全部历史行情上计算（包括入选沪深 300 之前和调出之后的日子），因此新进成分股在入选当天就有
-完整的滚动窗口与滞后特征；写盘时只保留当日属于股票池的行。
-
-因子结果按年份写入：
-
-```text
-data/factors/qlib_alpha158/year=YYYY/factors.parquet
-data/factors/qlib_alpha158/manifest.json
-```
-
-限定日期构建不能代替完整研究所需的全历史因子。开始滚动训练前，要确认因子清单覆盖所有训练、验证、测试和标签所需日期。
-
-### 各因子集的说明
-
-GTJA191、oap_jq_cnc、china_chars、size_value_china、talib、jq240、oap、barra_cne6、tushare_tech、jkp153、hf_min、alt_flow、event_alpha、rdagent_screen
-各自的来源、所需数据、构建命令和结果见 `docs/factor-sets.md`。
-
-### 验证因子
-
-```bash
+rquant factors build --factor-set jq240
 rquant factors validate --factor-set jq240
-python -m json.tool data/factors/jq240/manifest.json
+rquant walk-forward --model lgb --horizon 1d --factor-set jq240 --first-year 2015 --through 2026-12-08
+rquant report RUN_ID --topk 50 --n-drop 5 --rebalance-days 1
 ```
 
-验证会检查所有分区的因子列是否完整、无重复、顺序固定，并拒绝暴露上游原始列名。清单中的
-`canonical_fingerprint`、`catalog_fingerprint` 和 `compilation_fingerprint` 应与当前输入和实现一致。
+`RUN_ID` 是 `walk-forward` 输出的 `run_id`。`factors build` 会替换整个同名因子库，`report` 会覆盖该 run 已有的回测结果。
+参数、其他因子集要多跑的数据命令和排错见 [使用手册](docs/user-guide.md)。
 
-### 评估因子有效性
+## 默认研究口径
 
-验证通过后，可以在历史时点可知的沪深 300 股票池内批量评估单因子：
+| 项 | 默认值 |
+| --- | --- |
+| 股票池 | 沪深主板（60、000、001、002、003 开头），逐日剔除 ST 和上市不满 60 个交易日的股票 |
+| 标签 | 下一开盘到再下一开盘的收益 |
+| 滚动训练 | 用前 3 个完整自然年训练，预测下一年，从 2015 年开始；结论主要看 2020 年以后 |
+| 组合 | 等权持有 50 只，每天最多换 5 只 |
+| 成交 | 下一开盘成交，买入按 100 股整数，T+1，处理停牌和涨跌停 |
+| 费用 | 佣金、最低佣金和印花税；冲击成本默认为 0 |
+
+默认值在 [`config/default.yaml`](config/default.yaml)。股票池、行业、ST 和财报都只用当时已知的信息。
+
+## 因子集
+
+所有公式因子都用 KunQuant 实现，包括 Alpha158、Alpha101、国泰君安 191、Barra CNE6 风格描述子、Open Source Asset Pricing、
+分钟线统计和论文因子。名单、列数、来源和回测结果见 [因子集说明](docs/factor-sets.md)。
+要加一组新因子，先读 [接入说明](docs/adding-factor-sets.md)；要判断它有没有用，按 [整组判定](docs/group-test.md)做。
+
+## 目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `src/rquant/` | 产品代码：数据、因子、模型、回测和命令行 |
+| `tests/` | 用小型夹具的测试，不联网 |
+| `config/` | 默认配置 |
+| `scripts/` | 分析已有 run、筛选因子、任务队列 |
+| `trading/` | 粘贴进券商客户端的实盘策略和构建脚本，不属于 `rquant` 包 |
+| `docs/` | 使用手册、因子说明和研究记录 |
+| `data/`、`runs/`、`live/`、`reports/` | 本地数据、运行记录、实盘文件和笔记，不进 git |
+
+## 文档
+
+| 想做什么 | 看哪里 |
+| --- | --- |
+| 按步骤使用命令行 | [使用手册](docs/user-guide.md) |
+| 了解当前状态和结论 | [项目进度](docs/PROJECT_STATUS.md) |
+| 查因子集 | [因子集说明](docs/factor-sets.md) |
+| 用神经网络模型 | [神经网络模型](docs/nn-models.md) |
+| 用 RD-Agent 自动挖因子 | [RD-Agent](docs/rdagent.md) |
+| 排队跑长任务 | [任务队列](docs/job-queue.md) |
+| 决定文件放哪里 | [文件存放规范](docs/file-layout.md) |
+| 了解实盘代码 | [实盘交易代码](trading/README.md) |
+| 用 Claude Code、Codex 等 agent 改这个仓库 | [AGENTS.md](AGENTS.md)，唯一的规则文件 |
+
+除英文版 README 外，文档都是中文。
+
+## 开发
 
 ```bash
-rquant factors evaluate \
-  --factor-set jq240 \
-  --horizon 1d \
-  --start 2010-01-01 \
-  --end 2026-08-03
-```
-
-默认取因子最高和最低各 20% 的股票。多头端超额定义为 `Top 分组收益 - 沪深 300 收益`，
-空头端超额定义为 `沪深 300 收益 - Bottom 分组收益`；正值分别表示高因子组跑赢基准、低因子组跑输基准。
-年度有效性要求该年有至少 20 个可评估交易日、每个所需口袋都有有效样本，且对应一端基准调整后的
-等权口袋年度收益为正。
-IC、Rank IC、ICIR 和 Rank ICIR 同时保留为诊断，但不单独决定年度有效性。`1d` 标签为下一交易日
-开盘到再下一交易日开盘的收益，`5d` 标签为下一交易日开盘到第六个交易日开盘的收益，`20d` 标签为
-下一交易日开盘到第 21 个交易日开盘的收益。三个期限都会在每个交易日产生评估结果；`5d` 和 `20d`
-分别使用 5 个和 20 个等资金口袋错峰持有，每天只轮到一个口袋按当日因子排序换仓。每个口袋内部按
-持有期复利不重叠收益，全部口袋的终值再等权合并，避免把重叠窗口当成同一笔资金重复复利。
-
-输出写入该次 `runs/factors-evaluate/<run-id>/`：
-
-```text
-factor_evaluation.json
-factor_daily.parquet
-factor_summary.csv
-annual_effectiveness.csv
-```
-
-`annual_effectiveness.csv` 的 `effective_side` 会标记为 `long`、`short`、`both`、`neither` 或
-`insufficient_data`；`dominant_side` 表示两端均有效时贡献更大的一端。`factor_daily.parquet` 的
-`pocket` 列记录每日轮值口袋，汇总文件中的 `pocket_count` 与 `required_pockets` 用于核对口袋覆盖。
-多空端结果只用于因子诊断，最终交易结论仍以包含 A 股交易约束的 long-only 组合回测为准。
-
-### 用 RD-Agent 自动挖因子
-
-`rquant rdagent export` 把截至挖掘期末（默认 2021-12-31）的沪深 300 历史成分日线导出给微软 RD-Agent 的 `fin_factor`
-循环，并附带把它的回测改成次日开盘口径的准备脚本。RD-Agent 用自己 test 段的结果挑因子，所以挖掘期之后的年份
-只留给 walk-forward 做样本外检验。RD-Agent 只支持 Linux，需要在 WSL2 里单独安装，并准备 LLM API key；完整步骤见
-[docs/rdagent.md](docs/rdagent.md)。
-
-```bash
-rquant rdagent export --mining-end 2021-12-31
-```
-
-## 7. 执行滚动训练与样本外预测
-
-训练前必须确认：
-
-- `data/qlib/manifest.json` 为 `complete`；
-- 所选因子集的 `data/factors/<factor-set>/manifest.json` 为 `complete`；
-- 两者覆盖完整训练区间；
-- 磁盘空间足以保存逐年模型、预测和 MLflow 数据库；
-- 当前没有另一个任务写入相同数据或运行目录。
-
-建议显式指定所有日期，确保结果可复现：
-
-```bash
-rquant walk-forward \
-  --model lgb \
-  --horizon 1d \
-  --factor-set jq240 \
-  --first-year 2013 \
-  --last-year 2026 \
-  --through 2026-08-04
-```
-
-模型、数据集和处理器写在 Qlib `qrun` 格式的 workflow 文件里（`qlib_init` + `task: model / dataset / record`）。
-`--model lgb` / `--model double-ensemble` 是内置文件 `src/rquant/workflow/workflows/lgb.yaml`、`double_ensemble.yaml`
-的简写；换模型或改参数时复制一份改好，用 `--workflow` 传入：
-
-```bash
-rquant walk-forward --workflow my_lgb.yaml --horizon 1d --factor-set jq240 --through 2026-10-21
-```
-
-walk-forward 把文件里的 `task` 当作 Qlib `RollingGen` 的模板：股票池、因子库路径、`--factor-set`、`--horizon`
-由本次运行填入；`CalendarYearRollingGen`（`RollingGen` 子类）按自然年生成每年的任务，用 Qlib `trunc_segments`
-按标签需要的天数截断训练段（1d 截 2 个交易日、5d 截 6 个），并同步移动 handler 的起止日期和 `ZScoreNorm` 的拟合区间；
-Qlib `TrainerR` 逐年训练，每年一个 MLflow recorder（`params.pkl` 和 `SignalRecord` 格式的 `pred.pkl`）；最后用
-`RecorderCollector` + `RollingEnsemble` 合并成 `predictions.parquet`，合并结果另存为 recorder `rolling-ensemble`。
-文件里的 `rolling.refit: true`（lgb 默认开启）表示先在内部切分上早停选轮数，再在整个训练窗口上按该轮数重训。
-`rolling.early_stopping_metric` 决定早停看什么：`loss`（默认，模型自己的目标函数，mse 即 l2）或 `ic`（验证段每天预测分数和
-处理后标签的 Pearson 相关的均值，越大越好），`ic` 只支持省内存路径上的 `LGBModel`。标签的截面标准化可以是
-`CSZScoreNorm`（默认）或 `CSRankNorm`（每天的百分位排名），两者都走省内存路径。`--seed` 覆盖 `workflow.seed`；
-只差种子的几个 run 可以用 `scripts/analysis/blend_runs.py` 平均成一个新 run 再 `report`。
-`rolling.retrain_months`（默认 12）可以改成 1、2、3、4 或 6，每隔这么多个月重训一次，每个窗口用它第一天之前的
-`train_years` 年训练，run 目录里的子目录叫 `year=2013-04`；`rolling.sample_half_life_years` 让训练样本按
-`0.5 ** (年龄 / 半衰期)` 加权（只支持省内存路径上的 `LGBModel`）。jq240 的 LightGBM 调参配置和步骤见 `docs/lgb-tuning.md`。
-
-训练路径：数据集是 RQuant 的 handler（`KunQuantDataLoader` + RQuant 的处理器）且模型是 `LGBModel` 或
-`DEnsembleModel` 时，`TrainerR` 的训练函数走省内存路径（见上文，与 `DatasetH` 逐位相同）；其他模型或处理器走
-Qlib 原生 `DatasetH`，任何 Qlib 模型都能用，但内存占用是面板的好几倍。
-
-同一个文件也能直接用 Qlib 跑单个窗口（项目根目录下，2013 年一年、csi300，走原生 `DatasetH`）：
-
-```bash
-qrun src/rquant/workflow/workflows/lgb.yaml
-```
-
-可选模型：
-
-- `lgb`：LightGBM；
-- `double-ensemble`：Qlib DoubleEnsemble，参数取 Qlib Alpha158 基准配置（3 个子模型、每个 28 轮、学习率 0.2、样本重加权与特征选择都开启）。轮数固定，所以没有调参阶段，每年只拟合一次；特征选择要对每个因子打乱重算一遍预测，因子多、股票池大时明显比 `lgb` 慢，建议先在 csi300 上跑。
-
-### 神经网络时序模型（GRU / ALSTM / HIST / TRA）
-
-`--model gru`、`alstm`、`hist`、`tra` 及其 `-ts`、`-alpha158` 版本走 Qlib 的 PyTorch 模型，需要先 `pip install -e ".[nn]"`。
-模型列表、输入、内存和注意事项见 [docs/nn-models.md](docs/nn-models.md)。
-
-可选预测期限：
-
-- `1d`：下一交易日开盘到再下一交易日开盘的收益；
-- `5d`：下一交易日开盘到第六个交易日开盘的收益，并按每 5 个交易日取一个预测锚点；加 `--predict-every-day` 保留每天的预测。
-
-`--size-neutral-label` 把训练标签换成收益减去当天同市值十分组的平均收益，需要 `data build-reference` 的 `daily_basic`。
-
-每个预测年使用此前 `workflow.train_years`（默认 3）个完整自然年：训练窗口最后 `workflow.validation_months`
-（默认 6）个月用于模型选择，随后在整个训练窗口内重新拟合并预测下一年。最早的预测年为 `data.formal_start`
-所在年份加 `train_years`。未传 `--through` 时使用 `data.through`；两者都没有时命令会报错，不会默认取当天日期。
-训练边界会按预测期限清除 1 或 5 个交易日，避免标签跨越验证或测试边界。
-
-命令完成后会在 stdout 返回 `run_id`。输出目录结构如下：
-
-```text
-runs/walk-forward/<run-id>/
-├── run.json
-├── run.log
-├── mlflow.db                  # TrainerR 的 recorder（逐年 + rolling-ensemble）
-├── mlruns/                    # recorder 的 artifact：params.pkl（模型）、pred.pkl、task
-├── walk_forward.json
-├── predictions.parquet
-├── feature_importance.parquet
-├── year=2013/
-│   ├── feature_importance.parquet
-│   ├── predictions.parquet
-│   └── window.json            # 截断后的各段日期、选定轮数、recorder id
-└── year=.../
-```
-
-MLflow 3 默认拒绝文件存储，所以 recorder 存在 SQLite（`mlflow.db`）里，artifact 指定写到运行目录的 `mlruns/`。
-
-`feature_importance.parquet` 是每年最终模型的因子重要性（`gain`、`split` 和占总 gain 的比例 `gain_share`；DoubleEnsemble
-按子模型权重加总），根目录那份把各年合在一起，`report` 会汇总成表。
-
-检查训练结果：
-
-```bash
-python -m json.tool runs/walk-forward/RUN_ID/run.json
-python -m json.tool runs/walk-forward/RUN_ID/walk_forward.json
-```
-
-必须确认：
-
-- `run.json.status` 为 `complete`；
-- 输入中的 Qlib 与因子指纹符合预期；
-- `walk_forward.json.status` 为 `complete`；
-- 每个目标年份都有 `window.json` 和预测文件，模型在对应 recorder 的 `params.pkl`；
-- 合并后的 `predictions.parquet` 存在，且年度预测不重叠。
-
-如果长任务失败，先查看 `run.json.error` 和 `run.log`，不要未经诊断直接重新训练。
-
-## 8. 运行组合回测并生成报告
-
-使用上一步得到的 `RUN_ID`：
-
-```bash
-rquant report RUN_ID
-```
-
-报告命令优先读取 `runs/walk-forward/RUN_ID/`；如果该目录不存在，会回退读取旧版
-`runs/RUN_ID/`，因此已有滚动训练结果仍可使用。
-
-报告命令按 Qlib 的 record 流程处理该运行的样本外预测：在新的 recorder（`backtest_mlflow/`，每次报告重建）里存入
-`SignalRecord` 格式的 `pred.pkl` 和 `label.pkl`，`SigAnaRecord` 计算 IC，`PortAnaRecord` 执行 A 股约束下的
-long-only 回测并做 `risk_analysis`。策略（`rquant.qlib_ext.strategy.LiquidatingTopkDropoutStrategy` /
-`LiquidatingEnhancedIndexingStrategy`，带调仓间隔和期末清仓）、执行器和交易所都以 Qlib 配置的形式交给
-`PortAnaRecord`。默认是 TopkDropout：
-
-- 初始资金 100 万元；
-- 目标持股 50 只，每 5 个交易日调仓一次：按调仓日的最新预测把持仓换成前 50 名，其余交易日不交易；
-  调仓日未能卖出的持仓（停牌、开盘跌停）保留到下一次调仓；
-- 等权、多头；
-- 信号后的下一可用开盘成交；
-- 买入按 100 股整数单位；
-- T+1；
-- 停牌不可交易；
-- 按方向执行开盘涨停不可买、开盘跌停不可卖；
-- 佣金、最低佣金、印花税和可选的冲击成本（`backtest.impact_cost`、`backtest.impact_coefficient`）来自 `config/default.yaml`；
-- 最后一个可用开盘尝试在相同约束下清仓，无法卖出的证券会明确保留在清单中。
-
-组合参数可以在命令行临时覆盖配置，例如复现旧的每日最多换 5 只：
-
-```bash
-rquant report RUN_ID --n-drop 5 --rebalance-days 1
-```
-
-成交时点的两个实验选项（只用于 `topk-dropout`）：
-
-- `--max-open-gap 0.03`（`backtest.max_open_gap`）：开盘价高于前收盘 3% 以上的股票不买，TopkDropout 改买排名下一只能买的；
-  相当于买单限价前收盘 +3%、开盘后再决定买哪些。
-- `--entry close`（`backtest.entry`）：信号日 t 的信号在 t 日收盘价成交（信号日期提前一个交易日交给 Qlib），
-  收盘涨停不可买、收盘跌停不可卖（收盘价等于最高价或最低价且涨跌幅至少 9.5%，沪市主板）。信号仍用 t 日全天的日线，
-  所以是「14:50 左右打分、尾盘集合竞价买入」的上限。
-
-打分规则的两个实验选项（只用于 `topk-dropout`，见 `docs/score-rules.md`）：
-
-- `--min-score-z 3`（`backtest.min_score_z`）：要买的股票当天分数的截面 z-score 低于 3 就不买，那份钱留作现金。
-- `--exit-rank-pct 0.2`（`backtest.exit_rank_pct`）：除了每天卖最低的 `n_drop` 只，持仓里跌出当天前 20% 的全部卖出并补上。
-- `--strategy score-line --min-score-z 2`：不用 top-K，每天等权满仓持有所有 z-score ≥ 2 的股票，一只都没过就空仓；
-  持仓偏离目标权重一半以上才调整。
-
-### 组合优化（增强指数）
-
-`rquant report RUN_ID --strategy enhanced-indexing` 用 Qlib 的增强指数优化器加风险模型定权重；回测不如 TopkDropout，不用于实盘。参数和用法见 [docs/enhanced-indexing.md](docs/enhanced-indexing.md)。
-
-### 任意时间窗口的指标
-
-`portfolio.parquet` 保存了每日的 `return`、`cost`、`turnover` 和基准 `bench`，因此任意起止日期的指标都可以直接从已有运行切片计算，不需要重新训练或回测：
-
-```bash
-python scripts/analysis/window_metrics.py runs 2019-01-01 2026-10-21 \
-  jq240_5d=20261028T222815Z-b7072fd9 jq240_1d_drop5=20261027T202921Z-41fb3dde-top50-drop5
-```
-
-每个 `标签=目录` 指向 `runs/walk-forward/` 下已经运行过 `report` 的目录，结束日期可以省略。输出按夏普排序，包含年化、夏普、最大回撤、Calmar、累计收益、相对基准的年化超额和信息比率、日均换手和年化成本。每日净收益为 `return - cost`，夏普为日均收益 × 252 / (日收益标准差 × √252)，和报告一样按 252 天折算。
-
-指标的误差范围用 `scripts/analysis/bootstrap_metrics.py` 算，参数相同，第一个 `标签=目录` 是对照：
-
-```bash
-python scripts/analysis/bootstrap_metrics.py runs 2020-01-01 \
-  live=poolsize-pool1-live-300 new=poolsize-pool1-gru_paper-1000
-```
-
-它把每日净收益按连续 20 天一段有放回地重抽 5000 次（各 run 抽同样的日期），输出年化、夏普、最大回撤和最差 5% 日子的平均收益（`cvar5`）的 95% 区间，以及每个 run 减对照的差的区间。差的区间含 0 就是在噪声内。
-
-## 9. 运行清单与状态判断
-
-所有会改变数据或产生研究结果的主流程命令都会创建 `run.json` 和 `run.log`，按命令放在分类目录里：
-`data` 的四个子命令在 `runs/data/`，`factors build`、`factors validate`、`factors evaluate` 分别在
-`runs/factors-build/`、`runs/factors-validate/`、`runs/factors-evaluate/`，`rdagent export` 在 `runs/rdagent-export/`。
-
-```text
-runs/data/<run-id>/run.json
-runs/factors-build/<run-id>/run.json
-runs/factors-validate/<run-id>/run.json
-runs/factors-evaluate/<run-id>/run.json
-runs/walk-forward/<run-id>/run.json
-runs/report/<run-id>/run.json
-```
-
-查看最近运行：
-
-```bash
-find runs -name run.json -exec ls -t {} + | head
-```
-
-查看指定运行：
-
-```bash
-python -m json.tool runs/walk-forward/RUN_ID/run.json
-tail -n 100 runs/walk-forward/RUN_ID/run.log
-```
-
-其他命令把上述 `walk-forward` 换成对应的分类目录。`report` 仍能找到旧版放在 `runs/<run-id>/` 的 walk-forward 运行。
-
-`run.json` 的关键字段：
-
-- `command`：实际命令和参数；
-- `status`：`running`、`complete` 或 `failed`；
-- `config` 与 `config_fingerprint`：本次运行配置；
-- `inputs`：依赖版本、日期和上游指纹；
-- `outputs`：正式结果摘要；
-- `error`：失败异常。
-
-判断成功时必须同时核对清单状态和约定产物。目录存在、日志停止增长或输出文件存在，都不能单独证明运行成功。
-
-## 10. 测试与代码检查
-
-测试不会主动启动全历史数据同步、全量因子构建或长时间模型训练。
-
-先确认导入路径，再运行测试：
-
-```bash
-python -c "import sys, rquant; print(sys.executable); print(rquant.__file__)"
-python -m pytest tests/test_cli.py -q
-python -m pytest -q
+python -m pip install -e ".[dev]"
 python -m ruff check src tests
+python -m pytest -q
 ```
 
-测试分为：
+测试通过只说明代码在小型夹具上正确，不代表真实数据、训练和回测已经验证。
 
-- CLI 和运行清单测试；
-- Tushare 数据契约、限速、缓存和恢复测试；
-- 标准数据与 Qlib provider 测试；
-- 因子目录与 KunQuant 冒烟测试；
-- 滚动窗口、模型和 A 股交易约束测试。
+## 限制
 
-单元测试通过只证明小型夹具和代码路径通过，不能替代真实数据完整性、全历史因子、滚动训练和组合回测验证。
+- 回测是研究模拟，不是实盘收益，也不构成投资建议。
+- 回测默认不计冲击成本，没有订单簿排队和成交容量模型。
+- 日线回测无法刻画开盘集合竞价里的成交先后。
 
-## 11. 研究默认口径
+## 许可和来源
 
-- 原始历史：2010 年前保留足够覆盖 300 个交易日预热的数据；
-- 正式研究期：从 2010 年开始；
-- 数据范围：保留全部 A 股日线；
-- 研究股票池：沪深主板 `main`（逐日剔除 ST 和上市不满 60 个交易日；可切换为历史时点沪深 300 `csi300` 或全部 A 股 `all`）；
-- 标签：下一开盘到再下一开盘的 1 日收益，或下一开盘到第六个开盘的 5 日收益；
-- 滚动评估：前三个完整自然年训练，下一年样本外测试，从 2015 年起预测；
-- 组合：long-only TopkDropout，持股 50，每天最多换 5 只；
-- 初始资金：人民币 1,000,000 元；
-- 执行：下一开盘、100 股买入单位、T+1、停牌与开盘涨跌停限制；
-- 期末：在最后可用开盘尝试受约束清仓，未能卖出的持仓不会被静默当作已卖出。
-
-IC、分组收益和多空收益可以用于诊断因子，但最终可交易结论应以包含真实 A 股约束的多头组合结果为准。
-
-## 12. 已知研究限制
-
-- 这是研究模拟，不是实盘账户收益；
-- 没有订单簿排队模型；
-- 默认不计市场冲击（`backtest.impact_coefficient` 可打开），没有成交容量模型；
-- 日线数据无法刻画开盘集合竞价的盘中成交优先级；
-- 回测结果不能替代交易前风险评估。
-
-## 13. 常见问题
-
-### `ModuleNotFoundError: No module named 'rquant'`
-
-先执行 `conda activate rquant`，再按第 1 节检查解释器和导入路径。如果仍无法导入，按
-`environment.yml` 更新 `rquant` 环境，不要改用其他环境。
-
-### `doctor` 报 Tushare 权限失败
-
-核对 token 是否正确、账户积分和接口权限是否覆盖失败列表。不要因为单个接口失败就启动全量同步；先解决权限问题。
-
-### 数据同步中断
-
-查看对应 `run.json` 和 `run.log`。正常情况下可使用完全相同的 `--through` 参数重新执行，已通过哈希验证的分区会复用。
-不要默认使用 `--force`。
-
-### 提示上游清单不存在或不是 `complete`
-
-按工作流顺序回到最近一个未完成步骤：
-
-```text
-data/raw/sync_manifest.json
-  → data/canonical/manifest.json
-  → data/qlib/manifest.json
-  → data/factors/<factor-set>/manifest.json
-  → runs/walk-forward/<run-id>/walk_forward.json
-  → runs/walk-forward/<run-id>/backtest.json
-```
-
-不要手工把清单状态改成 `complete`。
-
-### 因子验证失败
-
-核对因子集、标准数据指纹、因子目录指纹、列数和列顺序。修复生成逻辑后重新构建；不要直接编辑 Parquet 或删除失败证据。
-
-### 滚动训练失败
-
-先检查命令参数、目标年份、`through` 日期、Qlib/因子清单指纹、交易日历覆盖范围、磁盘空间和 `run.json.error`。
-昂贵任务失败后不要在未定位原因时反复重启。
-
-## 完成检查表
-
-- [ ] 已执行 `conda activate rquant`，且当前解释器来自该环境；
-- [ ] `rquant doctor` 返回 `status: ok`；
-- [ ] 原始数据同步清单为 `complete`，截止日期正确；
-- [ ] 标准数据与 Qlib 清单为 `complete`，指纹衔接一致；
-- [ ] 所选因子集已完整构建并通过验证；
-- [ ] 滚动训练的年度窗口、模型和合并预测均完整；
-- [ ] 回测及报告产物完整；
-- [ ] 期末未清仓持仓已经核对；
-- [ ] 所有研究结论都能追溯到对应 `run_id`、配置、输入指纹和产物。
+本项目没有开源许可证，只供个人、非商业用途。第三方公式和代码的来源、修改范围和许可证见
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 和 [`licenses/`](licenses)。

@@ -1,19 +1,19 @@
-# 新增因子集接入说明（给外部 coding agent）
+# 新增因子集接入说明
 
-本文件写给 GPT、Codex 等外部 coding agent：把网上公开的一套因子（论文附录、因子库文档、开源项目的因子定义）
-按本仓库的规矩实现成一个新的、可构建、可回测的因子集。通用规则见根目录 `agent.md`，本文件只补充“新增因子集”
-这一类任务的具体做法；两者冲突时以 `agent.md` 为准。
+本文件写给 Claude、Codex 等 coding agent：把网上公开的一套因子（论文附录、因子库文档、开源项目的因子定义）
+按本仓库的规矩实现成一个新的、可构建、可回测的因子集。通用规则见根目录 `AGENTS.md`，本文件只补充“新增因子集”
+这一类任务的具体做法；两者冲突时以 `AGENTS.md` 为准。
 
 ## 0. 一句话版本
 
 在新分支上新增 `src/rquant/factors/libraries/<name>.py`（KunQuant 实现）、在注册表注册、写 `tests/test_<name>.py`、
-更新目录计数和文档，让 `ruff` 和 `pytest` 全部通过，开 draft PR 交给用户审。真实数据的构建和回测由用户在自己的
-Windows 机器上跑，你只负责把命令写清楚。
+更新目录计数和文档，让 `ruff` 和 `pytest` 全部通过，开 draft PR。真实数据的构建和回测只在用户的
+Windows 台式机上跑，不在那台机器上的 agent 只负责把命令写清楚。
 
 ## 1. 分支与 PR 规则（必须遵守）
 
 - 从最新 `main` 切新分支，例如 `feat/factors-<name>`；一个 PR 只做一个因子集。
-- **不得推送 `main`，不得合并 PR，不得改写已有分支历史**。PR 由用户审阅、在 Windows 上验证后自己合并。
+- **不得直接推送 `main`，不得改写已有分支历史；Claude 以外的 agent 不得合并 PR**。PR 由 Claude 审阅，在 Windows 上验证后由 Claude 合并（`AGENTS.md` 第 4 节）。
 - PR 开成 draft。PR 描述必须包含：来源与版本、实现/跳过数量、跳过清单摘要、改动文件、你实际跑过的测试命令和
   结果、用户需要在 Windows 上执行的完整命令（见第 7 节），以及会因本 PR 失效、需要重建的已有因子库（如果有）。
 - 不要在同一个 PR 里顺手改无关代码、重排已有因子、改默认配置或改其他因子集的列。
@@ -72,13 +72,13 @@ Windows 机器上跑，你只负责把命令写清楚。
   - `fundamentals.parquet`：每只股票每个报告期一行首次披露的利润表、资产负债表、现金流量表，字段见
     `src/rquant/data/contracts.py` 的 `FUNDAMENTAL_ENDPOINT_FIELDS`；
   - `stock_basic.parquet`（上市日等）、`index_daily.parquet`（沪深 300 指数日线）。
-- **股票池**：引擎把当日研究股票池成员作为参考输入 `universe` 传入（`csi300` 或 `sh_main` 等）。截面运算
+- **股票池**：引擎把当日研究股票池成员作为参考输入 `universe` 传入（现在研究用 `main`）。截面运算
   （排名、标准化、分组中位数、截面回归）只能用当日 `universe == 1` 的股票；在 `reference_inputs` 里声明 `universe`。
 
 **新增财报字段**：在 `FUNDAMENTAL_ENDPOINT_FIELDS` 对应报表里追加，并像现有代码一样加注释
 `# <name> (...) items.`；只追加，不删、不改已有字段。代价是用户要重新 `data sync-fundamentals` 与
 `data build-reference`，并重建所有读财报的因子集（`china_chars`、`jq240`、`oap`、`barra_cne6`、`jkp153`，
-以及 sh_main 上的 `oap_jq_cnc`）。能不加就不加；加了必须在 PR 描述里写明。
+以及含它们的并集和选择型因子集）。能不加就不加；加了必须在 PR 描述里写明。
 
 **新增 Tushare 接口**（例如分析师预期、北向持股、龙虎榜）：需要改采集器、契约和账户积分，属于大改动。默认不做，
 把依赖它的因子放进 `<NAME>_SKIPPED`，在 PR 里列出“如果接入某接口可以多实现哪些因子”，由用户决定。
@@ -101,18 +101,17 @@ cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_ ppr_ rda5_ r
 2. **注册**：在 `registry.py` 的 `_default_registry()` 里 import 并 `registry.register_library(<Name>Library())`，
    放在 `HFMinLibrary()` 之后、`register_factor_selection(OAP_JQ_CNC_SELECTION)` 之前。CLI 的 `--factor-set`
    选项、目录和引擎都由注册表派生，不要在别处硬编码新名字。
-3. **目录计数**：总数当前是 1936，新增 N 列后改成 1936+N。用 `grep -rn 1936 src tests agent.md README.md`
+3. **目录计数**：总数当前是 1936，新增 N 列后改成 1936+N。用 `grep -rn 1936 src tests docs/factor-sets.md`
    找全，目前在：`src/rquant/cli.py`（doctor 检查）、`tests/test_catalog.py`、`tests/test_cli.py`、
    `tests/test_china_chars.py`、`tests/test_jq240.py`、`tests/test_size_value_china.py`、
-   `tests/test_talib_indicators.py`、`agent.md`、`README.md`。另外 `tests/test_factor_libraries.py` 的
+   `tests/test_talib_indicators.py`、`docs/factor-sets.md`。另外 `tests/test_factor_libraries.py` 的
    `test_default_registry_keeps_locked_factor_sets_and_input_contracts` 要把新名字加进 `factor_sets()` 元组
    （在 `hf_min` 和 `oap_jq_cnc` 之间），并加一行它的 `required_inputs` 断言。
 4. **测试** `tests/test_<name>.py`：见第 6 节。
 5. **文档**：
-   - `agent.md` 第 5 节加一条新因子集说明（列名范围、来源、读哪些数据、截面口径、回归测试文件），更新第 5、6 节
-     的计数列表，第 6 节长任务命令列表里加上 build/validate；
-   - `README.md`：doctor 一节的因子总数和列表、因子集列表、目录树注释，以及第 6 节「各因子集的说明」里的名单；
-   - `docs/factor-sets.md`：仿照“JKP 因子集 jkp153”加一节；
+   - `docs/factor-sets.md`：「目录总览」的总数和表格加一行；「各因子集的契约」加一条（列名范围、来源、读哪些数据、截面口径、
+     回归测试文件）；仿照“JKP 因子集 jkp153”加一节（来源、口径、构建命令、结果）；
+   - `docs/user-guide.md`：构建前要先跑新的数据命令时，在「工作流概览」的表里加上；
    - `THIRD_PARTY_NOTICES.md`：加一节写来源和“只用了定义、未使用其代码或数据”；若确实迁入了带许可证的代码，
      把许可证全文放进 `licenses/` 并写明修改边界。
 
@@ -155,79 +154,73 @@ rquant factors catalog --factor-set <name>
 python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); print(len(c.specs)); print({s: len(c.select(s)) for s in c.factor_sets()})"
 ```
 
-最后一条的输出应为总数 1936+N，且原有各因子集的列数不变：`qlib_alpha158=158`、`wq_alpha101=101`、`gtja191=190`、
-`qlib_alpha360=360`、`china_chars=109`、`size_value_china=21`、`talib=125`、`jq240=233`、`oap=142`、`barra_cne6=38`、
-`tushare_tech=75`、`jkp153=144`、`hf_min=44`、`rdagent_v1=3`、`rdagent_v2=8`、`alt_flow=18`、`event_alpha=19`、`paper_alpha=34`、`rdagent_v5=3`、`rdagent_screen=66`、`paper_alpha2=23`、`oap_extra=9`、`oap_analyst=13`、`oap_jq_cnc=254`、`oap_jq_cnc_ic=78`、`jq240_hf_min=277`、`jq240_rdagent_v1=236`、`jq240_rdagent_v2=241`、`jq240_alt_flow=251`、`jq240_event_alpha=252`、`jq240_paper_alpha=267`、`jq240_rdagent_v5=236`、`jq240_rdagent_screen=299`、`jq240_paper_alpha2=290`、`jq240_paper_alpha2_dedup=282`、`jq240_paper_alpha2_ic=276`。
+最后一条的输出应为总数 1936+N，原有各因子集的列数和 `docs/factor-sets.md`「目录总览」一致。
 
 你没有 Tushare token，也没有本地数据，**不要**运行 `rquant data ...`、`rquant factors build/validate`、
 `rquant walk-forward`、`rquant report`，也不要在 PR 里声称真实数据构建或回测已经验证。
 
-### 用户在 Windows 上跑的（写进 PR 描述）
+### 在 Windows 台式机上跑的（写进 PR 描述）
 
-用户的计算机器是家里的 Windows（PowerShell，conda 环境 `rquant`，项目在 `D:\自己瞎搞\RQuant2.0`，编译器为
+真实数据只在用户的 Windows 台式机上（PowerShell，conda 环境 `rquant`，项目在 `F:\项目\RQuant2.0`，编译器为
 VS 2022 Build Tools 的 `cl.exe`，`factors.workers` 保持默认 4）。PR 描述里给出下面这组命令，把 `<branch>`、
 `<name>` 换成实际值；若新增了财报字段，在最前面加上同步与重建参考数据的两行，并列出需要重建的其他因子集。
 
 ```powershell
 conda activate rquant
-cd D:\自己瞎搞\RQuant2.0
+cd F:\项目\RQuant2.0
 git fetch origin
 git checkout <branch>
 python -m pip install -e ".[dev]"   # 仅当 pyproject.toml 有变化
 
 # 仅当新增了 FUNDAMENTAL_ENDPOINT_FIELDS 字段：
-# rquant data sync-fundamentals --through 2026-10-21
+# rquant data sync-fundamentals --through 2026-12-08
 # rquant data build-reference
 
 rquant doctor --skip-permission-check
-rquant factors build --factor-set <name>
-rquant factors validate --factor-set <name>
-rquant --universe sh_main factors build --factor-set <name>
-rquant --universe sh_main factors validate --factor-set <name>
+rquant --universe main factors build --factor-set <name>
+rquant --universe main factors validate --factor-set <name>
 
-# 回测：sh_main、LightGBM、1 日标签，数据截止日与 jq240 基准一致
-rquant --universe sh_main walk-forward --model lgb --horizon 1d --factor-set <name> --through 2026-10-21
-# 默认组合：top 50，每 5 个交易日全量调仓（n_drop 50、rebalance_days 5）
-rquant --universe sh_main report <RUN_ID>
-# 每日换 5 只的口径：复制一份运行目录再跑，避免覆盖上一份回测
-Copy-Item -Recurse runs\walk-forward\<RUN_ID> runs\walk-forward\<RUN_ID>-daily5
-rquant --universe sh_main report <RUN_ID>-daily5 --n-drop 5 --rebalance-days 1
+# 回测：沪深主板、LightGBM、1 日标签、2015 年起；长任务放进任务队列（docs/job-queue.md）
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set <name> --first-year 2015 --through 2026-12-08 --resume
+# 组合：top 50，每天最多换 5 只
+rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 ```
 
 说明：
 
-- csi300 的因子库写在 `data/factors/<name>/`，sh_main 的写在 `data/factors-sh_main/<name>/`。每次 `factors build`
-  会原子替换同名整个目录，需要的空闲磁盘至少是输出体积的两倍加 1 GiB。
+- `main` 的因子库写在 `data/factors-main/<name>/`。每次 `factors build` 会原子替换同名整个目录，
+  需要的空闲磁盘至少是输出体积的两倍加 1 GiB。
 - 每条命令的 stdout 是 JSON，`run_directory/run.json` 的 `status` 为 `complete` 才算成功；失败先看同目录的 `run.log`。
 - `walk-forward` 的 stdout 里有 `run_id`，回测结果在 `runs/walk-forward/<RUN_ID>/report.md`。
 
 ### 和 jq240 比什么
 
-jq240 是当前默认、也是表现最好的基础因子集，sh_main、LGB 1d、top 50 的基准（walk-forward 运行
-`20261027T202921Z-41fb3dde`，数据到 2026-10-21）：
+口径见 `AGENTS.md` 第 5 节。先跑一个种子，和 jq240 的基线 `20261211T224640Z-f1f25484`（数据到 2026-12-08）比；
+数据日期不同就先重跑基线：
 
-| 口径 | 2013–2026 Sharpe | 2020–2026 Sharpe | 2022 年以后 年化 / Sharpe / 最大回撤 |
-|---|---|---|---|
-| 每 5 天全换（默认） | 1.02 | 0.88 | 19.1% / 0.76 / -33.0% |
-| 每日换 5 只 | 1.26 | 1.11 | 28.8% / 1.03 / -35.5% |
+| 时间段 | 年化 / Sharpe / 最大回撤 |
+|---|---|
+| 2015 年以后 | 33.9% / 1.06 / -42.2% |
+| 2020 年以后 | 26.1% / 0.90 / -38.2% |
+| 2022 年以后 | 21.1% / 0.75 / -38.2% |
 
-新因子集要报告同样的指标，外加预测 RankIC。基础因子库没有用收益挑过，2022 年以后是真正的样本外区间，
-比较以这一段为主。这些数字只用于对照，不是合并门槛；合不合并由用户决定。
+单个种子的差几个点说明不了问题。要不要采用，按 `docs/group-test.md` 做整组判定：和现在的研究基准 `jq240_paper_alpha`
+合并后，5 对种子配对比较，开跑前先在 `docs/group-trials.csv` 登记。
 
 ## 8. 完成标准
 
 - [ ] 新模块、注册、扩展（如有）全部是 KunQuant 实现，来源和日频改造写在 docstring 里；
 - [ ] 实现 + 跳过 = 来源全集，跳过的每条都有原因；
-- [ ] 目录计数、`factor_sets()` 元组、`agent.md`、`README.md`、`docs/factor-sets.md`、`THIRD_PARTY_NOTICES.md` 已同步；
+- [ ] 目录计数、`factor_sets()` 元组、`docs/factor-sets.md`、`THIRD_PARTY_NOTICES.md` 已同步；
 - [ ] `tests/test_<name>.py` 含目录、计算、无前视、直接公式测试；
 - [ ] `python -m ruff check src tests` 和 `python -m pytest -q` 在 Python 3.11 下全部通过（写明通过数和跳过数）；
-- [ ] draft PR 已开，描述包含第 1 节列出的内容和第 7 节的 Windows 命令；没有推送 `main`、没有合并。
+- [ ] draft PR 已开，描述包含第 1 节列出的内容和第 7 节的 Windows 命令；没有直接推送 `main`。
 
 ## 9. 用户交给 agent 的任务模板
 
 ```text
 请在 RUIQI1811/RQuant2.0 里新增一个因子集，来源：<论文/网站/仓库 URL>。
-因子集名 <name>，列名前缀 <prefix>。先读 AGENTS.md、agent.md 和 docs/adding-factor-sets.md，严格按其中规则实现：
+因子集名 <name>，列名前缀 <prefix>。先读 AGENTS.md 和 docs/adding-factor-sets.md，严格按其中规则实现：
 从最新 main 切新分支，KunQuant 实现，做不出来的因子写进 <NAME>_SKIPPED 并注明原因，补齐测试和文档，
 Python 3.11 下 ruff 和 pytest 全部通过后开 draft PR。不要推送 main，不要合并，不要运行需要数据或 token 的命令；
 PR 描述里写清楚我要在 Windows 上执行的构建和回测命令。

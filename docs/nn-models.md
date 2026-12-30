@@ -23,7 +23,7 @@ Qlib 的 PyTorch 模型也能直接滚动训练。先装 PyTorch：有 NVIDIA �
 ```bash
 rquant walk-forward --model hist --horizon 1d --first-year 2013 --last-year 2026 --through 2026-10-21
 rquant walk-forward --model gru-ts --factor-set jq240 --horizon 1d --through 2026-10-21
-rquant --universe sh_main walk-forward --model alstm-ts --factor-set jq240 --through 2026-10-21
+rquant --universe main walk-forward --model alstm-ts --factor-set jq240 --through 2026-12-08
 ```
 
 - `*-alpha158` 三个文件照搬 Qlib 的 Alpha158 基准：`FilterCol` 只留 20 个因子（RESI5、WVMA5、RSQR5、KLEN 等），
