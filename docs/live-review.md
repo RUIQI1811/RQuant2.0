@@ -40,12 +40,25 @@ python scripts/analysis/live_review.py daily 邮件正文或日志.txt --out run
 
 ## 3. 每周和回测比较
 
-在台式机上跑，先把数据更新到上周五（`rquant data sync`、`data build-qlib`、两个因子集的 `factors build`），再：
+在台式机上跑，按 `docs/job-queue.md` 排队。先把数据更新到上周五：
+
+```bash
+rquant --universe main data sync --through <上周五>
+rquant --universe main data sync-fundamentals --through <上周五>
+rquant --universe main data build-qlib
+rquant --universe main data sync-minutes --through <上周五>
+rquant --universe main data build-paper-minutes
+python scripts/analysis/minute_gru.py build
+rquant --universe main factors build --factor-set jq240_paper_alpha
+```
+
+`sync-minutes` 不要加 `--start`：它写的索引只包含这次要的月份，缺了前面的月份，后面两步就看不到。已有的月份直接用缓存。
+更新会改到大家共用的 `data/`，先确认队列里没有别的任务在用。再打分和比较：
 
 ```bash
 python scripts/analysis/live_review.py score --start <开始> --end <结束> --out runs/live/scores.parquet
 python scripts/analysis/live_review.py weekly --reports runs/live/reports --scores runs/live/scores.parquet \
-  --history runs/walk-forward/poolsize-pool1-live-300/predictions.parquet --out runs/live/weekly/<日期>
+  --history runs/walk-forward/poolsize-pool1-gru_paper-1000/predictions.parquet --out runs/live/weekly/<日期>
 ```
 
 影子账户从实盘自己的持仓和现金出发，每天按回测规则、用 RQuant 自己算的分数、按开盘价成交。实盘减影子的日收益差拆成四项，加起来等于总差距：
@@ -61,4 +74,7 @@ python scripts/analysis/live_review.py weekly --reports runs/live/reports --scor
 池内 Rank IC 最近 20 天平均在 2022 年以来历史里排第几（低于 10% 分位写成「明显偏弱」）。5 天的收益差大多是噪声，总结里同时给出全部天数的 t 值。
 
 - 存取现金超过总资产 0.5% 会识别出来并去掉，影子账户从那天重新对齐。缺一天日报也会重新对齐。
-- `score` 只会算 2026-12-30 以前实盘的两个 LightGBM（jq240、size_value_china）。现在的实盘是 GRU + 论文因子版，每周比较要另外给 `--scores` 一份这个模型的分数，还没有做。
+- `score` 用现在实盘文件里的模型（GRU 和 jq240 + paper_alpha 的 LightGBM 各半，直接调用实盘文件的打分代码），行情用 Tushare 的。
+  它要 `trading/ptrade/models/gru_minute_<年份>.json`（不进 git，台式机上有，也可以用 `--models` 指定文件夹）。
+  重训换了模型以后，`--year` 要和实盘文件里的模型年份一致。
+- PTrade 的分钟线和 Tushare 口径略有不同，前 50 名的重合正常在 80% 至 98%（2026-09-02 至 12-08 的 64 天），`weekly` 低于 76% 才提示。

@@ -5,13 +5,14 @@ Usage (project root, rquant environment):
     python scripts/analysis/live_review.py daily MAIL_OR_LOG.txt --out runs/live/reports
     python scripts/analysis/live_review.py score --start 2026-12-01 --end 2026-12-31 --out runs/live/scores.parquet
     python scripts/analysis/live_review.py weekly --reports runs/live/reports --scores runs/live/scores.parquet \
-        --history runs/walk-forward/poolsize-pool1-live-300/predictions.parquet --out runs/live/weekly/20261231
+        --history runs/walk-forward/poolsize-pool1-gru_paper-1000/predictions.parquet --out runs/live/weekly/20261231
 
 ``daily`` needs no market data: it reads the report block of a mail (or of a pasted PTrade log), saves the report and
-prints what is off; it exits with 2 when something needs the user. ``score`` scores the factor stores with the exported
-LightGBM windows the live file carries. ``weekly`` runs a shadow book over the reported days: it starts from the
-account's own holdings and cash, and trades every day by the backtest's rules (``trading/qmt/runtime/paper.py``, checked
-against Qlib) on RQuant's own scores at the open. The live return minus the shadow's is then split into the dealt price,
+prints what is off; it exits with 2 when something needs the user. ``score`` scores the main board with the exported
+models the live file carries (GRU and jq240 + paper_alpha LightGBM seeds, half each), from Tushare's data.
+``weekly`` runs a shadow book over the reported days: it starts from the account's own holdings and cash, and trades
+every day by the backtest's rules (``trading/qmt/runtime/paper.py``, checked against Qlib) on RQuant's own scores at the
+open. The live return minus the shadow's is then split into the dealt price,
 orders that did not fill, fees, and different holdings (sizing, cash, and scores that differ).
 """
 
@@ -29,7 +30,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from blend_runs import blend  # noqa: E402
+import minute_gru  # noqa: E402
 from rule_strategies import _pivot, load_panels  # noqa: E402
 
 from rquant.live_review import (  # noqa: E402
@@ -46,7 +47,7 @@ from rquant.workflow.rule_strategies import RuleParams, microcap_score, top_n, t
 ROOT = Path(__file__).resolve().parents[2]
 QUOTE_COLUMNS = ("instrument", "datetime", "raw_open", "raw_close", "raw_pre_close", "open", "close", "factor",
                  "limit_buy", "limit_sell")
-LIVE_MODELS = (("lgb_jq240_main.json", "jq240"), ("lgb_size_value_china_main.json", "size_value_china"))
+MODELS = ROOT / "trading" / "ptrade" / "models"
 FLOW_SHARE = 0.005  # cash that moves by more than this share of the account without a trade is a deposit or withdrawal
 STALE_DAYS = 30  # how long a holding may have been suspended
 IC_DAYS = 20
@@ -62,6 +63,8 @@ def main() -> int:
     score = commands.add_parser("score")
     score.add_argument("--start", required=True)
     score.add_argument("--end", required=True)
+    score.add_argument("--year", type=int, default=2026, help="prediction year of the models in the live file")
+    score.add_argument("--models", type=Path, default=MODELS, help="folder of the exported models")
     weekly = commands.add_parser("weekly")
     weekly.add_argument("--reports", type=Path, required=True)
     weekly.add_argument("--scores", type=Path, required=True, help="datetime, instrument, score of the main board")
@@ -99,26 +102,39 @@ def _module(name: str, path: Path) -> Any:
     return module
 
 
-def _score(args: argparse.Namespace) -> int:
-    export = _module("export_model", ROOT / "trading" / "qmt" / "export_model.py")
-    numpy_lgb = _module("lgb_numpy", ROOT / "trading" / "qmt" / "runtime" / "lgb_numpy.py")
+def live_scores(core: dict[str, Any], paper: dict[str, Any], gru: dict[str, Any], panel: pd.DataFrame,
+                rows: pd.DataFrame, features: np.ndarray) -> pd.DataFrame:
+    """The live blend of every day: ``panel`` holds the paper model's features by (datetime, instrument), ``rows`` and
+    ``features`` the stocks with minute bars. ``core`` is the live file's code (``build_microcap_paper.runtime``)."""
     frames = []
-    for name, factor_set in LIVE_MODELS:
-        model = json.loads((ROOT / "trading" / "qmt" / "models" / name).read_text(encoding="utf-8"))
-        store = args.root / "data" / "factors-main" / factor_set
-        rows = export.load_panel(store, args.start, args.end, model["features"])
-        prepared = numpy_lgb.prepare_model(model)
-        for day, panel in rows.groupby(level="datetime"):
-            scores = numpy_lgb.predict(prepared, numpy_lgb.normalise(panel.to_numpy(), prepared))
-            frames.append(pd.DataFrame({"datetime": day, "instrument": panel.index.get_level_values("instrument"),
-                                        "score": scores, "model": factor_set}))
-    scores = pd.concat(frames, ignore_index=True)
-    scores["instrument"] = scores["instrument"].astype(str)
-    blended = blend([part.drop(columns="model") for _, part in scores.groupby("model")])
+    days = rows["datetime"].to_numpy()
+    for day, block in panel.groupby(level="datetime"):
+        today = days == np.datetime64(day)
+        if not today.any():
+            raise SystemExit(f"No five-minute bars on {day:%Y-%m-%d}: run minute_gru.py build")
+        codes = block.index.get_level_values("instrument").astype(str)
+        union = pd.Series(core["paper_seed_mean"](paper, block.to_numpy()), index=codes)
+        minute = pd.Series(core["gru_scores"](gru, features[today], log=lambda *_: None),
+                           index=rows.loc[today, "instrument"].astype(str).to_numpy())
+        blended = core["gru_blend"](minute, union)
+        frames.append(pd.DataFrame({"datetime": day, "instrument": blended.index, "score": blended.to_numpy()}))
+    return pd.concat(frames, ignore_index=True)
+
+
+def _score(args: argparse.Namespace) -> int:
+    build = _module("build_microcap_paper", ROOT / "trading" / "ptrade" / "build_microcap_paper.py")
+    export = _module("export_model", ROOT / "trading" / "qmt" / "export_model.py")
+    paper, gru = (json.loads((args.models / f"{name}_{args.year}.json").read_text(encoding="utf-8"))
+                  for name in ("lgb_paper", "gru_minute"))
+    store = args.root / "data" / "factors-main" / "jq240_paper_alpha"
+    panel = export.load_panel(store, args.start, args.end, paper["features"])
+    wanted = panel.index.to_frame(index=False)[["datetime", "instrument"]].astype({"instrument": str})
+    rows, features = minute_gru.row_features(args.root, wanted, pd.Timestamp(args.start), pd.Timestamp(args.end))
+    scores = live_scores(build.runtime(), paper, gru, panel, rows, features)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    blended.to_parquet(args.out, index=False)
-    first, last = blended["datetime"].min(), blended["datetime"].max()
-    print(f"{args.out}: {len(blended)} rows, {first:%Y-%m-%d} to {last:%Y-%m-%d}")
+    scores.to_parquet(args.out, index=False)
+    first, last = scores["datetime"].min(), scores["datetime"].max()
+    print(f"{args.out}: {len(scores)} rows, {first:%Y-%m-%d} to {last:%Y-%m-%d}")
     return 0
 
 
@@ -267,7 +283,7 @@ def write_summary(days: pd.DataFrame, overlap: pd.Series, ic: dict[str, float] |
                  f"影子 {week['shadow_cash'].mean():.0%}。")
     if len(overlap):
         lines.append(f"- PTrade 计划的前几名和 RQuant 自己算的重合 {overlap.tail(5).mean():.0%}"
-                     "（低于 90% 说明两边数据或分数对不上）。")
+                     "（低于 76% 说明两边数据或分数对不上）。")
     if ic:
         weak = ic["quantile"] < IC_ALARM
         lines.append(f"- 池内 Rank IC 最近 {IC_DAYS} 天平均 {ic['recent']:+.3f}，2022 年以后平均 {ic['mean']:+.3f}，"
