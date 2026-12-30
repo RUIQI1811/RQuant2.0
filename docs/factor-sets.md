@@ -1,7 +1,148 @@
 # 各因子集的说明
 
-每个因子集的来源、所需数据、构建命令和回测结果。通用的构建、验证和评估命令见根目录 `README.md` 第 6 节；
+每个因子集的来源、所需数据、构建命令和回测结果。通用的构建、验证和评估命令见 `docs/user-guide.md` 第 6 节；
 接入新因子集的步骤见 `docs/adding-factor-sets.md`。
+
+## 目录总览
+
+单因子目录共 **1936** 列；并集和选择型因子集只从源因子集复制列，不另外计数。列名和顺序是稳定契约，不暴露上游原始名称。
+列数由 `tests/test_catalog.py` 等测试锁定；**文档里只在这张表维护**，增删因子集时改这里。核对命令：
+
+```bash
+python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); print(len(c.specs)); print({s: len(c.select(s)) for s in c.factor_sets()})"
+```
+
+| 因子集 | 列数 | 列名 | 内容 |
+| --- | --- | --- | --- |
+| `qlib_alpha158` | 158 | `a158_001` 至 `a158_158` | Qlib Alpha158 |
+| `wq_alpha101` | 101 | `a101_001` 至 `a101_101` | WorldQuant Alpha101 |
+| `gtja191` | 190 | `gtja_001` 至 `gtja_191` | 国泰君安 191，排除 `gtja_030` |
+| `qlib_alpha360` | 360 | `a360_001` 至 `a360_360` | 六组归一化 OHLC、VWAP、成交量各取 60 个滞后期，不是 360 条独立信号 |
+| `china_chars` | 109 | `cnc_001` 至 `cnc_109` | 中国 A 股股票特征：流动性、风险、动量、盈利、价值、投资等 |
+| `size_value_china` | 21 | `svc_001` 至 `svc_021` | Liu-Stambaugh-Yuan 的规模、EP、异常换手率、CH-3/CH-4 载荷 |
+| `talib` | 125 | `ta_001` 至 `ta_125` | TA-Lib 技术指标 64 列、K 线形态 61 列 |
+| `jq240` | 233 | `jq_001` 至 `jq_233` | 按聚宽因子库公开定义重写，**默认因子集** |
+| `oap` | 142 | `oap_001` 至 `oap_142` | Open Source Asset Pricing 的 212 个信号里能用 Tushare 构造的 |
+| `barra_cne6` | 38 | `cne6_001` 至 `cne6_038` | Barra CNE6 风格描述子 |
+| `tushare_tech` | 75 | `tst_001` 至 `tst_075` | Tushare `stk_factor_pro` 技术指标，本地重算 |
+| `jkp153` | 144 | `jkp_001` 至 `jkp_144` | Jensen-Kelly-Pedersen 153 个特征里能构造的 |
+| `hf_min` | 44 | `hfm_001` 至 `hfm_044` | 1 分钟线算出的日内统计量：已实现偏度、尾盘收益、价量相关、聪明钱等 |
+| `rdagent_v1` | 3 | `rda1_001` 至 `rda1_003` | RD-Agent 第一轮 |
+| `rdagent_v2` | 8 | `rda2_001` 至 `rda2_008` | RD-Agent 第二轮 |
+| `alt_flow` | 18 | `altf_001` 至 `altf_018` | 资金流、融资融券、龙虎榜 |
+| `event_alpha` | 19 | `evta_001` 至 `evta_019` | 业绩预告、股东户数、增减持、回购、解禁、大宗交易、北向持股、质押等事件 |
+| `paper_alpha` | 34 | `ppr_001` 至 `ppr_034` | 在 A 股有实证的论文和研报因子：相邻代码和相关股票的溢出、涨跌停、显著性、分钟线量价 |
+| `rdagent_v5` | 3 | `rda5_001` 至 `rda5_003` | RD-Agent 第五轮 |
+| `rdagent_screen` | 66 | `rds_001` 至 `rds_066` | RD-Agent 五轮按 2015–2021 年单因子 IC 重筛的固定名单 |
+| `paper_alpha2` | 23 | `pp2_001` 至 `pp2_023` | 2020 年以后中国因子论文第二批，只用日线 |
+| `oap_extra` | 9 | `oapx_001` 至 `oapx_009` | `oap` 当时缺数据的 9 个信号 |
+| `oap_analyst` | 13 | `oapa_001` 至 `oapa_013` | `oap` 缺的 13 个分析师预测和评级信号，还没有用真实数据构建 |
+
+| 选择型和并集 | 列数 | 组成 |
+| --- | --- | --- |
+| `oap_jq_cnc` | 254 | oap、jq240、china_chars 去重（秩相关 0.8，按覆盖率留），只适用于 `sh_main` |
+| `oap_jq_cnc_ic` | 78 | 同三个库按 2020 年以后 `main` 上的 Rank IC 挑，**样本内** |
+| `jq240_hf_min` | 277 | jq240 + hf_min |
+| `jq240_rdagent_v1` | 236 | jq240 + rdagent_v1 |
+| `jq240_rdagent_v2` | 241 | jq240 + rdagent_v2 |
+| `jq240_alt_flow` | 251 | jq240 + alt_flow |
+| `jq240_event_alpha` | 252 | jq240 + event_alpha |
+| `jq240_paper_alpha` | 267 | jq240 + paper_alpha，**现在的研究基准，也是实盘 LightGBM 用的** |
+| `jq240_rdagent_v5` | 236 | jq240 + rdagent_v5 |
+| `jq240_rdagent_screen` | 299 | jq240 + rdagent_screen |
+| `jq240_paper_alpha2` | 290 | jq240 + paper_alpha + paper_alpha2 |
+| `jq240_paper_alpha2_dedup` | 282 | 同上，去掉 8 个和旧列秩相关 ≥ 0.80 的列 |
+| `jq240_paper_alpha2_ic` | 276 | 同上，paper_alpha2 只留过了 Rank IC 粗筛的 9 列 |
+| `jq240_paper_alpha_hf_min` | 311 | jq240 + paper_alpha + hf_min |
+| `jq240_oap` | 375 | jq240 + oap |
+| `jq240_paper_alpha_oap_extra` | 276 | jq240 + paper_alpha + oap_extra |
+| `jq240_paper_alpha_oap_dedup` | 339 | jq240 + paper_alpha + oap 去重后留下的 72 列（秩相关 0.7） |
+
+回测结论见下面各节和 `docs/PROJECT_STATUS.md` 第 3 节。旧的 `combined`（Alpha158 + Alpha101）已移除，代码不再读取 `data/factors/combined`。
+
+## 各因子集的契约
+
+改动、重建或注册某个因子集前先读它那一条；新增因子集时在这里加一条。
+
+- `oap_jq_cnc` 是选择型因子集，成员锁定在 `src/rquant/factors/libraries/oap_jq_cnc.py`（当前 254 列）：oap、jq240、
+  china_chars 的 484 个因子用同一个 sh_main 全期秩相关矩阵按 0.8 去重，同类里按覆盖率、再按因子库顺序留，不用收益信息；
+  由 `scripts/factor_selection/select_by_coverage.py` 生成，成员只适用于 `sh_main`，构建前三个源因子集都必须已在该股票池上按当前
+  代码构建；成员保留源规范列名和原值，`direction` 只是元数据，存储值不取负。Hquality、recent、recent_sh_main、
+  remove_duplicates 等按单因子效果或收益挑选的因子集已按用户要求删除，需要时从 git 历史找回；
+- `china_chars` 列名为 `cnc_001` 至 `cnc_109`，来源名为特征简称；它是按 Quantactix/ChinaAShareEquityCharacteristics
+  公布定义独立重写的日频版本（未使用其 GPL 代码），读取参考数据中的 daily_basic、市场因子和财报。财报必须是
+  首次披露值，报告期从公告日起且所有更早报告期都已公告后才可用；任何特征都不得使用当日之后的行情、市场收益或
+  财报，`tests/test_china_chars.py` 用截断数据重算来回归验证；
+- `size_value_china` 列名为 `svc_001` 至 `svc_021`，是按 Liu-Stambaugh-Yuan（2019）“Size and Value in China”公布定义
+  独立实现的规模、EP、异常换手率与 CH-3/CH-4 载荷。因子收益在 `rquant.data.ch4_factors` 中由全 A 截面构建，
+  每月初只用上月末及以前的数据分组、日收益用前一日市值加权；个股回归窗口只到当日。
+  `tests/test_size_value_china.py` 用截断数据重算来回归验证；
+- `talib` 列名为 `ta_001` 至 `ta_125`，每列在 KunQuant 中调用仓库内 TA-Lib C 源码的一个经典函数：每只股票只在自身有完整 OHLCV 的交易日上
+  计算（停牌行先剔除再写回为空），价格单位的输出必须无量纲化（除以当日 close 或成交量），不能发布随后复权价格水平
+  变化的值。`TALIB_INDICATORS` 中的 lookback 必须与锁定的 TA-Lib 对照包一致；实现指纹包含公式及仓库内 C 源码。
+  `tests/test_talib_indicators.py` 用截断数据重算、价格缩放不变性和停牌缺口回归验证；
+- `jq240` 列名为 `jq_001` 至 `jq_233`，来源名为聚宽因子名；它是按聚宽因子库公开定义独立重写的日频版本（未使用聚宽代码或数据），
+  读取参考数据中的 daily_basic、全 A 市场收益、首次披露财报，以及引擎传入的当日研究股票池成员。价量指标只在每只股票自身的交易日上计算，
+  截面标准化、排序与正交化只用当日研究股票池成员；财报口径与 `china_chars` 相同。它需要 `FUNDAMENTAL_ENDPOINT_FIELDS`
+  中标注为 jq240 的字段，增删这些字段会使财报分区与 `fundamentals.parquet` 失效，须重新 `data sync-fundamentals` 与
+  `data build-reference`，并重建 `china_chars`。`tests/test_jq240.py` 用截断数据重算、停牌窗口和直接公式回归验证；
+- `oap` 列名为 `oap_001` 至 `oap_142`，来源名为 Open Source Asset Pricing 信号简称；它是按 Chen-Zimmermann `SignalDoc`
+  公开定义独立重写的日频版本（未使用其代码或数据）。`OAP_NAMES` 与 `OAP_SKIPPED` 必须合起来恰好覆盖 212 个 Predictor，
+  跳过的信号要写明原因。月度信号在以当日结尾的不重叠 21 日块上计算；财报口径与 `china_chars` 相同；截面运算只用当日
+  研究股票池成员（引擎传入）。`tests/test_oap.py` 用截断数据重算回归验证无前视；
+- `barra_cne6` 列名为 `cne6_001` 至 `cne6_038`，来源名为 CNE6 描述子名（小写）；按 MSCI 公开定义独立实现，读取参考数据中的
+  daily_basic（换手率、dv_ttm）、全 A 市场收益、首次披露财报与标准数据的 `in_csi300`。MIDCAP、INDMOM 的截面运算只用当日沪深 300
+  成分股；财报口径与 `china_chars` 相同。`tests/test_barra_cne6.py` 用截断数据重算、直接公式与加权回归验证；
+- `tushare_tech` 列名为 `tst_001` 至 `tst_075`，来源名为 Tushare `stk_factor_pro` 的字段名（去掉复权后缀）；按通达信公式与
+  Tushare 参数重算，规则与 `talib` 相同：只在自身交易日上计算，价格单位的输出无量纲化。`tests/test_tushare_tech.py` 用截断数据
+  重算、价格与成交量缩放不变性、停牌缺口和直接公式验证；
+- `jkp153` 列名为 `jkp_001` 至 `jkp_144`，来源名为 JKP 特征名；按 Jensen-Kelly-Pedersen 公开定义独立重写的日频版本，
+  读取 daily_basic、全 A 市场与 SMB/HML 收益、首次披露财报、`stock_basic` 上市日与标准数据的 `in_csi300`。它需要
+  `FUNDAMENTAL_ENDPOINT_FIELDS` 中标注为 jq240 与 jkp153 的字段；mispricing 与 QMJ 只在当日沪深 300 成分股内排序。
+  `tests/test_jkp153.py` 用截断数据重算、直接公式和截面排序回归验证；
+- `hf_min` 列名为 `hfm_001` 至 `hfm_044`，来源名如 `rskew_20`、`smart_q_1`；先由 `rquant data sync-minutes` 下载 Tushare
+  `stk_mins` 1 分钟线、`rquant data build-minute-daily` 算出每只股票每天 26 个日内统计量（`rquant.data.minutes`，
+  写在 `data/canonical/minute_daily/`），因子库在 KunQuant 里取 20 日/5 日均值、当日值和 20 日标准差，没有截面运算。
+  `jq240_hf_min` 是 jq240 与 hf_min 全部列的并集（不按收益挑），由两个源因子库复制。`tests/test_hf_min.py` 用直接定义、
+  截断数据重算和下载到建库的端到端假数据验证；
+- `alt_flow` 列名为 `altf_001` 至 `altf_018`，来源名如 `main_net_5`、`fin_buy_20`；先由 `rquant data sync-alt` 下载 Tushare
+  `moneyflow`、`margin_detail`、`top_list`（2015 年起），`rquant.data.alt_daily.alt_daily_panels` 读成面板：两融数据次日早上才公布，
+  放在下一个交易日；不能融资融券和没上龙虎榜的股票日填 0。没有截面运算，清单在回测之前定死，不按收益挑。
+  `jq240_alt_flow` 是 jq240 与 alt_flow 全部列的并集。`tests/test_alt_flow.py` 用 pandas 直接定义和截断数据重算验证；
+- `event_alpha` 列名为 `evta_001` 至 `evta_019`，来源名如 `fc_pchg`、`hn_chg`、`sf_next_30`；先由 `rquant data sync-events` 下载
+  Tushare 业绩预告、快报、股东户数、增减持、回购、解禁、质押、大宗交易、龙虎榜机构席位、北向持股（2015 年起），
+  `rquant.data.event_panels.event_panels` 按公布日放进面板（北向次日、质押周末后 5 个交易日）。清单在回测之前定死，不按收益挑。
+  `jq240_event_alpha` 是 jq240 与 event_alpha 全部列的并集。`tests/test_event_alpha.py` 用手算值、pandas 定义和截断数据重算验证；
+- `oap_extra` 列名为 `oapx_001` 至 `oapx_009`，`oap_analyst` 列名为 `oapa_001` 至 `oapa_013`，来源名为 OAP 信号简称：补上 `oap` 因缺数据
+  跳过的 22 个信号，清单按「数据能不能拿到」定，不看收益；`oap_extra.OAP_STILL_SKIPPED` 是仍然做不了的 48 个。先由
+  `rquant data sync-oap-extra` 下载到 `data/raw/oap_extra/`（单独的清单，不影响标准日线、财报和其他因子库的指纹），面板和日期口径在
+  `rquant.data.oap_extra`。`oap.py` 里的 `OAP_SKIPPED` 故意不改：改它会让已建的 `oap` 因子库指纹过期。
+  `tests/test_oap_extra.py` 用直接定义、手算值和截断数据重算验证；
+- `jq240_paper_alpha_oap_dedup` 是 jq240、paper_alpha 和去重后 oap 的 339 列并集：去掉的 70 列和各自最像的列写死在
+  `jq240_paper_alpha_oap_dedup.REPEATED`，由 `scripts/factor_selection/dedup_new_columns.py` 只按相关性选出，不要改；
+- `paper_alpha` 列名为 `ppr_001` 至 `ppr_034`，来源名如 `code_nb_10`、`peer_gap_5`、`tide_strong_20`；先由
+  `rquant data build-paper-minutes` 把已下载的 1 分钟线算成 12 个日内统计量（`rquant.data.paper_minutes`，写在
+  `data/canonical/paper_minutes/`，和 `minute_daily` 分开），相关股票和涨跌停面板在 `rquant.data.paper_panels`。清单在看任何结果之前
+  定死，没做的想法和原因在 `PAPER_ALPHA_SKIPPED`。`jq240_paper_alpha` 是 jq240 与 paper_alpha 全部列的并集。
+  `tests/test_paper_alpha.py`、`tests/test_paper_minutes.py` 用直接定义和截断数据重算验证；
+- `paper_alpha2` 列名为 `pp2_001` 至 `pp2_023`，来源名如 `overnight_mom_240`、`turn_order_60`、`dev_bp`；只用日线、`daily_basic`、
+  `stk_limit` 和 CH-3 因子收益，不需要新数据。清单在看任何结果之前定死，没做的想法和原因在 `PAPER_ALPHA2_SKIPPED`。
+  `jq240_paper_alpha2` 是 jq240、paper_alpha 与 paper_alpha2 全部列的并集。`tests/test_paper_alpha2.py` 用直接定义和截断数据重算验证；
+- `rdagent_v5` 列名为 `rda5_001` 至 `rda5_003`：RD-Agent 第五轮 `main_v5` 的 3 个因子（隔夜减日内收益 5 日均值、分钟上涨占比减下跌方差占比
+  10 日均值、20 日龙虎榜上榜次数除以成交额），按 RD-Agent 的 pandas 代码重写，窗口不改；读标准日线、`minute_daily` 和 `top_list`。
+  三个因子是看过 2019–2021 和 2022 年以后单因子 IC 后选的，没有干净的样本外。`jq240_rdagent_v5` 是 jq240 加这 3 列的 236 列并集。
+  `tests/test_rdagent_v5.py` 用 pandas 原定义和截断数据重算验证；
+- `rdagent_screen` 列名为 `rds_001` 至 `rds_066`：RD-Agent 五轮的 268 份因子代码按粗筛规则重筛后通过的 66 个，名单 2026-12-23 定死，按
+  2015–2021 年单因子 IC 挑，只有 2022 年以后算样本外。读标准日线、`minute_daily`、资金流、融资、龙虎榜和半小时 K 线日度字段
+  （先运行 `rquant data build-half-hour-daily`）。`jq240_rdagent_screen` 是 jq240 加这 66 列的 299 列并集。
+  `tests/test_rdagent_screen.py` 用 pandas 原定义和截断数据重算验证；
+- `gtja_030` 虽保留完整公式实现，但在获得可审计的逐日 `mkt`、`smb`、`hml` 风格收益前必须排除在
+  `gtja191` 构建目录外；不得用常数、横截面均值或未来数据伪造这些输入；
+- `gtja_075`、`gtja_149`、`gtja_181`、`gtja_182` 依赖 `data/canonical/reference/index_daily.parquet`
+  中的沪深 300 序列；引擎优先选择 `000300.SH`，缺失时才选 `399300.SZ`，并把参考文件哈希写入
+  因子清单；
+- 可选风格收益文件只能使用 `--external-input style_factors=PROJECT_LOCAL_PATH` 显式提供，且路径必须位于
+  项目根目录内。仅提供该文件不会自动把 `gtja_030` 加回公开构建目录；还需同时更新注册契约和回归测试；
 
 ## 构建 GTJA191
 
@@ -34,7 +175,7 @@ GTJA191 由 KunQuant 编译执行，首次构建需要本机 C++ 编译器，编
 
 ## 合并去重因子集 oap_jq_cnc
 
-`oap_jq_cnc` 是唯一的选择型因子集：不重算公式，从已构建的 `oap`、`jq240`、`china_chars` 复制所选列，因此必须先在
+`oap_jq_cnc` 是选择型因子集：不重算公式，从已构建的 `oap`、`jq240`、`china_chars` 复制所选列，因此必须先在
 `sh_main` 上构建这三个库。候选是这三个 2020 年以后表现最好的基础库的全部 484 个因子（oap 142、jq240 233、
 china_chars 109），只去掉重复：
 

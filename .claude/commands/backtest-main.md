@@ -4,7 +4,7 @@ argument-hint: <factor-set> [--through YYYY-MM-DD]
 ---
 
 用项目的固定研究口径回测因子集 `$ARGUMENTS`（第一个词是因子集名，可选 `--through YYYY-MM-DD`）。
-口径来自 `.claude/rules/research-defaults.md`，不要改动其中任何一项；用户另外指定的除外，并在结果里写明哪项不同。
+口径来自 `AGENTS.md` 第 5 节，不要改动其中任何一项；用户另外指定的除外，并在结果里写明哪项不同。
 
 ## 1. 先确认能不能跑
 
@@ -12,7 +12,7 @@ argument-hint: <factor-set> [--through YYYY-MM-DD]
   不要运行下面的 `rquant` 命令，只把第 2、3 步的完整命令写给用户。
 - 确认因子集名存在：`rquant factors catalog --factor-set <名字>`。
 - 确认 `src/rquant/workflow/workflows/lgb.yaml` 里是 `num_threads: 16`（同一批对比不能混 8 线程和 16 线程）。
-- 确认 `data/factors-main/<名字>/manifest.json` 存在，且实现指纹是当前代码的（做法见 `agent.md` 第 6 节）；
+- 确认 `data/factors-main/<名字>/manifest.json` 存在，且实现指纹是当前代码的（做法见 `docs/user-guide.md`「验证因子」）；
   不是就先 `rquant --universe main factors build/validate --factor-set <名字>`，这会替换整个因子库目录，先告诉用户。
 - `--through` 没给时用最近一次数据同步的日期（现在是 2026-12-08），和基线 run 保持一致。
 
