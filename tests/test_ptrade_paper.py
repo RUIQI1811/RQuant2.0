@@ -366,9 +366,11 @@ class LiveBundleTest(unittest.TestCase):
     def test_bundle_keeps_the_dry_run_and_the_strategy_settings(self) -> None:
         source = bundle("build_live")
         for line in ("LIVE_DRY_RUN = True", 'LIVE_UNIVERSE = "main"', "LIVE_TOPK = 50", "LIVE_N_DROP = 5",
-                     "MICROCAP_POOL = 1000"):
+                     "MICROCAP_POOL = 1000", "SELF_CHECK_TOP = 0.76", "SELF_CHECK_CORR = 0.97"):
             self.assertIn(f"\n{line}", source)
         self.assertNotIn("MICROCAP_POOL = 300", source)
+        self.assertNotIn("SELF_CHECK_TOP = 0.90", source)
+        self.assertNotIn("SELF_CHECK_CORR = 0.95", source)
         self.assertIn('("high_limit", "up_px")', source)
         self.assertLess(source.index("PAPER_MODEL, inputs, last, columns"), source.index("_blend_plan_scores = plan"))
 
