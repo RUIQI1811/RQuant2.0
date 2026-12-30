@@ -255,6 +255,21 @@ python scripts/analysis/group_test.py --group oap --base <jq240 的 5 个 run> -
 - run：`blend5-jq240_oap-seeds42-46`，种子 42 至 46 依次是 `20261229T075735Z-27df1ae4`、`20261229T083924Z-57e45465`、`20261229T091745Z-10c96656`、
   `20261229T095206Z-eec0d121`、`20261229T102406Z-c08c4bc8`；检验输出在 Windows 的 `runs\factor_sets\jq240_oap\group_test\`。
 
+`jq240_paper_alpha_oap_dedup`（2026-12-30）：用户看到上面的结果后指出「加入之前要先去重啊」。上一次确实是直接合并，没有去重。
+这次先去重再测，规则在算任何相关性和收益之前写死：
+
+- 去重只看相关性，不看收益：`main` 成分股，2015 至 2021 年每 5 个交易日算一次截面秩相关（只用两列都有值的股票，至少 100 只），取日均。
+  oap 的列按有值的比例从高到低看，和 jq240、paper_alpha 的任何一列，或者已经留下的 oap 列，相关绝对值 ≥ 0.7 就去掉。旧因子都不动，也不拿 oap 换旧的。
+- 和 `jq240_paper_alpha` 比，不再和 jq240 比：现在研究和实盘用的都是这一套，过了就能直接决定加不加。
+  `main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，种子 42 至 46 配对，top50 每天最多换 5。不加的一边用已有的 5 个 run（`blend5-jq240_paper_alpha-seeds42-46`）。
+- 按 `docs/group-test.md` 判定：2022 年以后 Rank IC 差 t ≥ 3.02（登记的第 20 组；算结果之前又登记了别的组就按脚本算出的门槛）、
+  前 10% 收益差 t ≥ 2，2015 至 2021 年两个差都大于 0。旧标准照旧同时报告。
+- 这是看过上一次结果以后的第二次尝试，所以单独算一组。只跑这一个去重版本，不换门槛、不换清单再试。过了只加进研究用的因子集，实盘不变。
+
+```powershell
+python scripts/factor_selection/dedup_new_columns.py --new oap --old jq240 paper_alpha --output runs/factor_sets/oap_dedup/dedup
+```
+
 ## Open Source Asset Pricing 补充因子集 oap_extra 和 oap_analyst
 
 2026-12-27 用户要求把 `oap` 没做、但数据能拿到的信号补上。`oap` 跳过的 70 个里，用现在的 Tushare 账号能按原定义做的有 22 个，全部收进来，
