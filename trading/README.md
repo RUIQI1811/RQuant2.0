@@ -4,7 +4,7 @@
 
 | 目录 | 内容 | 状态 |
 | --- | --- | --- |
-| `ptrade/` | PTrade 策略（跑在券商服务器上）。现在实盘用的是 `ptrade/generated/microcap_blend_ptrade_live.py`（2026-12-10 起）：沪深主板能交易的最小 300 只里，按 jq240 + size_value_china 合并分选 top50，每天最多换 5 只。说明见 `ptrade/README.md`。 | **在用** |
+| `ptrade/` | PTrade 策略（跑在券商服务器上）。现在实盘用的是微盘池 + GRU + 论文因子版（2026-12-30 起）：沪深主板能交易的最小 1000 只里，按 GRU 和 jq240 + paper_alpha 各半的分数选 top50，每天最多换 5 只。它由 `ptrade/build_microcap_paper.py` 生成，文件约 10 MB，不进 git。说明见 `ptrade/README.md` 最后一节。 | **在用** |
 | `qmt/` | QMT 内置 Python 策略，以及 PTrade 也要用的公共部分。说明见 `qmt/README.md`。 | QMT 本身从 2026-11-13 起不再使用 |
 
 ## `qmt/` 里 PTrade 也在用的部分
@@ -24,8 +24,11 @@ QMT 的生成文件和探测脚本 2026-12-21 已删除，需要时从 git 历�
 - `generated/` 下的文件由构建脚本生成，不要手改；改 `runtime/` 后重新运行构建脚本：
 
   ```powershell
-  python trading/ptrade/build_main_blend.py
+  python trading/ptrade/build_microcap_paper.py   # 现在的实盘版和它的对账文件，不进 git
+  python trading/ptrade/build_main_blend.py       # 上一版（微盘池 300 只 + 合并分）和它的对账文件，在 git 里
   ```
+
+  第一个命令要先有 `ptrade/models/gru_minute_2026.json`（不进 git，在台式机上用 `ptrade/export_gru.py` 导出）。
 
 - 仓库里的生成文件一律 `LIVE_DRY_RUN = True`。交给用户实盘用的文件（`False`）放在本地 `live/current/`，不进 git。
 - 没有用户明确确认，任何 agent 都不能下真实订单或改实盘文件的 `LIVE_DRY_RUN`。
