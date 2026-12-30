@@ -1,6 +1,4 @@
-# CLAUDE.md
-
-Claude Code 读本文件，Codex 等读 `AGENTS.md`；两者遵守同一套规则，以 `AGENTS.md` 为准。
+规则都在 `AGENTS.md`，这个文件只负责让 Claude Code 读到它。不要在这里写规则。
 
 @AGENTS.md
 @docs/PROJECT_STATUS.md

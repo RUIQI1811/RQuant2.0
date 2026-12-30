@@ -27,8 +27,8 @@ RD-Agent 只用固定的 train/valid/test 三段，并且**用 test 段的 IC �
 （`--no-minute-daily --intraday-minutes 0`）沿用旧规则：test 取最后三年、valid 取再往前两年、train 从
 `data.formal_start` 开始。
 
-用户的标准回测从 2020 年开始（2017 至 2019 训练），和挖掘窗口的 2020 至 2021 重叠：拿挖到的因子跑标准
-walk-forward 时，2020、2021 两年是样本内，要单独报告 2022 年以后。
+标准回测从 2015 年开始，和挖掘窗口重叠：拿挖到的因子跑标准 walk-forward 时，2021 年及以前都是样本内，
+要单独报告 2022 年以后。
 
 ### 1.2 数据
 

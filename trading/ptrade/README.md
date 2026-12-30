@@ -1,12 +1,20 @@
-# PTrade 实盘（国金证券，jq240 + LightGBM）
+# PTrade 实盘（国金证券）
+
+**现在实盘的是微盘池 + GRU + 论文因子版（2026-12-30 起），见最后一节。** 前面各节按时间记录以前的版本，
+其中的打分、下单和自检代码仍被现在的版本使用。
 
 2026-11-11 起实盘从 QMT 迁到国金 PTrade。PTrade 的策略跑在券商服务器上，电脑关机也照常运行。
 服务器上是 Python 3.11、numpy 1.23、pandas 1.5，没有 lightgbm，所以和 QMT 一样用 `trading/qmt/runtime/lgb_numpy.py` 打分。
-本目录的文件由 `python trading/ptrade/build_main_blend.py` 生成（它调用 `trading/qmt/build_jq240.py`），不属于 `rquant` 包。
+本目录的文件不属于 `rquant` 包。每个版本有自己的构建脚本：
 
-> 2026-12-21：已下线的 `generated/jq240_ptrade_live.py`、`generated/jq240_research_parity.py`（11 月的上证主板 jq240 版）和
-> `generated/main_blend_ptrade_live.py`（12-09 以前的主板合并版）已从仓库删除，需要时从 git 历史 `147851d` 取回。
-> 现在只提交实盘在用的 `generated/microcap_blend_ptrade_live.py` 和对账用的 `generated/main_blend_research_parity.py`。
+| 版本 | 构建脚本 | 状态 |
+| --- | --- | --- |
+| 微盘池 1000 只 + GRU/(jq240 + paper_alpha) | `build_microcap_paper.py` | **实盘在用**，生成文件不进 git |
+| 微盘池 300 只 + GRU/jq240 | `build_microcap_gru.py` | 没有单独上线，生成文件不进 git |
+| 微盘池 300 只 + jq240/size_value_china 合并分 | `build_main_blend.py` | 2026-12-30 以前的实盘，生成文件在 `generated/` |
+
+> 更早的 `generated/jq240_ptrade_live.py`、`generated/jq240_research_parity.py`（11 月的上证主板 jq240 版）和
+> `generated/main_blend_ptrade_live.py`（12-09 以前的主板合并版）2026-12-21 已从仓库删除，需要时从 git 历史 `147851d` 取回。
 
 ## 规则
 
@@ -22,8 +30,10 @@
 | `probe_mail.py` | 交易模块里跑的只读探测（没有下单函数）：策略能不能发邮件、能不能读写研究目录里的文件、当日委托有哪些字段（`docs/live-review.md`） |
 | `probe_minutes.py` | 研究模块里跑的只读探测：当天全主板 1 分钟线能否取到、耗时，numpy 版 GRU 耗时（`docs/minute-gru.md` 第 4 节） |
 | `runtime/ptrade_inputs.py` | 用 PTrade 自带数据拼出 jq240 的输入（与 QMT 适配器口径一致，测试对齐） |
-| `runtime/research_parity.py` → `generated/jq240_research_parity.py` | 研究模块里的对账：给定日期的 top30 |
-| `runtime/ptrade_live.py` → `generated/jq240_ptrade_live.py` | 实盘策略（交易模块） |
+| `runtime/research_parity.py` | 最早的 jq240 版在研究模块里的对账：给定日期的 top30；它的生成文件已删除 |
+| `runtime/ptrade_live.py` | 实盘策略的公共部分（时间表、下单、计划），各版本的实盘文件都用它 |
+
+各版本自己的文件见后面各节。
 
 实盘策略的下单规模和 QMT 完全是同一份代码：构建时从 `trading/qmt/runtime/live_shell.py` 取出 `live_sell`、`live_buy`，
 只把账户、行情快照、下单这几个接口换成 PTrade 的（`context.portfolio`、`get_snapshot`、`order`）。
@@ -58,10 +68,15 @@
 
 ## 使用步骤
 
-1. 停掉 QMT 里的实盘策略，避免两边同时下单。
-2. PTrade → 量化 → 新建策略（股票、日线），把 `generated/jq240_ptrade_live.py` 全部粘贴进去，保存。
-3. 新建交易，选这个策略启动。日志里会马上出现 `[RQ] live.top30=...` 和一组 `live.dry_sell` / `live.dry_buy`。
-4. 第二天 09:21 再看一次模拟下单。确认没问题后，把 `LIVE_DRY_RUN = True` 改成 `False`，重新启动交易。
+换实盘文件要用户确认，并且先在研究模块对账通过。交给用户的文件在台式机的 `live/current/`，会真实下单。
+
+1. 停掉正在跑的实盘交易。两个实盘不能同时跑，否则会重复下单。
+2. PTrade → 量化 → 新建策略（股票、日线），把 `live/current/` 里的实盘文件全部粘贴进去，保存。不要粘贴到原来的策略上。
+3. 收盘后新建交易，选这个策略启动。第一次打分是冷启动，2026-12-30 用了 42 分钟。
+4. 当晚看日志：`live.snapshot_plan` 是当天日期，表示第二天的计划已经做好；`live.self_check` 以 `passed` 开头，表示自检通过。
+5. 第二天 09:21 后看委托和成交。
+
+没有做出计划或自检没通过时，策略不会下单。
 
 ## 沪深主板合并版（jq240 + size_value_china，2026-11-23 起实盘）
 
