@@ -48,7 +48,7 @@ TIME_SERIES_DATASETS = {"TSDatasetH": "step_len", "MTSDatasetH": "seq_len"}
 
 # The label of each horizon is evaluated by KunQuantDataLoader; it needs this many trading days after the prediction
 # date, so a training segment must end this many days before the test segment starts (Qlib's ``trunc_days``).
-TRUNC_DAYS = {"1d": 2, "5d": 6}
+TRUNC_DAYS = {"1d": 2, "5d": 6, "20d": 21}
 # The task key CalendarYearRollingGen stores each window's label under (``2013``, or ``2013-04`` with sub-year
 # retraining); the trainer names the window's recorder and run sub-directory after it.
 WINDOW_KEY = "rquant_window"

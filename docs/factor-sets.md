@@ -56,6 +56,7 @@ python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); prin
 | `jq240_paper_alpha_hf_min` | 311 | jq240 + paper_alpha + hf_min |
 | `jq240_oap` | 375 | jq240 + oap |
 | `jq240_paper_alpha_oap_extra` | 276 | jq240 + paper_alpha + oap_extra |
+| `jq240_paper_alpha_oap_dedup` | 339 | jq240 + paper_alpha + oap 去重后留下的 72 列（秩相关 0.7） |
 
 回测结论见下面各节和 `docs/PROJECT_STATUS.md` 第 3 节。旧的 `combined`（Alpha158 + Alpha101）已移除，代码不再读取 `data/factors/combined`。
 
@@ -117,6 +118,8 @@ python -c "from rquant.factors.catalog import get_catalog; c=get_catalog(); prin
   `rquant data sync-oap-extra` 下载到 `data/raw/oap_extra/`（单独的清单，不影响标准日线、财报和其他因子库的指纹），面板和日期口径在
   `rquant.data.oap_extra`。`oap.py` 里的 `OAP_SKIPPED` 故意不改：改它会让已建的 `oap` 因子库指纹过期。
   `tests/test_oap_extra.py` 用直接定义、手算值和截断数据重算验证；
+- `jq240_paper_alpha_oap_dedup` 是 jq240、paper_alpha 和去重后 oap 的 339 列并集：去掉的 70 列和各自最像的列写死在
+  `jq240_paper_alpha_oap_dedup.REPEATED`，由 `scripts/factor_selection/dedup_new_columns.py` 只按相关性选出，不要改；
 - `paper_alpha` 列名为 `ppr_001` 至 `ppr_034`，来源名如 `code_nb_10`、`peer_gap_5`、`tide_strong_20`；先由
   `rquant data build-paper-minutes` 把已下载的 1 分钟线算成 12 个日内统计量（`rquant.data.paper_minutes`，写在
   `data/canonical/paper_minutes/`，和 `minute_daily` 分开），相关股票和涨跌停面板在 `rquant.data.paper_panels`。清单在看任何结果之前
@@ -392,6 +395,65 @@ python scripts/analysis/group_test.py --group oap --base <jq240 的 5 个 run> -
 - 按写死的规则，不再跑 `jq240_paper_alpha` 加 oap，也不从 oap 里换子集重试。
 - run：`blend5-jq240_oap-seeds42-46`，种子 42 至 46 依次是 `20261229T075735Z-27df1ae4`、`20261229T083924Z-57e45465`、`20261229T091745Z-10c96656`、
   `20261229T095206Z-eec0d121`、`20261229T102406Z-c08c4bc8`；检验输出在 Windows 的 `runs\factor_sets\jq240_oap\group_test\`。
+
+`jq240_paper_alpha_oap_dedup`（2026-12-30）：用户看到上面的结果后指出「加入之前要先去重啊」。上一次确实是直接合并，没有去重。
+这次先去重再测，规则在算任何相关性和收益之前写死：
+
+- 去重只看相关性，不看收益：`main` 成分股，2015 至 2021 年每 5 个交易日算一次截面秩相关（只用两列都有值的股票，至少 100 只），取日均。
+  oap 的列按有值的比例从高到低看，和 jq240、paper_alpha 的任何一列，或者已经留下的 oap 列，相关绝对值 ≥ 0.7 就去掉。旧因子都不动，也不拿 oap 换旧的。
+- 和 `jq240_paper_alpha` 比，不再和 jq240 比：现在研究和实盘用的都是这一套，过了就能直接决定加不加。
+  `main`，LGB 1 日标签，`--first-year 2015 --through 2026-12-08`，种子 42 至 46 配对，top50 每天最多换 5。不加的一边用已有的 5 个 run（`blend5-jq240_paper_alpha-seeds42-46`）。
+- 按 `docs/group-test.md` 判定：2022 年以后 Rank IC 差 t ≥ 3.02（登记的第 20 组；算结果之前又登记了别的组就按脚本算出的门槛）、
+  前 10% 收益差 t ≥ 2，2015 至 2021 年两个差都大于 0。旧标准照旧同时报告。
+- 这是看过上一次结果以后的第二次尝试，所以单独算一组。只跑这一个去重版本，不换门槛、不换清单再试。过了只加进研究用的因子集，实盘不变。
+
+```powershell
+python scripts/factor_selection/dedup_new_columns.py --new oap --old jq240 paper_alpha --output runs/factor_sets/oap_dedup/dedup
+rquant --universe main factors build --factor-set jq240_paper_alpha_oap_dedup
+rquant --universe main factors validate --factor-set jq240_paper_alpha_oap_dedup
+# 种子 42 至 46 各一条，按 docs/job-queue.md 排队
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha_oap_dedup --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts/analysis/group_test.py --group oap_dedup --base <jq240_paper_alpha 的 5 个 run> --new <5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/oap_dedup/group_test
+```
+
+**去重结果（2026-12-30，还没看任何收益）**：142 列去掉 70 列，留 72 列，合起来 339 列。53 列和 jq240 某列重复（其中 9 列相关约 0.99 以上，
+基本是同一个因子），17 列只和别的 oap 列重复；没有一列是因为 paper_alpha 去掉的。清单和最像的列在 `jq240_paper_alpha_oap_dedup.REPEATED`。
+留下的列里有 5 列有值的股票不到一半（规则没有覆盖率下限，照规则留着）。
+
+**为什么上次没用（2026-12-30，只读诊断，定好清单和规则以后才看，没有用来改清单）：** 约一半是重复，剩下的单个很弱，不是近年才失效。
+
+| 行业 + 市值中性化后的单因子 Rank IC（1 日标签） | 列数 | 绝对值中位数，2015 至 2021 年 / 2022 年以后 | ≥ 0.01 的列数，同前 |
+| --- | --- | --- | --- |
+| jq240 | 233 | 0.0146 / 0.0144 | 137 / 138 |
+| paper_alpha | 34 | 0.0317 / 0.0319 | 30 / 32 |
+| oap 去掉的 | 70 | 0.0089 / 0.0102 | 32 / 34 |
+| oap 留下的 | 72 | 0.0031 / 0.0029 | 11 / 18 |
+
+- 2015 至 2021 年 ≥ 0.01 的 oap 列，43 列里 41 列在 2022 年以后同方向仍 ≥ 0.01。只做行业中性化时结论相同。
+- 留下的 72 列对 267 个旧列的截面秩回归，调整后 R² 中位数 0.40，24 列 ≥ 0.5；去掉的 70 列中位数 0.86。
+- `jq240_oap` 的模型每年有 24% 至 47% 的 gain 用在 oap 列上，用得多但没有让排序更准。
+- 上次多出的净收益：12 年里 10 年为正，2020 年以后合并版日净收益差 t 3.18，不是靠更小的股票（持仓市值中位数 38.1 亿元对 36.8 亿元），也不是一两只股票。
+  但时段是事后看的，5 对种子平均在 2022 年以后 t 只有 1.27，Rank IC 和前 10% 收益都没有变好，所以真假仍说不清，判定不变。
+- 数据在 Windows 的 `runs\factor_sets\oap_dedup\why\`（单因子统计来自 `runs\factor_screen\m1\stats`）。
+
+**判定结果（2026-12-30，数据到 2026-12-08）：没通过，不加，实盘不变。** 去重以后仍然没有让排序更准，所以「没去重」不是它没用的主要原因。
+
+| 加 72 列减不加（5 个种子平均的预测） | 2015 至 2021 年 | 2022 年以后 | 标准 |
+| --- | --- | --- | --- |
+| Rank IC 差 | -0.0020（t -2.60） | -0.0017（t -1.00） | 2022 年以后 t ≥ 3.04，以前 > 0 |
+| 前 10% 收益差，每年 | -3.5%（t -2.59） | -1.3%（t -0.52） | 2022 年以后 t ≥ 2，以前 > 0 |
+
+| 扣费后年化 / Sharpe / 最大回撤 | 不加（267 列） | 加 72 列（339 列） |
+| --- | --- | --- |
+| 2015 年以后 | 37.3% / 1.11 / -44.3% | 36.8% / 1.11 / -41.7% |
+| 2020 年以后 | 33.9% / 1.07 / -42.3% | 35.4% / 1.11 / -41.7% |
+| 2022 年以后 | 29.1% / 0.93 / -35.8% | 32.7% / 1.02 / -41.7% |
+
+- 5 个种子各自的 Rank IC 差在两段里都是负的。2022 年以后 5 对种子的净年化差都为正（+1.4 至 +9.2 个百分点，平均 +4.5），
+  但日净收益差 t 只有 0.73（5 对平均 1.12），在噪声内。登记第 21 组以后门槛是 3.04，按 3.02 看结论也一样。
+- 2015 年拖累最大（Rank IC 差 -0.0137，当年净收益 78.7% 对 120.5%），原因没查。去掉 2015、2016 年，2017 至 2021 年 Rank IC 差 +0.0004（t 0.55），也没有提升。
+- run：`blend5-jq240_paper_alpha_oap_dedup-seeds42-46` 对 `blend5-jq240_paper_alpha-seeds42-46`；种子 42 至 46 是 `20261230T110239Z-7b75d3d9`、
+  `20261230T114156Z-69d32384`、`20261230T121935Z-5de03397`、`20261230T125549Z-5d828b67`、`20261230T133254Z-4905e925`。
 
 ## Open Source Asset Pricing 补充因子集 oap_extra 和 oap_analyst
 

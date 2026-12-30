@@ -84,6 +84,8 @@
   （`blend5-jq240_paper_alpha-seeds42-46`，5 个种子平均）。数据日期不同就先重跑基线。
 - **不按收益挑因子**：因子集成员不能按单因子 IC 或回测收益挑。例外只有两个：自动挖出来的因子先过 2015 至 2021 年的 IC 粗筛
   （`docs/rdagent.md` 1.6 节），和用户指定的样本内 `oap_jq_cnc_ic`。2022 年以后的数据已经看过多次，不要再用它调参或挑选。
+- **先去重，再加**（用户 2026-12-30）：新因子和已有因子、和组里别的新因子日均截面秩相关 ≥ 0.7 的先去掉，只看相关性不看收益，
+  脚本 `scripts/factor_selection/dedup_new_columns.py`。
 - **一组新因子要不要**：按 `docs/group-test.md` 整组判定（5 对种子，2022 年以后模型 Rank IC 差和前 10% 收益差 t 都 ≥ 2，
   2015 至 2021 年都为正，Rank IC 差还要过 Bonferroni）。开跑前先登记 `docs/group-trials.csv`，试过没采用的也算次数。
 - **多重检验**：单因子粗筛加 BH（q ≤ 5%），从多个方案里挑最好的用 White's Reality Check。

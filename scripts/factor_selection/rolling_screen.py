@@ -194,9 +194,9 @@ def available_columns(factor_root: Path, stores: Sequence[str] | None = None) ->
     return keys
 
 
-def load_targets(canonical_root: Path, year: int) -> pd.DataFrame:
-    """The year's ``main`` member rows (sorted by date, instrument) with ``label`` (next open to the open after, as
-    walk-forward's 1d label), ``sector`` and ``log_cap``."""
+def load_targets(canonical_root: Path, year: int, days: int = 1) -> pd.DataFrame:
+    """The year's ``main`` member rows (sorted by date, instrument) with ``label`` (next open to the open ``days``
+    trading days later, as walk-forward's 1d, 5d and 20d labels), ``sector`` and ``log_cap``."""
     from rquant.universe import on_board, universe_mask
 
     columns = ["instrument", "datetime", "open", "cap", "sector", "is_st", "listed_days"]
@@ -210,7 +210,7 @@ def load_targets(canonical_root: Path, year: int) -> pd.DataFrame:
     bars = pd.concat(frames, ignore_index=True)
     calendar = pd.DatetimeIndex(sorted(bars["datetime"].unique()))
     opens = bars.pivot_table(index="datetime", columns="instrument", values="open", aggfunc="last").reindex(calendar)
-    label = (opens.shift(-2) / opens.shift(-1) - 1.0).stack(future_stack=True).rename("label")
+    label = (opens.shift(-1 - days) / opens.shift(-1) - 1.0).stack(future_stack=True).rename("label")
     bars = bars[bars["datetime"].dt.year == year].copy()
     bars = bars[universe_mask(bars, UNIVERSE).to_numpy(dtype=bool)]
     bars = bars.sort_values(["datetime", "instrument"], ignore_index=True)

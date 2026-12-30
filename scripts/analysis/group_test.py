@@ -3,13 +3,14 @@
 Usage, from the project root (each run is a folder under ``runs/walk-forward``):
 
     python scripts/analysis/group_test.py --group NAME --base RUN [RUN ...] --new RUN [RUN ...]
-        [--base-blend RUN --new-blend RUN] [--output runs/factor_sets/<name>/group_test]
+        [--base-blend RUN --new-blend RUN] [--label-days 1] [--output runs/factor_sets/<name>/group_test]
 
 ``--base`` and ``--new`` list the runs without and with the group, in the same seed order. Their predictions are
 averaged as ``blend_runs.py`` does. Each day, on the stocks both averages score that have a label (next open to the
 open after, no costs; stocks without one are dropped before the top is chosen), two numbers are taken for each side:
 the Rank IC, and the mean label of the ``TOP_SHARE`` highest scores. The verdicts use the daily differences, new minus
-base, and their Newey-West t; see ``docs/group-test.md``:
+base, and their Newey-West t; see ``docs/group-test.md``. For models trained on the 5- or 20-day label,
+``--label-days`` judges them on that label, with twice as many Newey-West lags because the labels overlap:
 
 * new rule (since 2026-12-24): both differences are above zero in 2015-2021; from 2022 on, looked at once, both have
   t >= 2, and the Rank IC's t also passes Bonferroni over every group ever tried (the rows of
@@ -72,13 +73,14 @@ def daily_metrics(base: pd.DataFrame, new: pd.DataFrame, labels: pd.DataFrame) -
     return pd.DataFrame.from_dict(result, orient="index").sort_index()
 
 
-def differences(daily: pd.DataFrame) -> pd.DataFrame:
+def differences(daily: pd.DataFrame, label_days: int = 1) -> pd.DataFrame:
     """Mean, standard error and t of new minus base in every window; label means are annualised by 252 days."""
+    lag = max(NW_LAG, 2 * label_days)
     table = []
-    for metric, scale in (("rank_ic", 1.0), ("top", 252.0)):
+    for metric, scale in (("rank_ic", 1.0), ("top", 252.0 / label_days)):
         gap = daily[f"{metric}_new"] - daily[f"{metric}_base"]
         for window, (start, end) in WINDOWS.items():
-            mean, error, t = newey_west(gap.loc[start:end])
+            mean, error, t = newey_west(gap.loc[start:end], lag)
             table.append({"metric": metric, "window": window, "difference": mean * scale, "se": error * scale, "t": t})
     return pd.DataFrame(table).set_index(["metric", "window"])
 
@@ -122,12 +124,12 @@ def net_comparison(base: list[Path], new: list[Path], base_blend: Path, new_blen
     return table, passed
 
 
-def load_labels(root: Path, years: range) -> pd.DataFrame:
+def load_labels(root: Path, years: range, days: int = 1) -> pd.DataFrame:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "factor_selection"))
     from rolling_screen import load_targets
 
     canonical = root / "data" / "canonical"
-    parts = [load_targets(canonical, year)[[*KEYS, "label"]] for year in years
+    parts = [load_targets(canonical, year, days)[[*KEYS, "label"]] for year in years
              if (canonical / "bars" / f"year={year}" / "bars.parquet").exists()]
     return pd.concat(parts, ignore_index=True)
 
@@ -140,6 +142,7 @@ def main() -> None:
     parser.add_argument("--new", nargs="+", required=True)
     parser.add_argument("--base-blend")
     parser.add_argument("--new-blend")
+    parser.add_argument("--label-days", type=int, default=1, choices=(1, 5, 20))
     parser.add_argument("--output")
     args = parser.parse_args()
     if len(args.base) != len(args.new):
@@ -158,8 +161,8 @@ def main() -> None:
         frame = blend(frames) if len(frames) > 1 else frames[0].assign(datetime=pd.to_datetime(frames[0]["datetime"]))
         scores.append(frame)
     years = scores[0]["datetime"].dt.year
-    daily = daily_metrics(*scores, load_labels(root, range(years.min(), years.max() + 1)))
-    table = differences(daily)
+    daily = daily_metrics(*scores, load_labels(root, range(years.min(), years.max() + 1), args.label_days))
+    table = differences(daily, args.label_days)
     bar = max(2.0, bonferroni_t(len(tried)))
     lines = [f"days {len(daily)}, {daily.index[0].date()} to {daily.index[-1].date()}", table.to_string(),
              f"{len(tried)} groups tried, so the Rank IC needs t >= {bar:.2f} from 2022 on",
