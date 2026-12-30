@@ -160,6 +160,27 @@ def test_rank_ic_uses_the_next_open_to_open_return(script) -> None:
                                      "held_in_common", "live_cash", "shadow_cash"), 0.0)]), pd.Series(dtype=float), low)
 
 
+# Break caught: a day's GRU scores put next to another day's or another stock's LightGBM scores.
+def test_the_live_blend_pairs_each_stock_with_its_own_minutes(script) -> None:
+    days, codes = DAYS[:2], CODES[:6]
+    rng = np.random.default_rng(3)
+    index = pd.MultiIndex.from_arrays([np.repeat(days, 6), pd.Categorical(codes * 2)], names=["datetime", "instrument"])
+    panel = pd.DataFrame({"f": rng.normal(size=12)}, index=index)
+    rows = panel.index.to_frame(index=False).astype({"instrument": str})
+    rows = rows.drop(index=4).iloc[::-1].reset_index(drop=True)  # one stock has no minute bars; another row order
+    features = rng.normal(size=len(rows))
+    core = script._module("build", SCRIPT.parents[2] / "trading/ptrade/build_microcap_paper.py").runtime()
+    core["paper_seed_mean"] = lambda model, matrix: matrix[:, 0]
+    core["gru_scores"] = lambda model, block, log: block
+    scores = script.live_scores(core, {}, {}, panel, rows, features).set_index(["datetime", "instrument"])["score"]
+    minute = pd.Series(features, index=pd.MultiIndex.from_frame(rows))
+    assert len(scores) == len(rows)
+    for day in days:
+        both = pd.DataFrame({"paper": panel["f"].loc[day].rename(index=str), "gru": minute.loc[day]}).dropna()
+        expected = both.rank(pct=True).mean(axis=1)
+        pd.testing.assert_series_equal(scores.loc[day].sort_index(), expected.sort_index(), check_names=False)
+
+
 def test_a_damaged_or_cut_report_is_an_error() -> None:
     with pytest.raises(DataContractError):
         parse_reports("RQREPORT-BEGIN\nabcd\nRQREPORT-END")
