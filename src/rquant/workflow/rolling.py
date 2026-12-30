@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 RETRAIN_MONTHS = (1, 2, 3, 4, 6, 12)
+PURGE_DAYS = {"1d": 1, "5d": 5, "20d": 20}
 
 
 @dataclass(frozen=True)
@@ -60,9 +61,9 @@ def generate_rolling_windows(
         )
     if last_prediction_year < first_prediction_year:
         raise ValueError("last_prediction_year must not precede first_prediction_year")
-    if horizon not in {"1d", "5d"}:
+    if horizon not in PURGE_DAYS:
         raise ValueError(f"Unsupported horizon: {horizon}")
-    purge = 1 if horizon == "1d" else 5
+    purge = PURGE_DAYS[horizon]
     windows = []
     for year in range(first_prediction_year, last_prediction_year + 1):
         for month in range(1, 13, retrain_months):

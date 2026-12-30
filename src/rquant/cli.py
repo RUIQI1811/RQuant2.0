@@ -234,7 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="A built-in workflow (src/rquant/workflow/workflows/<model>.yaml)",
     )
     workflow.add_argument("--workflow", help="A qrun workflow file whose task is rolled")
-    walk.add_argument("--horizon", choices=("1d", "5d"), help="Override the workflow's label horizon")
+    walk.add_argument("--horizon", choices=("1d", "5d", "20d"), help="Override the workflow's label horizon")
     walk.add_argument("--factor-set", choices=_factor_sets(), help="Override the workflow's factor set")
     walk.add_argument(
         "--size-neutral-label",

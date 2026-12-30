@@ -61,6 +61,18 @@ class RollingWindowTests(unittest.TestCase):
         self.assertEqual(through, window.test_end)
         self.assertEqual(5, window.purge_trading_days)
 
+    def test_twenty_day_label_never_reaches_the_test_year(self) -> None:
+        from rquant.qlib_ext.loader import HORIZON_STEPS, LABEL_EXPRESSIONS
+        from rquant.workflow.tasks import TRUNC_DAYS
+
+        window = generate_rolling_windows(
+            first_prediction_year=2025, last_prediction_year=2025, horizon="20d", through=date(2025, 12, 31)
+        )[0]
+        self.assertEqual(20, window.purge_trading_days)
+        for horizon, days in TRUNC_DAYS.items():
+            self.assertIn(f"Ref($open, -{days})", LABEL_EXPRESSIONS[horizon])
+            self.assertEqual(HORIZON_STEPS[horizon] + 1, days)
+
     # Break caught: sub-year windows that overlap, leave gaps, train past their first day or lose their label.
     def test_quarterly_windows_tile_the_year_and_train_on_the_three_years_before_each(self) -> None:
         windows = generate_rolling_windows(
