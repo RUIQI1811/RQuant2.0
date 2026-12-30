@@ -75,6 +75,7 @@ python scripts/analysis/live_review.py weekly --reports runs/live/reports --scor
 
 - 存取现金超过总资产 0.5% 会识别出来并去掉，影子账户从那天重新对齐。缺一天日报也会重新对齐。
 - `score` 用现在实盘文件里的模型（GRU 和 jq240 + paper_alpha 的 LightGBM 各半，直接调用实盘文件的打分代码），行情用 Tushare 的。
-  它要 `trading/ptrade/models/gru_minute_<年份>.json`（不进 git，台式机上有，也可以用 `--models` 指定文件夹）。
-  重训换了模型以后，`--year` 要和实盘文件里的模型年份一致。
+  两个模型文件 `lgb_paper_<年份>.json` 和 `gru_minute_<年份>.json` 放在台式机的 `runs/live/models/`（GRU 太大，不进 git）。
+  重训换了实盘模型以后，把新的两个文件也复制过去，`--year` 改成实盘文件里的模型年份。
+  2026-12-30 核对：12-08 的分数和对账数据完全相同，12-01 至 12-08 每天 1000 只池内的前 50 名和 `poolsize-pool1-gru_paper-1000` 全部相同。
 - PTrade 的分钟线和 Tushare 口径略有不同，前 50 名的重合正常在 80% 至 98%（2026-09-02 至 12-08 的 64 天），`weekly` 低于 76% 才提示。

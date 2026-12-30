@@ -47,7 +47,7 @@ from rquant.workflow.rule_strategies import RuleParams, microcap_score, top_n, t
 ROOT = Path(__file__).resolve().parents[2]
 QUOTE_COLUMNS = ("instrument", "datetime", "raw_open", "raw_close", "raw_pre_close", "open", "close", "factor",
                  "limit_buy", "limit_sell")
-MODELS = ROOT / "trading" / "ptrade" / "models"
+MODELS = Path("runs") / "live" / "models"  # under --root: the exported GRU is too large for git
 FLOW_SHARE = 0.005  # cash that moves by more than this share of the account without a trade is a deposit or withdrawal
 STALE_DAYS = 30  # how long a holding may have been suspended
 IC_DAYS = 20
@@ -64,7 +64,7 @@ def main() -> int:
     score.add_argument("--start", required=True)
     score.add_argument("--end", required=True)
     score.add_argument("--year", type=int, default=2026, help="prediction year of the models in the live file")
-    score.add_argument("--models", type=Path, default=MODELS, help="folder of the exported models")
+    score.add_argument("--models", type=Path, help="folder of the exported models (default <root>/runs/live/models)")
     weekly = commands.add_parser("weekly")
     weekly.add_argument("--reports", type=Path, required=True)
     weekly.add_argument("--scores", type=Path, required=True, help="datetime, instrument, score of the main board")
@@ -124,7 +124,8 @@ def live_scores(core: dict[str, Any], paper: dict[str, Any], gru: dict[str, Any]
 def _score(args: argparse.Namespace) -> int:
     build = _module("build_microcap_paper", ROOT / "trading" / "ptrade" / "build_microcap_paper.py")
     export = _module("export_model", ROOT / "trading" / "qmt" / "export_model.py")
-    paper, gru = (json.loads((args.models / f"{name}_{args.year}.json").read_text(encoding="utf-8"))
+    folder = args.models or args.root / MODELS
+    paper, gru = (json.loads((folder / f"{name}_{args.year}.json").read_text(encoding="utf-8"))
                   for name in ("lgb_paper", "gru_minute"))
     store = args.root / "data" / "factors-main" / "jq240_paper_alpha"
     panel = export.load_panel(store, args.start, args.end, paper["features"])
