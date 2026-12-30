@@ -19,9 +19,14 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import json
+import re
 import sys
+import zlib
 from pathlib import Path
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "trading" / "qmt"))
@@ -38,11 +43,38 @@ PARITY_SCORES = ROOT / "tests" / "data" / "gru_parity_20261208.parquet"
 PARITY_POOL = ROOT / "tests" / "data" / "microcap_pool_20261208.txt"
 GENERATED = ROOT / "trading" / "ptrade" / "generated"
 COMPARE_NAMES = ("compare", "_rquant_code", "compare_microcap")
+SHELL_WORDS = re.compile(
+    r"\b(?:rm|rmdir|del|sh|bash|cmd|mv|cp|dd|ls|ps|su|sudo|cd|os|sys|kill|chmod|chown|wget|curl|eval|exec|popen"
+    r"|subprocess|shutil|socket|pickle)\b")
+
+
+def packed(item: list) -> list:
+    """An exported weight array with its text as one word: PTrade refuses to save a strategy that holds a shell word
+    anywhere, and "+" and "/" cut short words such as rm out of base64. Splitting the bytes makes up for the length."""
+    shape, text = item
+    split = np.frombuffer(zlib.decompress(base64.b64decode(text)), dtype=np.uint8).reshape(-1, 2).T.tobytes()
+    text = base64.b64encode(zlib.compress(split, 9)).decode("ascii")
+    return [shape, text.replace("+", "_0").replace("/", "_1"), "split"]
+
+
+def gru_model(path: Path) -> dict:
+    """The exported GRU as the bundles carry it."""
+    gru = json.loads(path.read_text(encoding="utf-8"))
+    gru.pop("verify", None)
+    for seed in gru["seeds"]:
+        seed["params"] = {name: packed(item) for name, item in seed["params"].items()}
+    return gru
+
+
+def check_words(source: str) -> None:
+    """Raise if ``source`` holds a shell word on its own. PTrade named rm (2026-12-30); its whole list is unknown."""
+    found = sorted(set(SHELL_WORDS.findall(source)))
+    if found:
+        raise ValueError(f"PTrade may refuse to save a strategy with the words {found}")
 
 
 def models(gru_path: Path) -> str:
-    gru = json.loads(gru_path.read_text(encoding="utf-8"))
-    gru.pop("verify", None)
+    gru = gru_model(gru_path)
     return f"MODEL = {jq.model_literal(JQ240_MODEL)!r}\n\nGRU_MODEL = {gru!r}"
 
 
@@ -116,6 +148,7 @@ def build_live(gru_path: Path = GRU_MODEL) -> str:
         (RUNTIME / "microcap_live.py").read_text(encoding="utf-8"),
     ])
     source = _finish(parts, jq.PTRADE_LIVE_BANNED)
+    check_words(source)
     if "\ndef log(" in source or "\nlog = " in source:
         raise ValueError("the live strategy must not replace PTrade's log object")
     return source

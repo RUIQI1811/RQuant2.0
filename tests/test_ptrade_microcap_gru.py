@@ -239,6 +239,25 @@ class BundleTest(unittest.TestCase):
         self.assertLess(gru, pool)
 
 
+class PackingTest(unittest.TestCase):
+    """PTrade refuses to save a strategy with a shell word such as rm anywhere, also inside the weights' text."""
+
+    def test_packed_weights_are_one_word_each_and_decode_to_the_same_bits(self):
+        rng = np.random.default_rng(1)
+        item = export_gru.pack(rng.normal(0, 0.5, (64, 700)))
+        self.assertRegex(item[1], "[+/]")
+        packed = build_microcap_gru.packed(item)
+        self.assertRegex(packed[1], r"\A\w+=*\Z")
+        mine, original = core()["gru_array"](packed), core()["gru_array"](item)
+        self.assertEqual(mine.shape, (64, 700))
+        self.assertEqual(mine.tobytes(), original.tobytes())
+
+    def test_a_shell_word_stops_the_build(self):
+        build_microcap_gru.check_words("form = 'norm rm_x'\n")
+        with self.assertRaisesRegex(ValueError, "rm"):
+            build_microcap_gru.check_words("x = 'Ww/rm+BR'\n")
+
+
 def tiny_gru(hidden: int = 4, seed: int = 0) -> dict:
     """A random one-seed GRU_MODEL with ``hidden`` units, as export_gru packs it."""
     rng = np.random.default_rng(seed)

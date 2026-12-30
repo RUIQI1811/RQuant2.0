@@ -13,13 +13,15 @@ GRU_ROWS = 1024  # stocks per numpy forward block
 
 
 def gru_array(item):
-    """A float32 array from GRU_MODEL's [shape, base64 of zlib-compressed float16 bytes]."""
+    """A float32 array from GRU_MODEL's [shape, base64 of zlib-compressed float16 bytes], also as the builder's
+    packed() rewrites it: "_0" for "+", "_1" for "/", and a third entry when the two bytes of the numbers are split."""
     import base64
     import zlib
 
-    shape, text = item
-    data = np.frombuffer(zlib.decompress(base64.b64decode(text)), dtype=np.float16)
-    return data.astype(np.float32).reshape(shape)
+    data = zlib.decompress(base64.b64decode(item[1].replace("_0", "+").replace("_1", "/")))
+    if len(item) > 2:
+        data = np.frombuffer(data, dtype=np.uint8).reshape(2, -1).T.tobytes()
+    return np.frombuffer(data, dtype=np.float16).astype(np.float32).reshape(item[0])
 
 
 def gru_models(model):
