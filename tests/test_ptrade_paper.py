@@ -319,6 +319,13 @@ class PaperLive(gru.GRULive):
             return base(security, start_date=start_date, frequency=frequency, fields=fields, **kwargs)
 
         names["get_price"] = get_price
+        history = names["get_history"]
+
+        def get_history(count, **kwargs):
+            self.minute_days.append(names["beijing_clock"]()[:8])
+            return history(count, **kwargs)
+
+        names["get_history"] = get_history
 
     @staticmethod
     def with_limits(bars, fields):

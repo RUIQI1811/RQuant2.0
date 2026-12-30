@@ -16,7 +16,7 @@ def plan_scores(inputs, last, clock):
     codes = sorted(quoted.index[quoted.notna().values])
     minutes = collected_minutes(day) if GRU_MINUTE_SOURCE == "intraday" else {}  # noqa: F821
     if gru_finished(minutes, codes) < PAPER_MIN_SHARE * len(codes):  # noqa: F821
-        minutes = fetch_session_minutes(codes, day, rq_log)  # noqa: F821
+        minutes = fetch_session_minutes(codes, day, rq_log, today=day == clock[:8])  # noqa: F821
     found = gru_finished(minutes, codes)  # noqa: F821
     if found < PAPER_MIN_SHARE * len(codes):  # noqa: F821
         raise ValueError("whole-session minute bars of %s for %d of %d quoted stocks only" % (day, found, len(codes)))
