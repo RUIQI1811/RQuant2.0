@@ -19,4 +19,4 @@ date,group,base,seeds,rank_ic_t_2022,top_t_2022,added,run
 2026-12-27,oap,jq240,5,-0.07,-0.23,no,blend5-jq240_oap-seeds42-46
 2026-12-29,oap_extra,jq240_paper_alpha,5,0.06,0.71,no,blend5-jq240_paper_alpha_oap_extra-seeds42-46
 2026-12-30,oap_dedup,jq240_paper_alpha,5,-1.00,-0.52,no,blend5-jq240_paper_alpha_oap_dedup-seeds42-46
-2026-12-30,oap_dedup_20d,jq240_paper_alpha 20d,5,,,pending,
+2026-12-30,oap_dedup_20d,jq240_paper_alpha 20d,5,-0.40,0.85,no,monthly-m1-month_oap-start{0;4;8;12;16}
