@@ -60,3 +60,21 @@ def test_main_reads_the_stores(tmp_path, monkeypatch):
     table = pd.read_csv(tmp_path / "out" / "columns.csv").set_index("column")
     assert table["kept"].to_dict() == {"new:n1": False, "new:n2": True}
     assert table.loc["new:n1", "closest"] == "old:x"
+
+
+def test_deduplicated_oap_union_drops_only_the_repeated_columns():
+    from rquant.factors.catalog import get_catalog
+    from rquant.factors.libraries.jq240_paper_alpha_oap_dedup import REPEATED
+    from rquant.factors.libraries.oap import OAPLibrary
+    from rquant.factors.libraries.registry import get_library_registry
+
+    catalog = get_catalog()
+    selection = get_library_registry().selection("jq240_paper_alpha_oap_dedup")
+    oap = {spec.source_name: spec.canonical_name for spec in OAPLibrary().specs}
+    dropped = {oap[name] for name in REPEATED}
+    base = catalog.canonical_names("jq240") + catalog.canonical_names("paper_alpha")
+    kept = tuple(name for name in catalog.canonical_names("oap") if name not in dropped)
+    assert selection.canonical_names == base + kept
+    assert (len(dropped), len(kept)) == (70, 72)
+    assert all(abs(correlation) >= 0.7 for _, correlation in REPEATED.values())
+    assert not {closest for closest, _ in REPEATED.values()} & set(REPEATED)

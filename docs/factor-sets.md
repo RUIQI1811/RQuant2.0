@@ -268,7 +268,16 @@ python scripts/analysis/group_test.py --group oap --base <jq240 的 5 个 run> -
 
 ```powershell
 python scripts/factor_selection/dedup_new_columns.py --new oap --old jq240 paper_alpha --output runs/factor_sets/oap_dedup/dedup
+rquant --universe main factors build --factor-set jq240_paper_alpha_oap_dedup
+rquant --universe main factors validate --factor-set jq240_paper_alpha_oap_dedup
+# 种子 42 至 46 各一条，按 docs/job-queue.md 排队
+rquant --universe main walk-forward --model lgb --horizon 1d --factor-set jq240_paper_alpha_oap_dedup --first-year 2015 --through 2026-12-08 --seed 42 --resume
+python scripts/analysis/group_test.py --group oap_dedup --base <jq240_paper_alpha 的 5 个 run> --new <5 个 run> --base-blend <run> --new-blend <run> --output runs/factor_sets/oap_dedup/group_test
 ```
+
+**去重结果（2026-12-30，还没看任何收益）**：142 列去掉 70 列，留 72 列，合起来 339 列。53 列和 jq240 某列重复（其中 9 列相关约 0.99 以上，
+基本是同一个因子），17 列只和别的 oap 列重复；没有一列是因为 paper_alpha 去掉的。清单和最像的列在 `jq240_paper_alpha_oap_dedup.REPEATED`。
+留下的列里有 5 列有值的股票不到一半（规则没有覆盖率下限，照规则留着）。
 
 ## Open Source Asset Pricing 补充因子集 oap_extra 和 oap_analyst
 
