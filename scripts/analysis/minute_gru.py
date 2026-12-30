@@ -1,8 +1,9 @@
 """Score the main board with a GRU over each day's 48 five-minute bars, next to a LightGBM walk-forward run.
 
 ``build`` turns the Tushare one-minute bars under ``data/raw/stk_mins`` into ``data/minute_bars_5min/month=YYYYMM.npz``
-(``five_minute_bars``; months already written are skipped). ``score <base_run> <work_dir>`` trains, for every prediction
-year of ``base_run`` (default from 2020, the first year with three earlier years of minute bars), the GRU on that
+(``five_minute_bars``; months already written are skipped, except the newest, which may have grown).
+``score <base_run> <work_dir>`` trains, for every prediction year of ``base_run`` (default from 2020, the first year
+with three earlier years of minute bars), the GRU on that
 window's train segment: each seed first finds its epoch count by early stopping on the inner validation segment, then
 is retrained on the whole train segment. It writes ``<work_dir>/year=YYYY.parquet`` with the label, ``gru_static`` (the
 seeds' mean) and ``gru_online_<lr>`` (the same models updated every day, from labels up to t-2). Labels and rows come
@@ -72,7 +73,8 @@ def build(root: Path, workers: int) -> None:
     codes = sorted(entry.name.split("=", 1)[1] for entry in os.scandir(raw / "freq=1min") if entry.is_dir())
     months = sorted({entry.name.split("=", 1)[1] for code in codes
                      for entry in os.scandir(raw / f"freq=1min/ts_code={code}") if entry.is_dir()})
-    todo = [month for month in months if not (output / f"month={month}.npz").exists()]
+    written = [month for month in months if (output / f"month={month}.npz").exists()]
+    todo = [month for month in months if month not in written[:-1]]
     print(f"{len(codes)} stocks, {len(months)} months, {len(todo)} to build", flush=True)
     with ProcessPoolExecutor(workers) as pool:
         futures = [pool.submit(build_month, str(raw), str(root / "data/canonical"), str(output), month, codes)
@@ -113,18 +115,24 @@ def mean_amounts(root: Path, start: pd.Timestamp, end: pd.Timestamp) -> pd.Serie
 
 def window_data(root: Path, window: dict[str, Any]) -> tuple[pd.DataFrame, np.ndarray]:
     """The window's label rows that have minute bars, sorted by day, and their ``FEATURES``."""
-    from rquant.workflow.minute_gru import FEATURES, day_features
-
     start = pd.Timestamp(window["inner_segments"]["train"][0])
     end = pd.Timestamp(window["segments"]["test"][1])
     labels = pd.concat(
         [pd.read_parquet(root / LABELS / f"year={year}.parquet", columns=[*KEYS, "label"])
          for year in range(start.year, end.year + 1)], ignore_index=True)
     labels["datetime"] = pd.to_datetime(labels["datetime"])
-    labels = labels[labels["datetime"].between(start, end)]
+    return row_features(root, labels[labels["datetime"].between(start, end)], start, end)
+
+
+def row_features(root: Path, wanted: pd.DataFrame, start: pd.Timestamp,
+                 end: pd.Timestamp) -> tuple[pd.DataFrame, np.ndarray]:
+    """The rows of ``wanted`` (``KEYS`` and any other columns, dated in [start, end]) that have minute bars, sorted by
+    day, and their ``FEATURES``. The market channels are means over a day's rows: pass the whole universe."""
+    from rquant.workflow.minute_gru import FEATURES, day_features
+
     keys, bars = load_bars(root, start, end)
     keys["position"] = np.arange(len(keys))
-    rows = labels.merge(keys, on=KEYS, how="inner").sort_values(KEYS).reset_index(drop=True)
+    rows = wanted.merge(keys, on=KEYS, how="inner").sort_values(KEYS).reset_index(drop=True)
     amount = mean_amounts(root, start, end).reindex(pd.MultiIndex.from_frame(rows[KEYS])).to_numpy()
     x = np.empty((len(rows), bars.shape[1], len(FEATURES)), dtype=np.float32)
     days = rows["datetime"].to_numpy()
