@@ -126,9 +126,7 @@ def runtime() -> dict:
 def models(paper_path: Path, gru_path: Path) -> str:
     paper = json.loads(paper_path.read_text(encoding="utf-8"))
     paper = {key: paper[key] for key in ("run", "prediction_year", "fit_period", "features", "mean", "std", "seeds")}
-    gru = json.loads(gru_path.read_text(encoding="utf-8"))
-    gru.pop("verify", None)
-    return f"PAPER_MODEL = {paper!r}\n\nGRU_MODEL = {gru!r}"
+    return f"PAPER_MODEL = {paper!r}\n\nGRU_MODEL = {gru_build.gru_model(gru_path)!r}"
 
 
 def expected(path: Path = PARITY_DATA) -> str:
@@ -236,6 +234,7 @@ def build_live(paper_path: Path = PAPER_MODEL, gru_path: Path = gru_build.GRU_MO
         *blend.self_check_parts(blend_reference(), PARITY_POOL, gru_build.PARITY_DAY, models(paper_path, gru_path)),
     ])
     source = _finish(parts, jq.PTRADE_LIVE_BANNED)
+    gru_build.check_words(source)
     for old, new in SELF_CHECK_LIMITS:
         if source.count(f"\n{old} ") != 1:
             raise ValueError(f"self_check.py must set {old} exactly once")

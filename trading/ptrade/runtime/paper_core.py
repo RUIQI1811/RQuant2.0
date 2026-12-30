@@ -82,7 +82,7 @@ def paper_stats(inputs, date, minutes, cache, log=print):
                 day.strftime("%Y%m%d"), finished, len(codes)))
         store[day] = paper_day_stats(bars)
     for day in sorted(store)[:-PAPER_KEEP_DAYS]:
-        del store[day]
+        store.pop(day)
     log("paper.stats", "%d days, %d fetched, %.0fs" % (len(store), asked, time.time() - began))
     return dict((day, frame) for day, frame in store.items() if day <= date)
 
