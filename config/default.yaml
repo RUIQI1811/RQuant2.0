@@ -45,6 +45,8 @@ backtest:
   stamp_tax_before_2023_08_28: 0.001
   stamp_tax_from_2023_08_28: 0.0005
   impact_cost: 0.0
+  # Square-root impact Y * 20-day volatility * sqrt(trade value / 20-day mean turnover); Y is about 1, 0 = off.
+  impact_coefficient: 0.0
   # topk-dropout: equal-weighted top K (topk, n_drop). enhanced-indexing: Qlib's EnhancedIndexingOptimizer weights the
   # universe against its own float-cap index with a 10-factor PCA risk model (`rquant report --strategy` overrides).
   strategy: topk-dropout

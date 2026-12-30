@@ -163,6 +163,7 @@ rquant doctor --skip-permission-check
 | `backtest.n_drop`                |          `5` | 每次调仓最多换出数量；等于 `topk` 时全量调整到最新前 `topk` 名 |
 | `backtest.rebalance_days`        |          `1` | 每隔多少个交易日调仓一次（从第一个预测日起算），其余交易日不下单 |
 | `backtest.impact_cost`           |        `0.0` | Qlib 二次冲击成本系数，按成交额占当日成交额比例的平方计费 |
+| `backtest.impact_coefficient`    |        `0.0` | 平方根冲击成本系数 Y：单边 Y × 20 日波动率 × √(成交额 ÷ 20 日日均成交额)，文献量级约 1 |
 
 如需使用其他配置文件，所有命令都可以在主命令前指定：
 
@@ -678,7 +679,9 @@ qrun src/rquant/workflow/workflows/lgb.yaml
 可选预测期限：
 
 - `1d`：下一交易日开盘到再下一交易日开盘的收益；
-- `5d`：下一交易日开盘到第六个交易日开盘的收益，并按每 5 个交易日取一个预测锚点。
+- `5d`：下一交易日开盘到第六个交易日开盘的收益，并按每 5 个交易日取一个预测锚点；加 `--predict-every-day` 保留每天的预测。
+
+`--size-neutral-label` 把训练标签换成收益减去当天同市值十分组的平均收益，需要 `data build-reference` 的 `daily_basic`。
 
 每个预测年使用此前 `workflow.train_years`（默认 3）个完整自然年：训练窗口最后 `workflow.validation_months`
 （默认 6）个月用于模型选择，随后在整个训练窗口内重新拟合并预测下一年。最早的预测年为 `data.formal_start`
@@ -751,7 +754,7 @@ long-only 回测并做 `risk_analysis`。策略（`rquant.qlib_ext.strategy.Liqu
 - T+1；
 - 停牌不可交易；
 - 按方向执行开盘涨停不可买、开盘跌停不可卖；
-- 佣金、最低佣金、印花税和可选的冲击成本（`backtest.impact_cost`）来自 `config/default.yaml`；
+- 佣金、最低佣金、印花税和可选的冲击成本（`backtest.impact_cost`、`backtest.impact_coefficient`）来自 `config/default.yaml`；
 - 最后一个可用开盘尝试在相同约束下清仓，无法卖出的证券会明确保留在清单中。
 
 组合参数可以在命令行临时覆盖配置，例如复现旧的每日最多换 5 只：
@@ -882,7 +885,7 @@ IC、分组收益和多空收益可以用于诊断因子，但最终可交易结
 
 - 这是研究模拟，不是实盘账户收益；
 - 没有订单簿排队模型；
-- 没有市场冲击或成交容量模型；
+- 默认不计市场冲击（`backtest.impact_coefficient` 可打开），没有成交容量模型；
 - 日线数据无法刻画开盘集合竞价的盘中成交优先级；
 - 回测结果不能替代交易前风险评估。
 

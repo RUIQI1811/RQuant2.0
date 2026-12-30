@@ -8,7 +8,7 @@ from typing import Any
 
 from rquant.errors import DataContractError, DependencyError
 from rquant.io import atomic_write_json, mlflow_copies_in_runs, sha256_file
-from rquant.qlib_ext.exchange import AshareCostModel, AshareExchange
+from rquant.qlib_ext.exchange import IMPACT_FIELDS, AshareCostModel, AshareExchange, SquareRootImpact
 from rquant.qlib_ext.loader import LABEL_EXPRESSIONS
 
 STRATEGIES = ("topk-dropout", "enhanced-indexing", "score-line")
@@ -31,6 +31,9 @@ class PortfolioConfig:
     stamp_tax_before: float = 0.001
     stamp_tax_after: float = 0.0005
     impact_cost: float = 0.0
+    # Y of the square-root impact Y * volatility * sqrt(trade value / mean daily turnover), both over the 20 trading
+    # days before the trade (rquant.qlib_ext.exchange.SquareRootImpact); 0 leaves it out.
+    impact_coefficient: float = 0.0
     universe: str = "csi300"
     # Trade only every `rebalance_days` trading days, counted from the first prediction date. With n_drop == topk each
     # rebalance replaces every holding that fell out of the latest top-K, so the book becomes that top-K.
@@ -78,6 +81,8 @@ class PortfolioConfig:
             raise ValueError(f"n_drop must be between 1 and topk={self.topk}, got {self.n_drop}")
         if self.rebalance_days < 1:
             raise ValueError(f"rebalance_days must be at least 1, got {self.rebalance_days}")
+        if not (math.isfinite(self.impact_coefficient) and self.impact_coefficient >= 0):
+            raise ValueError(f"impact_coefficient must be finite and not negative, got {self.impact_coefficient}")
         if self.strategy not in STRATEGIES:
             raise ValueError(f"strategy must be one of {STRATEGIES}, got {self.strategy}")
         if self.risk_lookback_days < 2 or self.risk_factors < 1:
@@ -132,16 +137,27 @@ class PortfolioBacktestRunner:
         reference_root: str | Path | None = None,
         horizon: str | None = None,
         factor_root: str | Path | None = None,
+        no_buy: Any = None,
     ) -> None:
         """``horizon`` names the label the predictions were trained on; without it the signal is not scored.
         ``reference_root`` is ``<canonical>/reference``; the structured risk model also reads the canonical bars next
-        to it and the barra_cne6 store under ``factor_root`` (the run universe's factor root)."""
+        to it and the barra_cne6 store under ``factor_root`` (the run universe's factor root).
+        ``no_buy`` is a frame of (``datetime`` of the signal, ``instrument``) rows the plain topk-dropout strategy may
+        not buy; holdings among them are still sold by their rank."""
         self.qlib_root = Path(qlib_root)
         self.run_directory = Path(run_directory)
         self.config = config or PortfolioConfig()
         self.reference_root = Path(reference_root) if reference_root is not None else None
         self.factor_root = Path(factor_root) if factor_root is not None else None
         self.horizon = horizon
+        self.no_buy = no_buy
+        if no_buy is not None and (
+            self.config.strategy != "topk-dropout"
+            or self.config.entry != "open"
+            or self.config.min_score_z is not None
+            or self.config.exit_rank_pct is not None
+        ):
+            raise DataContractError("no_buy is only supported with the plain topk-dropout strategy traded at the open")
         if self.config.strategy == "enhanced-indexing" and self.reference_root is None:
             raise DataContractError("enhanced-indexing needs the reference data root for float market caps")
         if self.config.strategy == "enhanced-indexing" and self.config.risk_model == "structured":
@@ -193,6 +209,7 @@ class PortfolioBacktestRunner:
             stamp_tax_before=self.config.stamp_tax_before,
             stamp_tax_after=self.config.stamp_tax_after,
         )
+        traded = sorted(predictions["instrument"].unique())
         exchange = AshareExchange(
             freq="day",
             start_time=start_time,
@@ -200,8 +217,9 @@ class PortfolioBacktestRunner:
             # Quotes must cover every instrument the strategy can hold, for its whole history: a "csi300" market only
             # returns quotes inside membership spans, so holdings that left the index could never be sold again.
             # The signal itself is already restricted to point-in-time universe members, so buys stay in-universe.
-            codes=sorted(predictions["instrument"].unique()),
+            codes=traded,
             cost_model=cost_model,
+            impact=_square_root_impact(D, self.config.impact_coefficient, traded, start_time, end_time),
             trade_unit=self.config.trade_unit,
             impact_cost=self.config.impact_cost,
             **exchange_trading_rules(self.config),
@@ -242,6 +260,9 @@ class PortfolioBacktestRunner:
             if self.config.min_score_z is not None or self.config.exit_rank_pct is not None:
                 strategy_class = "ScoreRuleTopkDropoutStrategy"
                 strategy_kwargs.update(min_score_z=self.config.min_score_z, exit_rank_pct=self.config.exit_rank_pct)
+            elif self.no_buy is not None:
+                strategy_class = "BuyBlockTopkDropoutStrategy"
+                strategy_kwargs["no_buy"] = self.no_buy
         port_analysis_config = {
             "strategy": {
                 "class": strategy_class,
@@ -323,6 +344,7 @@ class PortfolioBacktestRunner:
             "end": str(pd.Timestamp(end_time).date()),
             "config": asdict(self.config),
             "signal_days": signal_days,
+            "no_buy_rows": None if self.no_buy is None else len(self.no_buy),
             "constraints": {
                 "rebalance": _rebalance_description(self.config),
                 "deal_price": (
@@ -340,11 +362,7 @@ class PortfolioBacktestRunner:
                 ),
                 "suspension": "Qlib $close NaN",
                 "price_limit": _limit_description(self.config),
-                "market_impact": (
-                    f"impact_cost * (trade_value / daily_value)^2, impact_cost={self.config.impact_cost}"
-                    if self.config.impact_cost
-                    else False
-                ),
+                "market_impact": _impact_description(self.config),
                 "queue_model": False,
                 "capacity_model": False,
                 "terminal_liquidation": "attempted on the final available open under the same trading constraints",
@@ -377,7 +395,8 @@ class PortfolioBacktestRunner:
     ) -> Any:
         """The risk model over every predicted instrument, from ``risk_lookback_days`` rows before the first signal
         through the last trading day."""
-        from rquant.qlib_ext.strategy import RiskModelData, load_float_cap
+        from rquant.data.reference import load_daily_basic
+        from rquant.qlib_ext.strategy import RiskModelData
 
         assert self.reference_root is not None
         # The structured model needs `lookback` daily factor returns, so one more day of prices and exposures.
@@ -391,7 +410,8 @@ class PortfolioBacktestRunner:
         quotes.columns = ["close", "volume"]
         close = quotes["close"].unstack(level="instrument").sort_index()
         volume = quotes["volume"].unstack(level="instrument").sort_index()
-        float_cap = load_float_cap(self.reference_root, history_start, end_time, instruments)
+        float_cap = load_daily_basic(self.reference_root, "circ_mv", history_start, end_time, instruments)
+        float_cap = float_cap.unstack(level="instrument")
         if self.config.risk_model == "structured":
             from rquant.qlib_ext.riskmodel import StructuredRiskModelData, load_barra_descriptors, load_sector
 
@@ -673,6 +693,26 @@ def _position_artifact(pd: Any, positions: dict[Any, Any], exchange: Any) -> Any
             )
     holding_columns = ["datetime", "instrument", "adjusted_amount", "shares", "factor"]
     return pd.DataFrame(holding_rows, columns=holding_columns)
+
+
+def _square_root_impact(
+    D: Any, coefficient: float, instruments: list[str], start_time: Any, end_time: Any
+) -> SquareRootImpact | None:
+    if not coefficient:
+        return None
+    fields = D.features(instruments, list(IMPACT_FIELDS.values()), start_time=start_time, end_time=end_time, freq="day")
+    fields.columns = list(IMPACT_FIELDS)
+    panels = {name: fields[name].unstack(level="instrument") for name in IMPACT_FIELDS}
+    return SquareRootImpact(coefficient, **panels)
+
+
+def _impact_description(config: PortfolioConfig) -> str | bool:
+    parts = []
+    if config.impact_cost:
+        parts.append(f"impact_cost * (trade_value / daily_value)^2, impact_cost={config.impact_cost}")
+    if config.impact_coefficient:
+        parts.append(f"{config.impact_coefficient} * volatility_20d * sqrt(trade_value / mean_turnover_20d)")
+    return "; ".join(parts) or False
 
 
 def _trade_artifact(pd: Any, indicator: Any, exchange: Any) -> Any:

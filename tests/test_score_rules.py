@@ -134,6 +134,27 @@ class ScoreRulesTests(unittest.TestCase):
                     actual = self._strategy(scores, holdings, **options, **rules).generate_trade_decision()
                     self.assertEqual(self._orders(expected), self._orders(actual), rules)
 
+    # Break caught: a blocked holding losing its rank (sold at once), never being sold, or a blocked stock being bought.
+    def test_blocked_stocks_are_not_bought_but_holdings_among_them_trade_by_rank(self) -> None:
+        import pandas as pd
+        from qlib.contrib.strategy.signal_strategy import TopkDropoutStrategy
+
+        from rquant.qlib_ext.strategy import _BuyBlockedSignal
+
+        scores = self._scores(3)
+        ranked = list(scores.sort_values(ascending=False).index)
+        # Held: ranks 2 to 9 (index 1 to 8) and the two worst; blocked: the best stock, one good and one bad holding.
+        holdings = [*ranked[1:9], *ranked[-2:]]
+        blocked = [ranked[0], ranked[2], ranked[-1]]
+        strategy = self._strategy(scores, holdings, topk=10, n_drop=2)
+        day = strategy.level_infra["trade_calendar"].get_step_time(shift=1)[0]
+        rows = pd.DataFrame({"datetime": day, "instrument": blocked})
+        strategy.signal = _BuyBlockedSignal(strategy.signal, rows, strategy.trade_position.get_stock_list)
+        orders = self._orders(TopkDropoutStrategy.generate_trade_decision(strategy))
+
+        self.assertEqual(set(ranked[-2:]), {code for code, direction, _ in orders if direction == 0})
+        self.assertEqual({ranked[9], ranked[10]}, {code for code, direction, _ in orders if direction == 1})
+
     # Break caught: a score line that buys below it, re-spends the skipped cash on the other buys, or touches sells.
     def test_score_line_skips_weak_buys_and_keeps_their_cash(self) -> None:
         import pandas as pd

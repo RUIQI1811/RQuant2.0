@@ -279,6 +279,7 @@ def _one(args: argparse.Namespace) -> None:
         stamp_tax_before=float(backtest.get("stamp_tax_before_2023_08_28", 0.001)),
         stamp_tax_after=float(backtest.get("stamp_tax_from_2023_08_28", 0.0005)),
         impact_cost=float(backtest.get("impact_cost", 0.0)),
+        impact_coefficient=float(backtest.get("impact_coefficient", 0.0)),
         universe=UNIVERSE,
     )
     run_dir = Path(args.run_dir)
