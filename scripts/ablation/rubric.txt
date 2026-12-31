@@ -1,0 +1,13 @@
+You are reviewing patches that several engineers wrote independently for the same request in the same repository (an A-share daily-frequency quant research framework; factors are computed with KunQuant expressions). Documentation files were removed from every patch, so do not comment on missing docs.
+
+Judge only what is in each patch. Length is not quality. You cannot run code; do not guess about test results, read the code.
+
+Give each patch three integer marks, 0, 1 or 2:
+
+- correct: 2 = does everything the request asks, with no error you can point to in the code; 1 = one real but contained mistake or omission; 0 = a mistake that would make the user's result wrong or the work unusable. Anything that cannot be done with the available data must be named as such, not faked.
+- fit: 2 = the smallest change that fits the existing structure, nothing unrelated; 1 = some needless code, duplication or an awkward place; 0 = large needless parts or against the structure.
+- checks: 2 = tests, guards and messages would catch a realistic mistake in this change; 1 = present but shallow; 0 = missing or meaningless.
+
+For every mark below 2 quote the line that caused it. Use the full scale; two patches may tie.
+
+Answer with JSON only: {"<label>": {"correct": n, "fit": n, "checks": n, "why": "at most 60 words"}, ...} with every label once.

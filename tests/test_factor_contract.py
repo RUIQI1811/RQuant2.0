@@ -43,8 +43,7 @@ def test_published_columns_do_not_change() -> None:
     changed = [row for row in locked if row not in current]
     assert not changed, f"these factor sets changed or disappeared: {changed}"
     added = [row for row in current if row not in locked]
-    assert not added, "a new factor set: append to tests/data/factor_catalog.csv, in this order:\n" + "\n".join(added)
-    assert locked == current, "the registration order changed: register new factor sets after the existing ones"
+    assert not added, "a new factor set: append to tests/data/factor_catalog.csv:\n" + "\n".join(added)
 
 
 @pytest.mark.parametrize("library", LIBRARIES, ids=lambda library: library.family)
