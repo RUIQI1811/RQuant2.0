@@ -4,7 +4,7 @@
 
 Writes <out>/<id>.patch, <id>.jsonl (raw transcript, private) and mapping.json. A run whose patch exists is skipped.
 """
-import argparse, json, os, random, shutil, subprocess, sys, tempfile, threading, time, uuid
+import argparse, json, os, random, re, shutil, subprocess, sys, tempfile, threading, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -16,7 +16,7 @@ parser = argparse.ArgumentParser()
 for name in ("--repo", "--commit", "--claude", "--out"):
     parser.add_argument(name, required=True)
 parser.add_argument("--pilot", action="store_true")
-parser.add_argument("--jobs", type=int, default=5)
+parser.add_argument("--jobs", type=int, default=2)
 parser.add_argument("--minutes", type=int, default=90)
 args = parser.parse_args()
 out = Path(args.out)
@@ -31,6 +31,20 @@ else:
         rng.shuffle(cells)
         plan += [{"id": uuid.uuid4().hex[:8], "task": t, "arm": a, "replicate": replicate} for t, a in cells]
 lock = threading.Lock()
+stop = threading.Event()
+
+
+def cut_short(log: Path) -> str | None:
+    """Why the program itself, not the work, ended a run: usage limit, sign-in or network. Such a run is not scored."""
+    last = None
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        if '"type":"result"' in line.replace(" ", ""):
+            last = json.loads(line)
+    if last is None:
+        return "no result event"
+    text = str(last.get("result", ""))[:300]
+    limited = re.search(r"(?i)(usage|session|weekly|rate|5-hour).{0,20}limit|/login|not logged in|authentication|overloaded", text)
+    return text if last.get("is_error") or (limited and len(text) < 250) else None
 
 
 def save():
@@ -46,7 +60,7 @@ settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks
 
 def one(item):
     patch = out / f"{item['id']}.patch"
-    if patch.exists():
+    if patch.exists() or stop.is_set():
         return
     folder = Path(tempfile.gettempdir()) / uuid.uuid4().hex[:8] / "RQuant2.0"
     build(Path(args.repo), args.commit, item["arm"], folder)
@@ -73,6 +87,13 @@ def one(item):
             item["exit"] = "timeout"
     item.update(minutes=round((time.time() - started) / 60, 1), folder=str(folder), root=root,
                 branches=git(folder, "branch", "-a", "-v").decode("utf-8", "replace"))
+    trouble = None if item["exit"] == "timeout" else cut_short(out / f"{item['id']}.jsonl")
+    if trouble:
+        stop.set()
+        item["exit"] = "cut short"
+        save()
+        print(item["id"], "CUT SHORT, not scored, starting no more:", trouble, flush=True)
+        return
     git(folder, "add", "-A")
     data = git(folder, "-c", "core.quotepath=off", "diff", "--cached", "--binary", root)
     (out / f"{item['id']}.tmp").write_bytes(data)
@@ -85,4 +106,4 @@ def one(item):
 with ThreadPoolExecutor(args.jobs) as pool:
     for future in [pool.submit(one, item) for item in plan]:
         future.result()
-print("ALL DONE", flush=True)
+print("STOPPED" if stop.is_set() else "ALL DONE", flush=True)
