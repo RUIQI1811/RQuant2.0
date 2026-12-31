@@ -134,11 +134,6 @@ class FactorLibraryRegistryTests(unittest.TestCase):
         self.assertEqual(158, len(alpha158.ALPHA158_SOURCE_NAMES))
         self.assertEqual(360, len(alpha360.ALPHA360_SOURCE_NAMES))
 
-        for module in (alpha101, alpha158, alpha360):
-            source = inspect.getsource(module)
-            self.assertNotIn("from KunQuant.predefined", source)
-            self.assertNotIn("import KunQuant.predefined", source)
-
         self.assertIsNone(importlib.util.find_spec("rquant.factors.operators"))
         extension_source = inspect.getsource(kunquant_extensions)
         self.assertIn("class GroupNeutralize", extension_source)

@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / ".claude" / "hooks" / "protect_live.py"
 
 
-def _load():
-    spec = importlib.util.spec_from_file_location("protect_live", HOOK)
+def _load(name: str = "protect_live"):
+    spec = importlib.util.spec_from_file_location(name, HOOK.with_name(f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
@@ -235,3 +235,50 @@ def test_worktree_hook_script_denies() -> None:
         [sys.executable, str(WORKTREE_HOOK)], input=payload, capture_output=True, text=True, check=True
     )
     assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+guard_git = _load("guard_git")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin main",
+        "git push origin HEAD:main",
+        "git -C F:/x push origin feature:refs/heads/main",
+        "git push --force origin feature",
+        "git push -f",
+        "git push origin +feature",
+        "git reset --hard origin/main",
+        "git clean -fdx",
+        "git checkout -- .",
+        "git restore .",
+        "rm -rf data/factors-main/jq240",
+        "cd x && rm -r runs/walk-forward/a",
+        "Remove-Item -Recurse -Force .\\runs\\walk-forward\\a",
+        "Remove-Item .\\data\\raw -Recurse",
+    ],
+)
+def test_commands_that_drop_work_or_write_to_main_ask(command: str) -> None:
+    assert guard_git.decide(_bash(command)) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push -u origin claude/main-universe",
+        "git push origin fix/main",
+        "git push --force-with-lease origin feature",
+        "git fetch origin main",
+        "git merge origin/main",
+        "git reset HEAD~1",
+        "git clean -n",
+        "git checkout main",
+        "git restore src/rquant/cli.py",
+        "rm -rf /tmp/work",
+        "rm data/notes.txt",
+        "ls -R runs/",
+    ],
+)
+def test_other_git_and_delete_commands_pass(command: str) -> None:
+    assert guard_git.decide(_bash(command)) is None

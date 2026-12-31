@@ -54,9 +54,18 @@ target-version = "py311"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+# TID251: the banned imports below. BLE001, S110, S112: an exception is handled or raised, never swallowed.
+select = ["E", "F", "I", "UP", "B", "TID251", "BLE001", "S110", "S112"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"KunQuant.predefined".msg = "RQuant owns its formulas: write them in rquant.factors.libraries with KunQuant operators."
 
 [tool.ruff.lint.per-file-ignores]
 "src/rquant/runs.py" = ["UP017"]
 "src/rquant/data/qlib_builder.py" = ["UP017"]
-"src/rquant/cli.py" = ["UP017"]
+"src/rquant/cli.py" = ["UP017", "BLE001"]
+# These report or re-raise what they catch.
+"src/rquant/data/collector.py" = ["BLE001"]
+"src/rquant/factors/engine.py" = ["BLE001"]
+"scripts/ops/job_queue.py" = ["BLE001"]
+".claude/hooks/*.py" = ["BLE001"]

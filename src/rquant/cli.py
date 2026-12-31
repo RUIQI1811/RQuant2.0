@@ -6,6 +6,7 @@ import importlib.metadata
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -207,6 +208,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME=PATH",
         help="Register a project-local external factor input, for example style_factors=data/reference/style.parquet",
     )
+    factor_build.add_argument(
+        "--replace-longer-store",
+        action="store_true",
+        help="Allow --start/--end to replace an existing store that covers more days (a build never appends)",
+    )
     factor_build.set_defaults(handler=_factor_build, run_category="factors-build")
     factor_validate = factor_commands.add_parser("validate", help="Validate stored factor columns and ordering")
     factor_validate.add_argument("--factor-set", choices=_factor_sets(), required=True)
@@ -316,6 +322,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Score the predictions (Qlib SigAnaRecord IC / Rank IC) and summarise feature importance, without the "
         "portfolio backtest",
+    )
+    target = report.add_mutually_exclusive_group()
+    target.add_argument(
+        "--copy-to",
+        metavar="NEW_RUN_ID",
+        help="Copy the run's predictions to this new run and report there, leaving RUN_ID as it is "
+        "(e.g. RUN_ID-top30-drop3)",
+    )
+    target.add_argument(
+        "--overwrite", action="store_true", help="Replace a report this run already has with other portfolio settings"
     )
     report.set_defaults(handler=_report, run_category="report")
 
@@ -507,11 +523,12 @@ def _doctor(args: argparse.Namespace) -> int:
         )
     token = os.environ.get("TUSHARE_TOKEN")
     record("TUSHARE_TOKEN", bool(token), "set" if token else "missing")
+    catalog = get_catalog()  # tests/data/factor_catalog.csv locks its content
     record(
-        "factor_catalog",
-        len(get_catalog().specs) == 1936,
-        {"columns": len(get_catalog().specs), "fingerprint": get_catalog().fingerprint},
+        "factor_catalog", bool(catalog.specs), {"columns": len(catalog.specs), "fingerprint": catalog.fingerprint}
     )
+    # An editable install of another checkout would run that checkout's code on this project's data.
+    record("rquant_source", *_runs_this_checkout(root), required=False)
     config_path = Path(args.config)
     if not config_path.is_absolute():
         config_path = root / config_path
@@ -532,6 +549,11 @@ def _doctor(args: argparse.Namespace) -> int:
     payload = {"status": "ok" if all(item["ok"] for item in checks if item["required"]) else "failed", "checks": checks}
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0 if payload["status"] == "ok" else 1
+
+
+def _runs_this_checkout(root: Path) -> tuple[bool, str]:
+    package = Path(__file__).resolve().parent
+    return package == (root / "src" / "rquant").resolve(), str(package)
 
 
 def _probe_tushare_permissions(token: str) -> tuple[bool, dict[str, Any]]:
@@ -841,8 +863,23 @@ def _factor_catalog(args: argparse.Namespace) -> int:
     return 0
 
 
+def _require_no_shorter_store(manifest_path: Path, start: str | None, end: str | None) -> None:
+    """A dated build replaces the whole store, so it would drop the days outside its range."""
+    if not (start or end) or not manifest_path.exists():
+        return
+    stored = json.loads(manifest_path.read_text(encoding="utf-8"))
+    first, last = str(stored.get("start", ""))[:10], str(stored.get("end", ""))[:10]
+    if (start and first and start[:10] > first) or (end and last and end[:10] < last):
+        raise DataContractError(
+            f"{manifest_path.parent} covers {first} to {last}; a build of {start or first} to {end or last} would "
+            "replace all of it. Build without --start/--end, or pass --replace-longer-store"
+        )
+
+
 def _factor_build(args: argparse.Namespace) -> int:
     def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
+        if not args.replace_longer_store:
+            _require_no_shorter_store(paths.factors / args.factor_set / "manifest.json", args.start, args.end)
         factor_config = config.get("factors", {})
         external_inputs = _factor_external_inputs(args)
         engine = create_factor_engine(
@@ -1097,6 +1134,40 @@ def _resolve_report_run_directory(runs_root: str | Path, run_id: str) -> Path:
     raise DataContractError(f"Run does not exist: {categorized}")
 
 
+# What a walk-forward leaves; everything else in its directory comes from a report.
+_WALK_FORWARD_FILES = ("predictions.parquet", "walk_forward.json", "feature_importance.parquet")
+
+
+def _copy_walk_forward(source: Path, name: str) -> Path:
+    """A new run directory next to ``source`` with its predictions and none of its reports."""
+    if Path(name).name != name or name in ("", ".", ".."):
+        raise DataContractError(f"--copy-to takes a run id, not a path: {name!r}")
+    target = source.parent / name
+    if target.exists():
+        raise DataContractError(f"Run already exists: {target}")
+    target.mkdir()
+    for file in _WALK_FORWARD_FILES:
+        if (source / file).exists():
+            shutil.copy2(source / file, target / file)
+    return target
+
+
+def _require_same_portfolio(run_directory: Path, portfolio: dict[str, Any], run_id: str) -> None:
+    """A second report with other settings would silently replace the first one's numbers."""
+    path = run_directory / "backtest.json"
+    if not path.exists():
+        return
+    before = json.loads(path.read_text(encoding="utf-8")).get("config") or {}
+    now = json.loads(json.dumps(portfolio, default=str))
+    changed = {key: (before[key], now[key]) for key in now if key in before and before[key] != now[key]}
+    if changed:
+        settings = ", ".join(f"{key} {old} -> {new}" for key, (old, new) in sorted(changed.items()))
+        raise DataContractError(
+            f"{run_id} already has a report with other settings ({settings}). Keep it and report into a copy with "
+            f"--copy-to {run_id}-<settings>, or replace it with --overwrite"
+        )
+
+
 def _report(args: argparse.Namespace) -> int:
     def action(run: RunContext, config: dict[str, Any], paths: ProjectPaths) -> dict[str, Any]:
         run_directory = _resolve_report_run_directory(paths.runs, args.run_id)
@@ -1136,6 +1207,10 @@ def _report(args: argparse.Namespace) -> int:
                 **({"risk_model": args.risk_model} if args.risk_model else {}),
             },
         )
+        if args.copy_to:
+            run_directory = _copy_walk_forward(run_directory, args.copy_to)
+        elif not args.overwrite:
+            _require_same_portfolio(run_directory, asdict(portfolio_config), args.run_id)
         run.add_input("walk_forward_run_id", args.run_id)
         run.add_input("walk_forward_run_directory", str(run_directory))
         run.add_input("predictions_sha256", sha256_file(predictions_path))

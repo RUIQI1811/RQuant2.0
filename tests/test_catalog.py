@@ -30,10 +30,9 @@ class FactorCatalogTests(unittest.TestCase):
         self.assertEqual(source_names, [spec.source_name for spec in specs])
         self.assertEqual(expressions, [spec.formula for spec in specs])
 
-    # Break caught: the retired combined bundle reappearing, or removing it dropping factors from the catalog.
-    def test_combined_is_retired_without_shrinking_the_catalog(self) -> None:
+    # Break caught: the retired combined bundle reappearing.
+    def test_combined_is_retired(self) -> None:
         catalog = get_catalog()
-        self.assertEqual(1936, len(catalog.specs))
         self.assertNotIn("combined", catalog.factor_sets())
 
     # Break caught: Alpha158 specs that omit, duplicate, or reorder canonical output positions.
