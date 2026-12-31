@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ops" / "job_queue.py"
@@ -43,6 +44,11 @@ class JobQueueTests(unittest.TestCase):
 
     def tick(self, available_gb: float = ENOUGH_GB) -> None:
         job_queue.tick(self.root, self.messages.append, available_gb)
+
+    def uses_memory(self, job_id: str, peak: float = 5.0) -> None:
+        """What the supervisor records on Windows; it measures nothing elsewhere."""
+        attempts = self.wait(job_id, job_queue.RUNNING).attempts
+        self.past(job_id, *attempts[:-1], {**attempts[-1], "peak_gb": peak})
 
     def wait(self, job_id: str, *states: str) -> job_queue.Job:
         deadline = time.time() + 60
@@ -92,8 +98,8 @@ class JobQueueTests(unittest.TestCase):
         old, new = self.add("old", "import time; time.sleep(300)"), self.add("new", "import time; time.sleep(300)",
                                                                              gpu=True)
         self.tick()
-        self.wait(old, job_queue.RUNNING)
-        self.wait(new, job_queue.RUNNING)
+        self.uses_memory(old)
+        self.uses_memory(new)
         self.tick(available_gb=job_queue.CRITICAL_GB - 1)
         self.wait(new, job_queue.QUEUED)
         self.assertEqual(job_queue.RUNNING, self.job(old).state)
@@ -105,6 +111,41 @@ class JobQueueTests(unittest.TestCase):
         job_queue.cancel(self.root, new)
         self.tick()
         self.wait(new, job_queue.CANCELLED)
+
+    # Break caught: a waiting script is stopped although that frees nothing, and the job that holds the memory goes on.
+    def test_low_memory_leaves_jobs_that_hold_none_alone(self) -> None:
+        train = self.add("train", "import time; time.sleep(300)")
+        waiter = self.add("waiter", "import time; time.sleep(300)", gpu=True)
+        self.tick()
+        self.wait(waiter, job_queue.RUNNING)
+        self.wait(train, job_queue.RUNNING)
+        self.tick(available_gb=job_queue.CRITICAL_GB - 1)
+        self.assertEqual([job_queue.RUNNING] * 2, [self.job(job_id).state for job_id in (train, waiter)])
+        self.uses_memory(train)
+        self.tick(available_gb=job_queue.CRITICAL_GB - 1)
+        self.wait(train, job_queue.QUEUED)
+        self.assertEqual(job_queue.RUNNING, self.job(waiter).state)
+        job_queue.cancel(self.root, waiter)
+        self.tick()
+        self.wait(waiter, job_queue.CANCELLED)
+
+    # Break caught: a job starts and is stopped again every two minutes while something else holds the memory.
+    def test_a_job_stopped_for_memory_waits_and_keeps_its_place(self) -> None:
+        first = self.add("first", "import time; time.sleep(300)", gpu=True)
+        self.add("second", gpu=True)
+        self.tick()
+        self.uses_memory(first)
+        before = time.time()
+        self.tick(available_gb=job_queue.CRITICAL_GB - 1)
+        self.wait(first, job_queue.QUEUED)
+        self.assertEqual([], self.starts(now=before + job_queue.MEMORY_WAIT_SECONDS - 1))
+        self.assertEqual(["first"], self.starts(now=time.time() + job_queue.MEMORY_WAIT_SECONDS))
+
+    def test_a_stop_recorded_without_a_time_does_not_wait(self) -> None:
+        job_id = self.add("lgb")  # how the runner recorded stops until 2026-12-28
+        self.past(job_id, attempt())
+        (self.root / job_id / "stopped-01").touch()
+        self.assertEqual(["lgb"], self.starts(now=0))
 
     def test_a_pause_stops_everything_and_resume_goes_on(self) -> None:
         cpu = self.add("cpu", "import time; time.sleep(300)")
@@ -136,8 +177,9 @@ class JobQueueTests(unittest.TestCase):
         self.past(job_id, *[attempt()] * (job_queue.MAX_INTERRUPTIONS - 1))
         for _ in range(2):
             self.tick()
-            self.wait(job_id, job_queue.RUNNING)
-            self.tick(available_gb=job_queue.CRITICAL_GB - 1)
+            self.uses_memory(job_id)
+            with unittest.mock.patch.object(job_queue, "MEMORY_WAIT_SECONDS", 0):
+                self.tick(available_gb=job_queue.CRITICAL_GB - 1)
             self.wait(job_id, job_queue.QUEUED)
 
     def test_one_job_per_lane_oldest_first_and_only_when_it_fits(self) -> None:
