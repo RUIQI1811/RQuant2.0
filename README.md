@@ -111,7 +111,7 @@ rquant report RUN_ID --topk 50 --n-drop 5 --rebalance-days 1
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m ruff check src tests
+python -m ruff check src tests scripts .claude
 python -m pytest -q
 ```
 

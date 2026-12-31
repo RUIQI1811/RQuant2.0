@@ -10,9 +10,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from rquant.cli import LOCKED_DEPENDENCIES, _resolve_report_run_directory, _run, build_parser, main
+from rquant.cli import (
+    LOCKED_DEPENDENCIES,
+    _copy_walk_forward,
+    _require_no_shorter_store,
+    _require_same_portfolio,
+    _resolve_report_run_directory,
+    _run,
+    build_parser,
+    main,
+)
 from rquant.config import ProjectPaths
 from rquant.errors import DataContractError
+from rquant.factors.catalog import get_catalog
 
 
 class CliTests(unittest.TestCase):
@@ -141,6 +151,36 @@ class CliTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PortfolioConfig(strategy="risk-parity")
 
+    # Break caught: a second report with other settings silently replacing the first one's numbers.
+    def test_report_refuses_to_replace_a_report_with_other_settings(self) -> None:
+        with TemporaryDirectory() as folder:
+            run = Path(folder) / "walk-forward" / "a"
+            run.mkdir(parents=True)
+            _require_same_portfolio(run, {"topk": 30}, "a")  # no report yet
+            (run / "backtest.json").write_text(json.dumps({"config": {"topk": 50, "n_drop": 5}}), encoding="utf-8")
+            _require_same_portfolio(run, {"topk": 50, "n_drop": 5, "a_newer_setting": 1}, "a")
+            with self.assertRaisesRegex(DataContractError, "topk 50 -> 30.*--copy-to"):
+                _require_same_portfolio(run, {"topk": 30, "n_drop": 5}, "a")
+            (run / "predictions.parquet").write_bytes(b"scores")
+            copy = _copy_walk_forward(run, "a-top30")
+            self.assertEqual(["predictions.parquet"], [path.name for path in copy.iterdir()])
+            for name in ("a-top30", "../b", ""):
+                with self.assertRaises(DataContractError):
+                    _copy_walk_forward(run, name)
+
+    # Break caught: a dated diagnostic build replacing a full-history factor store.
+    def test_dated_factor_build_refuses_to_replace_a_longer_store(self) -> None:
+        with TemporaryDirectory() as folder:
+            manifest = Path(folder) / "manifest.json"
+            _require_no_shorter_store(manifest, "2020-01-01", None)  # nothing built yet
+            stored = {"start": "2010-01-04 00:00:00", "end": "2026-12-08 00:00:00"}
+            manifest.write_text(json.dumps(stored), encoding="utf-8")
+            _require_no_shorter_store(manifest, None, None)
+            _require_no_shorter_store(manifest, "2010-01-01", "2026-12-31")
+            for start, end in (("2020-01-01", None), (None, "2020-12-31")):
+                with self.assertRaisesRegex(DataContractError, "replace-longer-store"):
+                    _require_no_shorter_store(manifest, start, end)
+
     def test_report_run_resolution_prefers_categorized_directory(self) -> None:
         with TemporaryDirectory() as temporary:
             runs_root = Path(temporary)
@@ -260,7 +300,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual("ok", payload["status"])
         self.assertTrue(factor_catalog["ok"])
-        self.assertEqual(1936, factor_catalog["detail"]["columns"])
+        self.assertEqual(len(get_catalog().specs), factor_catalog["detail"]["columns"])
 
     def test_doctor_reports_missing_clang_instead_of_crashing(self) -> None:
         output = io.StringIO()

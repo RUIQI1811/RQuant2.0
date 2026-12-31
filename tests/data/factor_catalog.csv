@@ -1,0 +1,41 @@
+factor_set,columns,first,last,names_sha,required_inputs
+qlib_alpha158,158,a158_001,a158_158,b55e6adaf2cd,open high low close volume amount vwap
+wq_alpha101,101,a101_001,a101_101,4f7bb9258eb0,open high low close volume amount vwap cap sector industry subindustry
+gtja191,190,gtja_001,gtja_191,2beafb2093af,open high low close volume amount vwap
+qlib_alpha360,360,a360_001,a360_360,8d1e946baf87,open high low close volume vwap
+china_chars,109,cnc_001,cnc_109,97ac029e1e96,close amount cap sector
+size_value_china,21,svc_001,svc_021,77520c3c3c03,close
+talib,125,ta_001,ta_125,333f9f8f0495,open high low close volume
+jq240,233,jq_001,jq_233,ffef59998b8d,open high low close volume amount cap
+oap,142,oap_001,oap_142,29f1c029e2d7,high low close volume amount cap sector
+barra_cne6,38,cne6_001,cne6_038,f7f1b651d2db,close cap sector
+tushare_tech,75,tst_001,tst_075,ab8ae5314711,open high low close volume
+jkp153,144,jkp_001,jkp_144,5ff9a9ccb64d,high low close amount cap
+hf_min,44,hfm_001,hfm_044,7e48ca0296e3,close
+rdagent_v1,3,rda1_001,rda1_003,f1bd7dbd9f85,open high low close
+rdagent_v2,8,rda2_001,rda2_008,77fa5f988447,open close
+alt_flow,18,altf_001,altf_018,88108134706d,close amount cap
+event_alpha,19,evta_001,evta_019,126359538bb9,close amount cap
+paper_alpha,34,ppr_001,ppr_034,da844122d7aa,open high low close cap
+rdagent_v5,3,rda5_001,rda5_003,91be73871bc6,open close amount
+rdagent_screen,66,rds_001,rds_066,63fa2edffee6,open close amount
+paper_alpha2,23,pp2_001,pp2_023,514e8e5212a5,open close amount cap sector
+oap_extra,9,oapx_001,oapx_009,e7856be536be,close amount cap
+oap_analyst,13,oapa_001,oapa_013,edc8e3c6a832,close cap
+oap_jq_cnc,254,oap_001,cnc_104,bbe4bab6db62,open high low close volume amount cap sector
+oap_jq_cnc_ic,78,oap_018,jq_176,c112c676bfeb,open high low close volume amount cap sector
+jq240_hf_min,277,jq_001,hfm_044,558b8c4ffbe9,open high low close volume amount cap
+jq240_rdagent_v1,236,jq_001,rda1_003,9d2bd5b17cb8,open high low close volume amount cap
+jq240_rdagent_v2,241,jq_001,rda2_008,cb210ebcead9,open high low close volume amount cap
+jq240_alt_flow,251,jq_001,altf_018,d07b79614de5,open high low close volume amount cap
+jq240_event_alpha,252,jq_001,evta_019,b12cac09412b,open high low close volume amount cap
+jq240_paper_alpha,267,jq_001,ppr_034,11016ddbe258,open high low close volume amount cap
+jq240_rdagent_v5,236,jq_001,rda5_003,0bd6d2c92c40,open high low close volume amount cap
+jq240_rdagent_screen,299,jq_001,rds_066,0cbb91d670c3,open high low close volume amount cap
+jq240_paper_alpha2,290,jq_001,pp2_023,310ce4e60297,open high low close volume amount cap sector
+jq240_paper_alpha2_dedup,282,jq_001,pp2_022,b267ab27516e,open high low close volume amount cap sector
+jq240_paper_alpha2_ic,276,jq_001,pp2_022,1336737361f8,open high low close volume amount cap sector
+jq240_paper_alpha_hf_min,311,jq_001,hfm_044,64524ba56eb3,open high low close volume amount cap
+jq240_oap,375,jq_001,oap_142,5f05bdf9b040,open high low close volume amount cap sector
+jq240_paper_alpha_oap_extra,276,jq_001,oapx_009,65cd30aadad5,open high low close volume amount cap
+jq240_paper_alpha_oap_dedup,339,jq_001,oap_141,80c55db68bc7,open high low close volume amount cap sector

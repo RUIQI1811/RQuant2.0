@@ -87,3 +87,24 @@ def test_old_rule_needs_every_seed_and_a_significant_blend(tmp_path):
     table, passed = gt.net_comparison(base, new, write("bb", 0.0), write("nb", 0.001))
     assert passed and table.loc["mean of pairs", "t"] > 2
     assert not gt.net_comparison(base, [new[0], write("worse", -0.002)], base[0], new[0])[1]
+
+
+def _manifest(seed: int, **changes) -> dict:
+    window = {"segments": {"test": ["2015-01-01", "2026-12-08"]}}
+    return {"seed": seed, "factor_set": "jq240", "universe": "main", "horizon": "1d", "train_years": 3,
+            "model_config": {"kwargs": {"num_threads": 16, "seed": 42}}, "windows": [window], **changes}
+
+
+# Break caught: a group judged on runs that differ in more than the group.
+def test_runs_must_be_paired_by_seed_and_share_every_other_setting():
+    base = [_manifest(seed) for seed in range(42, 47)]
+    new = [_manifest(seed, factor_set="jq240_x") for seed in range(42, 47)]
+    assert gt.unpaired(base, new) == []
+    assert "seeds" in gt.unpaired(base, new[::-1])[0]
+    assert "not 5" in gt.unpaired(base[:1], new[:1])[0]
+    for change, word in (({"model_config": {"kwargs": {"num_threads": 8}}}, "model"), ({"horizon": "5d"}, "horizon"),
+                         ({"windows": [{"segments": {"test": ["2015-01-01", "2026-10-21"]}}]}, "last day"),
+                         ({"universe": "sh_main"}, "universe")):
+        assert any(word in problem for problem in gt.unpaired(base, [*new[:4], {**new[4], **change}]))
+    csi300 = [[_manifest(s, universe="csi300") for s in range(42, 47)]] * 2
+    assert "not main" in gt.unpaired(*csi300)[0]

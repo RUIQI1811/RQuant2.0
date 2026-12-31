@@ -22,6 +22,7 @@ base, and their Newey-West t; see ``docs/group-test.md``. For models trained on 
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 from pathlib import Path
@@ -35,6 +36,15 @@ from multiple_testing import LEDGER, bonferroni_t, tried_groups  # noqa: E402
 
 NW_LAG = 5
 TOP_SHARE = 0.10
+MIN_SEEDS = 5
+# Settings every run of a comparison shares. The thread count changes LightGBM's summation order, so its results too.
+SETTINGS = {
+    "universe": lambda m: m["universe"],
+    "horizon": lambda m: m["horizon"],
+    "model": lambda m: {**m["model_config"].get("kwargs", {}), "seed": None},
+    "train years": lambda m: m["train_years"],
+    "first and last day": lambda m: [m["windows"][i]["segments"]["test"][i] for i in (0, -1)],
+}
 MIN_STOCKS = 100
 WINDOWS = {"2015-2021": ("2015-01-01", "2021-12-31"), "2017-2021": ("2017-01-01", "2021-12-31"),
            "2022+": ("2022-01-01", "2100-01-01")}
@@ -95,6 +105,29 @@ def new_rule(table: pd.DataFrame, tests: int) -> bool:
     )
 
 
+def unpaired(base: list[dict], new: list[dict]) -> list[str]:
+    """What keeps the runs (their ``walk_forward.json``) from being a fair test of a group, in words."""
+    problems = []
+    for index, (before, after) in enumerate(zip(base, new, strict=True), 1):
+        if before.get("seed") != after.get("seed"):
+            problems.append(f"pair {index} has seeds {before.get('seed')} and {after.get('seed')}")
+    for side, manifests in (("--base", base), ("--new", new)):
+        seeds = {manifest.get("seed") for manifest in manifests}
+        if len(seeds) < MIN_SEEDS:
+            problems.append(f"{side} has {len(seeds)} different seeds, not {MIN_SEEDS}")
+        if len({manifest["factor_set"] for manifest in manifests}) > 1:
+            problems.append(f"{side} mixes factor sets")
+    first = base[0]
+    for field, value in SETTINGS.items():
+        expected = value(first)
+        different = [m for m in (*base, *new) if value(m) != expected]
+        if different:
+            problems.append(f"{field} differs: {expected} and {value(different[0])}")
+    if first["universe"] != "main":
+        problems.append(f"universe is {first['universe']}, not main")
+    return problems
+
+
 def net_returns(run: Path) -> pd.Series:
     portfolio = pd.read_parquet(run / "portfolio.parquet")
     index = pd.DatetimeIndex(pd.to_datetime(portfolio["datetime"]))
@@ -144,6 +177,8 @@ def main() -> None:
     parser.add_argument("--new-blend")
     parser.add_argument("--label-days", type=int, default=1, choices=(1, 5, 20))
     parser.add_argument("--output")
+    parser.add_argument("--allow-unpaired", action="store_true",
+                        help="judge runs that differ in more than the group (say so with the result)")
     args = parser.parse_args()
     if len(args.base) != len(args.new):
         parser.error("--base and --new must list the same seeds")
@@ -155,6 +190,10 @@ def main() -> None:
         parser.error(f"enter {args.group} in {LEDGER.as_posix()} first, so that it counts as tried")
     runs = root / "runs" / "walk-forward"
     base, new = [runs / run for run in args.base], [runs / run for run in args.new]
+    problems = unpaired(*([json.loads((run / "walk_forward.json").read_text(encoding="utf-8")) for run in side]
+                          for side in (base, new)))
+    if problems and not args.allow_unpaired:
+        parser.error("the runs cannot be compared: " + "; ".join(problems))
     scores = []
     for side in (base, new):
         frames = [pd.read_parquet(run / "predictions.parquet", columns=[*KEYS, "score"]) for run in side]
