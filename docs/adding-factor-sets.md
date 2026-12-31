@@ -112,7 +112,7 @@ cnc_ svc_ ta_ jq_ oap_ cne6_ tst_ jkp_ hfm_ rda1_ rda2_ altf_ evta_ ppr_ rda5_ r
 
 ## 6. 测试要求
 
-CI（`.github/workflows/tests.yml`）在 Ubuntu + Python 3.11 + clang 上跑 `python -m ruff check src tests` 和
+CI（`.github/workflows/tests.yml`）在 Ubuntu + Python 3.11 + clang 上跑 `python -m ruff check src tests scripts .claude` 和
 `python -m pytest -q`，两者都必须通过。KunQuant 计算测试用 `@unittest.skipUnless(KUNQUANT_READY, ...)`
 （KunQuant 和 C++ 编译器都在时才跑），CI 上会真的编译执行，所以不能靠跳过过关。参考 `tests/test_tushare_tech.py`
 （纯价量）和 `tests/test_jq240.py`、`tests/test_oap.py`（带参考数据和财报）。
@@ -141,7 +141,7 @@ CI（`.github/workflows/tests.yml`）在 Ubuntu + Python 3.11 + clang 上跑 `py
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
 python -m pip install -e ".[dev]"
-python -m ruff check src tests
+python -m ruff check src tests scripts .claude
 python -m pytest tests/test_<name>.py -q
 python -m pytest tests/test_catalog.py tests/test_cli.py tests/test_factor_libraries.py -q
 python -m pytest -q
@@ -208,7 +208,7 @@ rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 - [ ] 实现 + 跳过 = 来源全集，跳过的每条都有原因；
 - [ ] 目录锁、`docs/factor-sets.md`、`THIRD_PARTY_NOTICES.md` 已同步；
 - [ ] `tests/test_<name>.py` 含目录、计算、无前视、直接公式测试；
-- [ ] `python -m ruff check src tests` 和 `python -m pytest -q` 在 Python 3.11 下全部通过（写明通过数和跳过数）；
+- [ ] `python -m ruff check src tests scripts .claude` 和 `python -m pytest -q` 在 Python 3.11 下全部通过（写明通过数和跳过数）；
 - [ ] draft PR 已开，描述包含第 1 节列出的内容和第 7 节的 Windows 命令；没有直接推送 `main`。
 
 ## 9. 用户交给 agent 的任务模板

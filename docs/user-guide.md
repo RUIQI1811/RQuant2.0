@@ -440,7 +440,7 @@ rquant factors validate --factor-set qlib_alpha360
 
 完整构建会在完成 staging 后原子替换整个 `data/factors-main/qlib_alpha360/` 目录，而不是向既有年度分区追加。
 
-如需进行限定日期的诊断构建，可以指定：
+如需进行限定日期的诊断构建，可以指定（已有更长的因子库时会拒绝，确实要替换才加 `--replace-longer-store`）：
 
 ```bash
 rquant factors build --factor-set qlib_alpha158 --start 2020-01-01 --end 2020-12-31
@@ -684,10 +684,10 @@ long-only 回测并做 `risk_analysis`。策略（`rquant.qlib_ext.strategy.Liqu
 - 佣金、最低佣金、印花税和可选的冲击成本（`backtest.impact_cost`、`backtest.impact_coefficient`）来自 `config/default.yaml`；
 - 最后一个可用开盘尝试在相同约束下清仓，无法卖出的证券会明确保留在清单中。
 
-组合参数可以在命令行临时覆盖配置，例如每 5 个交易日全部换成最新的前 50 名（会覆盖原 run 目录，先复制一份）：
+组合参数可以在命令行临时覆盖配置，例如每 5 个交易日全部换成最新的前 50 名（写进新的 run，原报告不动）：
 
 ```bash
-rquant report RUN_ID --n-drop 50 --rebalance-days 5
+rquant report RUN_ID --n-drop 50 --rebalance-days 5 --copy-to RUN_ID-every5
 ```
 
 成交时点的两个实验选项（只用于 `topk-dropout`）：
@@ -780,7 +780,7 @@ tail -n 100 runs/walk-forward/RUN_ID/run.log
 python -c "import sys, rquant; print(sys.executable); print(rquant.__file__)"
 python -m pytest tests/test_cli.py -q
 python -m pytest -q
-python -m ruff check src tests
+python -m ruff check src tests scripts .claude
 ```
 
 测试分为：

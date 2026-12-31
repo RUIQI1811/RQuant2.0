@@ -120,7 +120,7 @@ Every document except this README is in Chinese.
 
 ```bash
 python -m pip install -e ".[dev]"
-python -m ruff check src tests
+python -m ruff check src tests scripts .claude
 python -m pytest -q
 ```
 
