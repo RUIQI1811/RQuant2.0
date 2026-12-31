@@ -1,12 +1,17 @@
-"""Blind marks by Codex: judge.py --out <folder> --codex <codex.exe>. Two passes per task, the second in reverse order."""
+"""Blind marks by a Gemini model through Google Antigravity's CLI: judge.py --out <folder> --agy <agy.exe> --model <slug>.
+
+Two passes per task, the second in reverse order with new labels.
+"""
 import argparse, json, random, re, subprocess, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser()
 parser.add_argument("--out", required=True)
-parser.add_argument("--codex", required=True)
+parser.add_argument("--agy", required=True)
+parser.add_argument("--model", required=True, help="a Gemini slug from `agy models`, never a Claude one")
 args = parser.parse_args()
+assert "gemini" in args.model.lower()
 out = Path(args.out)
 plan = json.loads((out / "mapping.json").read_text(encoding="utf-8"))
 
@@ -35,11 +40,12 @@ for task in "12":
         prompt = (HERE / "rubric.txt").read_text(encoding="utf-8") + "\nThe request was:\n\n" + \
             (HERE / "prompts" / f"{task}.txt").read_text(encoding="utf-8") + \
             f"\nThe patches are the files {', '.join(l + '.patch' for l in labels)} in the current folder. Read each one completely, in that order.\n"
-        answer = folder / "answer.txt"
-        subprocess.run([args.codex, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "-C", str(folder),
-                        "-o", str(answer), "-"], input=prompt.encode("utf-8"), check=True, timeout=2400,
-                       stdout=(out / f"judge-{task}-{number}.log").open("wb"), stderr=subprocess.STDOUT)
-        text = answer.read_text(encoding="utf-8")
+        done = subprocess.run([args.agy, "--model", args.model, "--output-format", "json", "--print-timeout", "40m", "-p", prompt],
+                              cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=2700)
+        text = done.stdout.decode("utf-8", "replace")
+        (out / f"judge-{task}-{number}.log").write_text(text + "\n--- stderr\n" + done.stderr.decode("utf-8", "replace"), encoding="utf-8")
+        envelope = json.loads(text)
+        text = next(v for v in envelope.values() if isinstance(v, str) and '"correct"' in v)
         marks = json.loads(text[text.index("{"): text.rindex("}") + 1])
         assert set(marks) == set(labels), set(labels) ^ set(marks)
         target.write_text(json.dumps({labels[k]: v for k, v in marks.items()}, ensure_ascii=False, indent=1), encoding="utf-8")
