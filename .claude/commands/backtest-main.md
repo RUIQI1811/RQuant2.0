@@ -26,7 +26,7 @@ rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1
 - walk-forward 用任务队列跑（`docs/job-queue.md`），断了会从做完的年份接着跑；`<RUN_ID>` 在任务的 `log.txt` 里。
 - `<RUN_ID>` 是 walk-forward 的 stdout 里 `run_directory` 的最后一段。先看 `runs/walk-forward/<RUN_ID>/run.json` 的
   `status` 是 `complete` 再跑 report。
-- `report` 会覆盖原 run 目录。要换别的组合参数，先复制目录（如 `<RUN_ID>-top30-drop3`）再对副本跑。
+- 要换别的组合参数，加 `--copy-to <RUN_ID>-top30-drop3`，原来的报告不动。
 
 ## 3. 和 jq240 基线比
 

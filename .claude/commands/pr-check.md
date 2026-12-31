@@ -9,7 +9,7 @@ description: 提交或开 PR 前跑 CI 同样的检查（ruff + pytest），并�
 3. 在 Python 3.11 下运行：
 
    ```bash
-   python -m ruff check src tests
+   python -m ruff check src tests scripts .claude
    python -m pytest -q
    ```
 

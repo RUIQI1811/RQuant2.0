@@ -60,7 +60,7 @@
 - 只在新分支上改，开 draft PR；不直接推送 `main`，不改写已有分支历史。
 - **PR 由 Claude 审阅，做完且检查通过后由 Claude 合并**，不用用户审阅（用户 2026-12-25）。用户说过先不合并的不合并；
   换实盘策略仍要用户确认。Codex 等其他 agent 不合并，留给 Claude 审。
-- 提交前在 Python 3.11 下通过 `python -m ruff check src tests` 和 `python -m pytest -q`（CI 一样；Claude Code 里用 `/pr-check`）。
+- 提交前在 Python 3.11 下通过 `python -m ruff check src tests scripts .claude` 和 `python -m pytest -q`（CI 一样；Claude Code 里用 `/pr-check`）。
   没有代码改动、只改文档时，跑和文档有关的检查即可，其余交给 CI。
 - 任务改变了 `docs/PROJECT_STATUS.md` 里的任何一项时，在同一个 PR 里更新它。
 - git worktree 只建在 `.claude/worktrees/<名字>/`，不在 `F:\项目` 下另建 `RQuant2.0-*`；`.claude/hooks/worktree_location.py` 会拦。
@@ -79,7 +79,7 @@
   因子库仍全期构建（2010 年起，加 300 个交易日预热）。
 - **模型**：LightGBM，1 日标签（下一开盘到再下一开盘），16 线程。同一批对比不能混 8 线程和 16 线程的 run。
 - **组合**：top50，每天最多换 5 只：`rquant --universe main report <RUN_ID> --topk 50 --n-drop 5 --rebalance-days 1`。
-  `report` 会覆盖原 run 目录，换参数前先复制目录。
+  换参数再跑 `report` 要加 `--copy-to <新 run 名>`。
 - **基线**：单次对比用 jq240 的 `20261211T224640Z-f1f25484`（数据到 2026-12-08）；整组判定现在的研究基准是 jq240 + paper_alpha
   （`blend5-jq240_paper_alpha-seeds42-46`，5 个种子平均）。数据日期不同就先重跑基线。
 - **不按收益挑因子**：因子集成员不能按单因子 IC 或回测收益挑。例外只有两个：自动挖出来的因子先过 2015 至 2021 年的 IC 粗筛

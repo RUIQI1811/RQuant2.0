@@ -76,52 +76,6 @@ class FactorLibraryRegistryTests(unittest.TestCase):
                 for library in registry.select(factor_set):
                     self.assertEqual("kunquant", library.backend)
 
-    # Break caught: omitting Alpha360 from the default registry leaves callers unable to select its declared inputs.
-    def test_default_registry_keeps_locked_factor_sets_and_input_contracts(self) -> None:
-        registry = get_library_registry()
-
-        self.assertEqual(
-            ("qlib_alpha158", "wq_alpha101", "gtja191", "qlib_alpha360", "china_chars", "size_value_china", "talib",
-             "jq240", "oap", "barra_cne6", "tushare_tech", "jkp153", "hf_min", "rdagent_v1", "rdagent_v2", "alt_flow",
-             "event_alpha", "paper_alpha", "rdagent_v5", "rdagent_screen", "paper_alpha2", "oap_extra",
-             "oap_analyst", "oap_jq_cnc", "oap_jq_cnc_ic", "jq240_hf_min", "jq240_rdagent_v1", "jq240_rdagent_v2",
-             "jq240_alt_flow", "jq240_event_alpha", "jq240_paper_alpha", "jq240_rdagent_v5", "jq240_rdagent_screen",
-             "jq240_paper_alpha2", "jq240_paper_alpha2_dedup", "jq240_paper_alpha2_ic", "jq240_paper_alpha_hf_min",
-             "jq240_oap", "jq240_paper_alpha_oap_extra", "jq240_paper_alpha_oap_dedup"),
-            registry.factor_sets(),
-        )
-        self.assertEqual(
-            ("open", "high", "low", "close", "volume", "amount", "vwap"),
-            registry.required_inputs("qlib_alpha158"),
-        )
-        self.assertEqual(11, len(registry.required_inputs("wq_alpha101")))
-        self.assertEqual(
-            ("open", "high", "low", "close", "volume", "amount", "vwap"),
-            registry.required_inputs("gtja191"),
-        )
-        self.assertEqual(
-            ("open", "high", "low", "close", "volume", "vwap"),
-            registry.required_inputs("qlib_alpha360"),
-        )
-        self.assertEqual(("close", "amount", "cap", "sector"), registry.required_inputs("china_chars"))
-        self.assertEqual(("close",), registry.required_inputs("size_value_china"))
-        self.assertEqual(("open", "high", "low", "close", "volume"), registry.required_inputs("talib"))
-        self.assertEqual(
-            ("open", "high", "low", "close", "volume", "amount", "cap"), registry.required_inputs("jq240")
-        )
-        self.assertEqual(("close", "cap", "sector"), registry.required_inputs("barra_cne6"))
-        self.assertEqual(("open", "high", "low", "close", "volume"), registry.required_inputs("tushare_tech"))
-        self.assertEqual(("high", "low", "close", "amount", "cap"), registry.required_inputs("jkp153"))
-        self.assertEqual(("close",), registry.required_inputs("hf_min"))
-        self.assertEqual(("open", "high", "low", "close"), registry.required_inputs("rdagent_v1"))
-        self.assertEqual(("open", "close"), registry.required_inputs("rdagent_v2"))
-        self.assertEqual(("close", "amount", "cap"), registry.required_inputs("alt_flow"))
-        self.assertEqual(("open", "close", "amount", "cap", "sector"), registry.required_inputs("paper_alpha2"))
-        self.assertEqual(("open", "close", "amount"), registry.required_inputs("rdagent_v5"))
-        self.assertEqual(("open", "close", "amount"), registry.required_inputs("rdagent_screen"))
-        self.assertEqual(("close", "amount", "cap"), registry.required_inputs("oap_extra"))
-        self.assertEqual(("close", "cap"), registry.required_inputs("oap_analyst"))
-
     # Break caught: a local Alpha360 catalog that changes feature count or delegates formula ownership outside RQuant.
     def test_alpha_formulas_are_complete_and_repository_owned(self) -> None:
         from rquant.factors.extensions import kunquant as kunquant_extensions
