@@ -45,7 +45,7 @@ rquant report RUN_ID --topk 50 --n-drop 5 --rebalance-days 1
 | `oap_extra`、`oap_analyst` | `sync-fundamentals`、`build-reference`、`sync-alt`、`sync-events`、`sync-oap-extra` |
 | 并集（`jq240_*`）和选择型 | 先构建好各个源因子集 |
 
-表里都是 `rquant data` 的子命令。`sync-*` 命令都带 `--through YYYY-MM-DD`。各因子集的细节见 [factor-sets.md](factor-sets.md)。台式机上的长任务用
+表里都是 `rquant data` 的子命令。`sync-*` 命令都带 `--through YYYY-MM-DD`。各因子集的细节见 [factor-sets.md](factor-sets.md)。笔记本和黑武士上的长任务都用
 [任务队列](job-queue.md)跑。
 
 数据同步、Qlib 构建、全量因子计算、滚动训练和回测都可能耗时较长。运行前应确认参数、剩余磁盘空间和输出位置。

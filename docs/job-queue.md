@@ -1,11 +1,11 @@
 # 训练任务队列和自动恢复
 
-黑武士（用户的 Windows 台式机）上的长任务都交给 `scripts/ops/job_queue.py` 排队跑。任务由 Windows 任务计划程序启动，
-不属于哪个 Claude 会话，所以 Claude 应用关掉、掉线或崩溃都不影响训练。
+笔记本和黑武士分别用本机的 `scripts/ops/job_queue.py` 排队跑长任务。先在本机项目根目录运行 `python scripts\ops\job_queue.py status`，
+确认队列正在运行并检查可用内存。安装后由 Windows 任务计划程序启动队列，关闭 Claude 应用不会中断任务。
 
 ## 加任务、看状态、取消
 
-在 `rquant` 环境里运行：
+在 `rquant` 环境里运行。下面是黑武士上的训练示例，预计峰值 20 GB，超过 16 GB 笔记本的容量。
 
 ```powershell
 python scripts\ops\job_queue.py add --name jq240-seed43 --mem-gb 20 -- `

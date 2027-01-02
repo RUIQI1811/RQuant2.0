@@ -1,7 +1,7 @@
 # 文件存放规范
 
 所有 agent（Claude、Codex 等）和用户自己都按这份规范放文件。**本项目的一切东西都放在项目根目录
-（新机 `F:\项目\RQuant2.0`）里面，不在 `F:\项目` 或其他地方另建 `RQuant2.0-*` 之类的文件夹。**
+（笔记本 `D:\自己瞎搞\RQuant2.0`，黑武士 `F:\项目\RQuant2.0`）里面，不在项目外另建 `RQuant2.0-*` 之类的文件夹。**
 例外只有三种：WSL 里的工具工作目录、系统临时目录、券商客户端，见最后一节。
 
 拿不准放哪里时，按下面的表找最接近的一行；还找不到就放 `runs/<主题>/`，并在交接里写清楚路径。
@@ -15,7 +15,7 @@
 | 默认配置、qrun workflow | `config/` |
 | 从已保存 run 做分析的脚本 | `scripts/analysis/` |
 | 生成选择型因子集成员的脚本 | `scripts/factor_selection/` |
-| 台式机上的任务队列和安装脚本 | `scripts/ops/` |
+| Windows 任务队列和安装脚本 | `scripts/ops/` |
 | 实盘策略源码、构建脚本、模型、生成文件（`LIVE_DRY_RUN = True`） | `trading/ptrade/`、`trading/qmt/` |
 | 研究说明、结论、操作步骤 | `docs/<主题>.md`；过时的移到 `docs/archive/` |
 | 项目进度 | `docs/PROJECT_STATUS.md` |
@@ -43,6 +43,8 @@
 | 一次性的临时文件 | 系统临时目录；必须放项目里时用根目录 `tmp_*`，任务结束删掉 |
 
 ## 3. Git worktree
+
+以下命令以黑武士为例，在笔记本上把项目根目录换成 `D:\自己瞎搞\RQuant2.0`。
 
 - **所有 worktree 都建在 `.claude/worktrees/<名字>/`**（已在 `.gitignore`，Claude 桌面版也自动建在这里）。
   不要建在 `..\RQuant2.0-<名字>` 这样的同级目录，也不要建在 `reports/`、`runs/` 下面。

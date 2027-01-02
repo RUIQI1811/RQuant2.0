@@ -37,13 +37,13 @@
 
 ## 3. 机器和环境
 
-- **重任务只在用户的 Windows 台式机（黑武士）上跑**：项目在 `F:\项目\RQuant2.0`，9950X3D、64 GB 内存、RTX 5070 Ti。
-  旧笔记本已停用，Mac 只用来讨论和审阅。旧文档里的 `D:\自己瞎搞\RQuant2.0` 指旧机器。
+- **Windows 笔记本和台式机（黑武士）都可以跑数据同步和研究任务**。笔记本用 `D:\自己瞎搞\RQuant2.0`，黑武士用 `F:\项目\RQuant2.0`。
+  按当前机器核对项目路径、本地数据、可用内存和任务队列。两台机器的数据和运行记录各自保存在本地。Mac 只用来讨论和审阅。
 - 没有 Tushare token 和本地数据的地方（云端容器、Mac）不运行 `rquant data ...`、`rquant factors build/validate`、`rquant walk-forward`、
   `rquant report`，只在 PR 里写清楚命令。
 - 跑得久或占内存的任务用 `scripts/ops/job_queue.py` 排队，不从 agent 会话里直接起进程：会话一断进程就没了，几个大任务同时跑也会用光内存。
 - 两个 RD-Agent 任务不要同时在一个 WSL 里跑（单个回测就接近 32 GB）。
-- 台式机上只用名为 `rquant` 的 Python 3.11 Conda 环境，不用系统 Python、`base` 或其他工程的环境。开始前确认解释器和导入来源：
+- 两台 Windows 电脑都只用名为 `rquant` 的 Python 3.11 Conda 环境，不用系统 Python、`base` 或其他工程的环境。开始前确认解释器和导入来源：
 
   ```bash
   conda activate rquant
