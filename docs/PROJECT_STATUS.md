@@ -1,6 +1,6 @@
 # RQuant2.0 项目进度（共享记忆）
 
-最后更新：2026-12-31（美西时间）。
+最后更新：2027-01-02（美西时间）。
 
 这份文件是 Claude 和 GPT/Codex 等 agent 共同读取的项目进度。规则见文末「怎么维护」。
 规则、研究口径和安全边界以 `AGENTS.md` 为准；本文件只记录「现在做到哪了」。
@@ -9,16 +9,17 @@
 
 - 基于 qlib 的 A 股日频量化系统。流程：`doctor` → `data sync`（Tushare）→ `data build-qlib` →
   `factors build/validate` → `walk-forward` → `report`。
-- **计算机器（2026-12-08 起）**：家里的 Windows 台式机，项目在 `F:\项目\RQuant2.0`（新机 D 盘是 U 盘）。
+- **计算机器（2027-01-02 更新）**：笔记本和黑武士都在使用，各自维护本地数据、运行记录和任务队列。
+- **黑武士**：Windows 台式机，项目在 `F:\项目\RQuant2.0`（新机 D 盘是 U 盘）。
   AMD Ryzen 9 9950X3D（16 核 32 线程），64 GB 内存（2 × 32 GB DDR5，空闲时约 43 GB），NVIDIA RTX 5070 Ti 16 GB 显存，
   F 盘约 1.9 TB（剩 1.8 TB）。内存不再是瓶颈，跑 walk-forward、神经网络或多个任务并行前不必再专门查空闲内存；
-  同时开多个大任务时仍看一眼。本文件和其他文档里的 `D:\自己瞎搞\RQuant2.0` 指旧机器，在新机上换成 `F:\项目\RQuant2.0`。
+  同时开多个大任务时仍看一眼。
   搭建步骤见 `docs/new-windows-machine.md`。
-- 旧机器：ROG Zephyrus G16 笔记本（24 线程，16 GB 内存，空闲常不足 1 GB，walk-forward 和 NN 要至少 6 GB 空闲），已不再使用。
-- 旧机器的主 checkout（`D:\自己瞎搞\RQuant2.0`）从 2026-11-08 起在 `main` 上。2026-12-08 按用户要求清理：`git gc`（.git 从 72 GB 降到 3 MB）、
+- **笔记本**：ROG Zephyrus G16（24 线程，16 GB 内存），项目在 `D:\自己瞎搞\RQuant2.0`。长任务能否启动取决于本机队列的可用内存和任务峰值。
+- 笔记本的主 checkout 从 2026-11-08 起在 `main` 上。2026-12-08 按用户要求清理：`git gc`（.git 从 72 GB 降到 3 MB）、
   删掉没推送的 `local/jkp153`、`codex/rquant-subagent-rules` 本地 WIP 提交、旧 stash 和未跟踪的 china_anomalies/jkp406 代码（用户说都不要了）。2026-11-17 清理了旧 worktree（`D:\自己瞎搞\RQuant2.0-*`、`rq-bppikk`、
   `.claude\worktrees` 和 `reports\*\worktree`，送进回收站）；它们独有的未提交文件保存在 `runs\_worktree-leftovers\<名字>\`。
-  跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root F:\项目\RQuant2.0`；worktree 只建在
+  跑某个未合并 PR 的代码用 worktree + `PYTHONPATH=<worktree>\src` + `--root <当前机器的主 checkout 路径>`；worktree 只建在
   `.claude\worktrees\<名字>\`，文件放哪里见 `docs/file-layout.md`（2026-12-21 起）。2026-12-21 按用户要求删了 `F:\项目\RQuant2.0-*` 和 `.claude\worktrees` 里已合并或已推送的 18 个 worktree，
   `RQuant2.0-rda5` 移到 `.claude\worktrees\rda5`，未提交文件存在 `runs\_worktree-leftovers\`。
 - **任务队列（2026-12-25，`docs/job-queue.md`）**：长任务由 `scripts/ops/job_queue.py` 排队跑，不依赖 Claude 应用，按剩余内存决定何时开始，
